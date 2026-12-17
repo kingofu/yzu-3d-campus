@@ -1,0 +1,3937 @@
+// 校园生态互动模块：10 只不同花色校园小猫（按真实比例建模与多态投喂反应）与随机漫步路人（互动赠送少量猫粮）。
+// 所有实体严格约束于校园边界内、避开水体与建筑墙体，且绝不放置车辆或地图插画。
+import * as THREE from 'three';
+import {
+  getAnimalAffinityLabel,
+  getAnimalAffinityLevel,
+  getPersonalityLabel,
+  getPetHeartTexture,
+  getPetSparkTexture,
+  playPetSound,
+} from './pet_companionship.js';
+
+function pointInPoly(x, z, ring) {
+  let inside = false;
+  for (let i = 0, j = ring.length - 1; i < ring.length; j = i++) {
+    const [xi, zi] = ring[i];
+    const [xj, zj] = ring[j];
+    if ((zi > z) !== (zj > z)) {
+      if (x < ((xj - xi) * (z - zi)) / (zj - zi) + xi) inside = !inside;
+    }
+  }
+  return inside;
+}
+
+function distToPolyEdge(x, z, ring) {
+  let minD = Infinity;
+  for (let i = 0; i < ring.length; i += 1) {
+    const [x1, z1] = ring[i];
+    const [x2, z2] = ring[(i + 1) % ring.length];
+    const dx = x2 - x1;
+    const dz = z2 - z1;
+    const lenSq = dx * dx + dz * dz;
+    const t = lenSq > 1e-4 ? Math.max(0, Math.min(1, ((x - x1) * dx + (z - z1) * dz) / lenSq)) : 0;
+    const d = Math.hypot(x - (x1 + t * dx), z - (z1 + t * dz));
+    if (d < minD) minD = d;
+  }
+  return minD;
+}
+
+function makeRng(seedStart = 20261126) {
+  let s = seedStart >>> 0;
+  return () => {
+    s = (s * 1664525 + 1013904223) >>> 0;
+    return s / 4294967296;
+  };
+}
+
+// 默认校园路人身份池（当校区未配置 路人对话 时自动启用）
+const DEFAULT_PEDESTRIAN_ROLES = [
+  {
+    role: '抱书同学',
+    shirt: '#4d7ea8',
+    pants: '#34414f',
+    hair: '#22201e',
+    prop: 'book',
+    greeting: '“刚从图书馆借完参考书出来，包里还顺带留了一小袋投喂零食。”',
+    actions: [
+      { label: '帮稳住书本', minFood: 1, maxFood: 2, msg: '你顺手帮对方扶稳了滑落的书本，获赠 +{n} 份投喂零食！' },
+      { label: '打招呼问好', minFood: 1, maxFood: 1, msg: '同学笑着从书包侧袋摸出 +{n} 份投喂零食分给你。' },
+    ],
+  },
+  {
+    role: '爱宠女生',
+    shirt: '#d6828b',
+    pants: '#404c5a',
+    hair: '#2c221e',
+    prop: 'bag',
+    greeting: '“刚才喂完校园萌宠还剩一点冻干零食，你要去看看它们吗？”',
+    actions: [
+      { label: '聊聊校园萌宠', minFood: 2, maxFood: 2, msg: '聊起校宠出没点位，热心分了你 +{n} 份投喂零食！' },
+      { label: '讨要一点零食', minFood: 1, maxFood: 1, msg: '她爽快地递给你 +{n} 份独立小包装零食。' },
+    ],
+  },
+  {
+    role: '背包男生',
+    shirt: '#568d71',
+    pants: '#2f363d',
+    hair: '#1e1d1c',
+    prop: 'bag',
+    greeting: '“正准备去教学楼上课，口袋里装了几袋刚买的零食和酸奶券。”',
+    actions: [
+      { label: '问路况并寒暄', minFood: 1, maxFood: 2, msg: '聊了几句校园近况，对方顺手送了你 +{n} 份零食。' },
+      { label: '交流打卡点位', minFood: 1, maxFood: 1, msg: '对方记下了推荐打卡点，塞给你 +{n} 份零食！' },
+    ],
+  },
+  {
+    role: '散步老师',
+    shirt: '#697482',
+    pants: '#2e343b',
+    hair: '#3a3836',
+    prop: 'none',
+    greeting: '“课后在校园走走很舒服，老楼和湖畔常能遇到学校的小动物。”',
+    actions: [
+      { label: '礼貌问好', minFood: 1, maxFood: 1, msg: '老师微笑点头，顺手拿出一小袋零食（+{n} 份）。' },
+      { label: '请教校史故事', minFood: 1, maxFood: 2, msg: '听老师讲了校区历史故事，获赠 +{n} 份投喂零食。' },
+    ],
+  },
+  {
+    role: '来访校友',
+    shirt: '#c89b54',
+    pants: '#3a424d',
+    hair: '#2a2623',
+    prop: 'none',
+    greeting: '“好几年没回母校看看了，请问图书馆或主楼从这边怎么走？”',
+    actions: [
+      { label: '热心帮忙指路', minFood: 2, maxFood: 2, msg: '你清晰指明了路线，校友把随身带的零食（+{n} 份）送给你作谢礼！' },
+      { label: '简短打招呼', minFood: 1, maxFood: 1, msg: '校友道谢并递给你 +{n} 份投喂零食。' },
+    ],
+  },
+  {
+    role: '运动同学',
+    shirt: '#d6684f',
+    pants: '#2c3138',
+    hair: '#201e1d',
+    prop: 'none',
+    greeting: '“刚从运动场锻炼完过来，喝口扬大酸奶休息一下！”',
+    actions: [
+      { label: '加油打招呼', minFood: 1, maxFood: 1, msg: '同学把随身带的 +{n} 份小包装零食递给了你。' },
+      { label: '分享校宠位置', minFood: 1, maxFood: 2, msg: '得知湖畔与广场附近有校宠，对方送你 +{n} 份零食！' },
+    ],
+  },
+];
+
+// 通用水禽校宠模型构建器（支持 hehuachi 白色校鹅 goose 与 yangzijin 朗月湖黑天鹅 black_swan）
+function buildWaterfowlModel(spec) {
+  const isSwan = spec.type === 'black_swan';
+  const root = new THREE.Group();
+  const bodyMat = new THREE.MeshStandardMaterial({
+    color: isSwan ? '#1f2328' : '#f4f4ef',
+    roughness: 0.72,
+  });
+  const wingMat = new THREE.MeshStandardMaterial({
+    color: isSwan ? '#2e333b' : '#e6e4db',
+    roughness: 0.78,
+  });
+  const beakMat = new THREE.MeshStandardMaterial({
+    color: isSwan ? '#d9483b' : '#e68428',
+    roughness: 0.5,
+  });
+  const footMat = new THREE.MeshStandardMaterial({
+    color: isSwan ? '#2e3136' : '#e07a24',
+    roughness: 0.7,
+  });
+
+  const bodyPivot = new THREE.Group();
+  bodyPivot.position.y = 0.42;
+  root.add(bodyPivot);
+
+  const torso = new THREE.Mesh(new THREE.SphereGeometry(0.28, 12, 10), bodyMat);
+  torso.scale.set(0.86, 0.78, 1.38);
+  torso.castShadow = true;
+  bodyPivot.add(torso);
+
+  const wingL = new THREE.Mesh(new THREE.SphereGeometry(0.2, 8, 8), wingMat);
+  wingL.scale.set(0.28, 0.55, 1.15);
+  wingL.position.set(0.2, 0.04, -0.02);
+  const wingR = wingL.clone();
+  wingR.position.x = -0.2;
+  bodyPivot.add(wingL, wingR);
+
+  const neckPivot = new THREE.Group();
+  neckPivot.position.set(0, 0.14, 0.25);
+  bodyPivot.add(neckPivot);
+
+  const neck = new THREE.Mesh(new THREE.CylinderGeometry(0.055, 0.075, isSwan ? 0.54 : 0.42, 8), bodyMat);
+  neck.position.set(0, isSwan ? 0.24 : 0.18, 0.05);
+  neck.rotation.x = isSwan ? 0.15 : 0.08;
+  neck.castShadow = true;
+  neckPivot.add(neck);
+
+  const head = new THREE.Mesh(new THREE.SphereGeometry(0.095, 10, 10), bodyMat);
+  head.position.set(0, isSwan ? 0.5 : 0.39, 0.09);
+  head.castShadow = true;
+  const beak = new THREE.Mesh(new THREE.ConeGeometry(0.045, 0.14, 6), beakMat);
+  beak.rotation.x = Math.PI / 2;
+  beak.position.set(0, isSwan ? 0.49 : 0.38, 0.19);
+  neckPivot.add(head, beak);
+
+  const legs = [];
+  for (const lx of [-0.1, 0.1]) {
+    const leg = new THREE.Mesh(new THREE.CylinderGeometry(0.025, 0.03, 0.28, 6), footMat);
+    leg.position.set(lx, 0.15, 0);
+    root.add(leg);
+    legs.push(leg);
+  }
+
+  const hitMesh = new THREE.Mesh(
+    new THREE.SphereGeometry(0.65, 8, 8),
+    new THREE.MeshBasicMaterial({ visible: false })
+  );
+  hitMesh.position.y = 0.55;
+  root.add(hitMesh);
+
+  return { root, bodyPivot, neckPivot, wingL, wingR, legs, hitMesh };
+}
+
+let cachedCatFurBump = null;
+let cachedCatShadowTex = null;
+const cachedCatEyeTextures = new Map();
+
+function getCatShadowTexture() {
+  if (cachedCatShadowTex) return cachedCatShadowTex;
+  const size = 128;
+  const canvas = document.createElement('canvas');
+  canvas.width = size;
+  canvas.height = size;
+  const ctx = canvas.getContext('2d');
+  const cx = size * 0.5;
+  const grad = ctx.createRadialGradient(cx, cx, size * 0.06, cx, cx, size * 0.48);
+  grad.addColorStop(0.0, 'rgba(12, 16, 14, 0.52)');
+  grad.addColorStop(0.58, 'rgba(12, 16, 14, 0.24)');
+  grad.addColorStop(1.0, 'rgba(12, 16, 14, 0.0)');
+  ctx.fillStyle = grad;
+  ctx.fillRect(0, 0, size, size);
+  cachedCatShadowTex = new THREE.CanvasTexture(canvas);
+  return cachedCatShadowTex;
+}
+
+function getCatFurBumpTexture() {
+  if (cachedCatFurBump) return cachedCatFurBump;
+  const size = 256;
+  const canvas = document.createElement('canvas');
+  canvas.width = size;
+  canvas.height = size;
+  const ctx = canvas.getContext('2d');
+  ctx.fillStyle = '#808080';
+  ctx.fillRect(0, 0, size, size);
+
+  let seed = 918273645;
+  const rnd = () => {
+    seed = (seed * 1664525 + 1013904223) >>> 0;
+    return seed / 4294967296;
+  };
+  for (let i = 0; i < 4200; i += 1) {
+    const x = rnd() * size;
+    const y = rnd() * size;
+    const len = 5 + rnd() * 14;
+    const dx = (rnd() - 0.5) * 2.4;
+    const tone = Math.round(92 + rnd() * 76);
+    ctx.strokeStyle = `rgba(${tone},${tone},${tone},0.34)`;
+    ctx.lineWidth = 0.7 + rnd() * 1.1;
+    ctx.beginPath();
+    ctx.moveTo(x, y);
+    ctx.lineTo(x + dx, y + len);
+    ctx.stroke();
+  }
+
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.wrapS = THREE.RepeatWrapping;
+  tex.wrapT = THREE.RepeatWrapping;
+  tex.repeat.set(3, 3);
+  cachedCatFurBump = tex;
+  return tex;
+}
+
+function getCatEyeTexture(eyeHex) {
+  const key = String(eyeHex || '#3a6838').toLowerCase();
+  if (cachedCatEyeTextures.has(key)) return cachedCatEyeTextures.get(key);
+
+  const size = 128;
+  const canvas = document.createElement('canvas');
+  canvas.width = size;
+  canvas.height = size;
+  const ctx = canvas.getContext('2d');
+  const cx = size * 0.5;
+  const cy = size * 0.5;
+
+  const iris = new THREE.Color(key);
+  const irisLum = 0.299 * iris.r + 0.587 * iris.g + 0.114 * iris.b;
+  if (irisLum < 0.16) {
+    iris.lerp(new THREE.Color('#a86c28'), 0.58);
+  }
+  const brightIris = iris.clone().lerp(new THREE.Color('#fff5cf'), 0.36);
+  const deepIris = iris.clone().multiplyScalar(0.45);
+
+  // Outer sclera / subtle dark rim
+  ctx.fillStyle = `#${deepIris.getHexString()}`;
+  ctx.fillRect(0, 0, size, size);
+
+  // Radial iris body
+  const grad = ctx.createRadialGradient(cx, cy, size * 0.1, cx, cy, size * 0.48);
+  grad.addColorStop(0.0, `#${brightIris.getHexString()}`);
+  grad.addColorStop(0.42, `#${iris.getHexString()}`);
+  grad.addColorStop(0.84, `#${deepIris.getHexString()}`);
+  grad.addColorStop(1.0, '#121010');
+  ctx.fillStyle = grad;
+  ctx.beginPath();
+  ctx.arc(cx, cy, size * 0.49, 0, Math.PI * 2);
+  ctx.fill();
+
+  // Fine radial iris fibers
+  ctx.save();
+  ctx.translate(cx, cy);
+  for (let i = 0; i < 48; i += 1) {
+    const a = (i / 48) * Math.PI * 2;
+    ctx.strokeStyle = i % 2 === 0 ? 'rgba(255,250,225,0.18)' : 'rgba(15,12,10,0.16)';
+    ctx.lineWidth = 1.2;
+    ctx.beginPath();
+    ctx.moveTo(Math.cos(a) * size * 0.13, Math.sin(a) * size * 0.13);
+    ctx.lineTo(Math.cos(a) * size * 0.44, Math.sin(a) * size * 0.44);
+    ctx.stroke();
+  }
+  ctx.restore();
+
+  // Friendly vertical almond cat pupil
+  ctx.fillStyle = '#09090b';
+  ctx.beginPath();
+  ctx.ellipse(cx, cy, size * 0.135, size * 0.275, 0, 0, Math.PI * 2);
+  ctx.fill();
+
+  // Upper shadow from eyelid
+  const lidGrad = ctx.createLinearGradient(0, 0, 0, size * 0.42);
+  lidGrad.addColorStop(0, 'rgba(10,8,8,0.52)');
+  lidGrad.addColorStop(1, 'rgba(10,8,8,0)');
+  ctx.fillStyle = lidGrad;
+  ctx.fillRect(0, 0, size, size * 0.42);
+
+  // Dual glossy catchlights
+  ctx.fillStyle = 'rgba(255,255,255,0.92)';
+  ctx.beginPath();
+  ctx.ellipse(cx - size * 0.12, cy - size * 0.13, size * 0.075, size * 0.055, -0.35, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.fillStyle = 'rgba(255,255,255,0.62)';
+  ctx.beginPath();
+  ctx.arc(cx + size * 0.13, cy + size * 0.11, size * 0.032, 0, Math.PI * 2);
+  ctx.fill();
+
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  cachedCatEyeTextures.set(key, tex);
+  return tex;
+}
+
+function catSmoothstep(edge0, edge1, x) {
+  const t = Math.max(0, Math.min(1, (x - edge0) / (edge1 - edge0 || 1e-6)));
+  return t * t * (3 - 2 * t);
+}
+
+function buildCatLoftedGeometry(uSegs, vSegs, closedU, evalPoint, evalColor) {
+  const cols = uSegs + 1;
+  const rows = vSegs + 1;
+  const count = cols * rows;
+  const positions = new Float32Array(count * 3);
+  const colors = new Float32Array(count * 3);
+  const uvs = new Float32Array(count * 2);
+  const tmpColor = new THREE.Color();
+
+  for (let iv = 0; iv <= vSegs; iv += 1) {
+    const v = iv / vSegs;
+    for (let iu = 0; iu <= uSegs; iu += 1) {
+      const u = iu / uSegs;
+      const idx = iv * cols + iu;
+      const [px, py, pz] = evalPoint(u, v);
+      positions[idx * 3] = px;
+      positions[idx * 3 + 1] = py;
+      positions[idx * 3 + 2] = pz;
+      uvs[idx * 2] = u;
+      uvs[idx * 2 + 1] = v;
+
+      evalColor(px, py, pz, u, v, tmpColor);
+      colors[idx * 3] = tmpColor.r;
+      colors[idx * 3 + 1] = tmpColor.g;
+      colors[idx * 3 + 2] = tmpColor.b;
+    }
+  }
+
+  const indices = [];
+  for (let iv = 0; iv < vSegs; iv += 1) {
+    for (let iu = 0; iu < uSegs; iu += 1) {
+      const a = iv * cols + iu;
+      const b = a + 1;
+      const c = a + cols;
+      const d = c + 1;
+      indices.push(a, b, d, a, d, c);
+    }
+  }
+
+  const geo = new THREE.BufferGeometry();
+  geo.setAttribute('position', new THREE.BufferAttribute(positions, 3));
+  geo.setAttribute('color', new THREE.BufferAttribute(colors, 3));
+  geo.setAttribute('uv', new THREE.BufferAttribute(uvs, 2));
+  geo.setIndex(indices);
+  geo.computeVertexNormals();
+
+  if (closedU) {
+    const norm = geo.getAttribute('normal');
+    for (let iv = 0; iv <= vSegs; iv += 1) {
+      const i0 = iv * cols;
+      const i1 = iv * cols + uSegs;
+      const nx = norm.getX(i0) + norm.getX(i1);
+      const ny = norm.getY(i0) + norm.getY(i1);
+      const nz = norm.getZ(i0) + norm.getZ(i1);
+      const len = Math.hypot(nx, ny, nz) || 1;
+      norm.setXYZ(i0, nx / len, ny / len, nz / len);
+      norm.setXYZ(i1, nx / len, ny / len, nz / len);
+    }
+    norm.needsUpdate = true;
+  }
+
+  return geo;
+}
+
+function evalCatCoatColor(part, x, y, z, u, v, pal, pattern, outColor) {
+  outColor.copy(pal.base);
+  const ax = Math.abs(x);
+
+  if (part === 'torso') {
+    // Belly and chest bib transition
+    const bellyFactor = catSmoothstep(0.215, 0.135, y) * catSmoothstep(0.095, 0.015, ax);
+    const chestBib = catSmoothstep(0.08, 0.19, z) * catSmoothstep(0.285, 0.175, y) * catSmoothstep(0.075, 0.015, ax);
+    const ventral = Math.max(bellyFactor, chestBib * (pattern === 'solid' ? 0.35 : 0.92));
+
+    if (pattern === 'tabby') {
+      const wave = Math.sin(z * 48 + Math.sin(y * 26) * 1.15 + ax * 10);
+      const stripe = catSmoothstep(0.32, 0.78, wave) * catSmoothstep(0.16, 0.23, y);
+      const spine = catSmoothstep(0.042, 0.008, ax) * catSmoothstep(0.245, 0.285, y);
+      outColor.lerp(pal.patch, Math.min(0.92, Math.max(stripe * 0.85, spine * 0.9)));
+      outColor.lerp(pal.belly, ventral * 0.92);
+    } else if (pattern === 'calico') {
+      const isDarkBase = pal.baseLum < 0.22;
+      if (isDarkBase) {
+        // Tortoiseshell marbling
+        const m1 = Math.sin(z * 26 + x * 24 + y * 18) * Math.cos(z * 15 - y * 22);
+        const m2 = Math.sin(z * 34 - x * 29 + 1.4) * Math.cos(x * 19 + y * 25);
+        outColor.lerp(pal.patch, catSmoothstep(0.12, 0.52, m1) * 0.88);
+        outColor.lerp(pal.patch2, catSmoothstep(0.22, 0.62, m2) * 0.82);
+        outColor.lerp(pal.belly, ventral * 0.68);
+      } else {
+        const d1 = Math.hypot((x - 0.055) * 1.1, (y - 0.265) * 1.35, (z + 0.07) * 0.85);
+        const d2 = Math.hypot((x + 0.06) * 1.05, (y - 0.255) * 1.25, (z - 0.05) * 0.9);
+        const d3 = Math.hypot((x - 0.03) * 1.2, (y - 0.26) * 1.3, (z + 0.165) * 1.15);
+        const pOrange = Math.max(catSmoothstep(0.135, 0.095, d1), catSmoothstep(0.095, 0.062, d3));
+        const pDark = catSmoothstep(0.125, 0.088, d2);
+        outColor.lerp(pal.patch, pOrange * 0.96);
+        outColor.lerp(pal.patch2, pDark * 0.96);
+        outColor.lerp(pal.belly, ventral * 0.88);
+      }
+    } else if (pattern === 'cow') {
+      const saddle = catSmoothstep(0.195, 0.245, y) * catSmoothstep(0.16, 0.09, z) * catSmoothstep(-0.21, -0.15, z);
+      const flankBlob = catSmoothstep(0.105, 0.072, Math.hypot(x - 0.07, (y - 0.225) * 1.3, z + 0.03));
+      const rumpSpot = catSmoothstep(0.11, 0.075, Math.hypot(x + 0.04, (y - 0.235) * 1.2, z + 0.145));
+      outColor.lerp(pal.patch, Math.min(1, Math.max(saddle, flankBlob, rumpSpot)) * 0.97);
+      outColor.lerp(pal.belly, ventral * 0.95);
+    } else if (pattern === 'bicolor') {
+      // Ragdoll soft dorsal saddle + fluffy white neck ruff & chest
+      const saddle = catSmoothstep(0.205, 0.265, y) * catSmoothstep(0.115, 0.02, z) * catSmoothstep(-0.21, -0.12, z);
+      outColor.lerp(pal.patch, saddle * 0.85);
+      outColor.lerp(pal.belly, Math.max(ventral, catSmoothstep(0.09, 0.17, z) * 0.88));
+    } else if (pattern === 'tuxedo_soft') {
+      const dorsal = catSmoothstep(0.21, 0.285, y) * 0.55;
+      outColor.lerp(pal.patch, dorsal);
+      outColor.lerp(pal.belly, ventral * 0.65);
+    } else if (pattern === 'siamese') {
+      // Soft toasted shading on upper back/rump
+      const toast = catSmoothstep(0.22, 0.295, y) * catSmoothstep(0.08, -0.14, z) * 0.26;
+      outColor.lerp(pal.patch, toast);
+      outColor.lerp(pal.belly, ventral * 0.55);
+    } else {
+      outColor.lerp(pal.belly, ventral * 0.42);
+    }
+
+    // Gentle fur ambient occlusion under belly & groin
+    const ao = 0.84 + 0.16 * catSmoothstep(0.11, 0.26, y);
+    outColor.multiplyScalar(ao);
+  } else if (part === 'head') {
+    const muzzleWhite = catSmoothstep(0.045, 0.082, z) * catSmoothstep(0.012, -0.028, y) * catSmoothstep(0.056, 0.018, ax);
+    const chinWhite = catSmoothstep(-0.015, -0.052, y) * catSmoothstep(0.02, 0.068, z);
+
+    if (pattern === 'siamese') {
+      // Signature Siamese dark chocolate face mask centered on nose/muzzle/eyes
+      const maskDist = Math.hypot(x * 1.12, (y + 0.005) * 1.25, (z - 0.072) * 0.95);
+      const mask = catSmoothstep(0.092, 0.056, maskDist);
+      outColor.lerp(pal.patch, mask * 0.96);
+    } else if (pattern === 'bicolor') {
+      // Ragdoll classic inverted-V white blaze on nose/cheeks, taupe crown & outer cheeks
+      const blazeHalfWidth = 0.012 + Math.max(0, 0.046 - y) * 0.62;
+      const inBlaze = catSmoothstep(blazeHalfWidth + 0.016, blazeHalfWidth - 0.008, ax) * catSmoothstep(0.02, 0.055, z) * catSmoothstep(0.064, 0.025, y);
+      const cap = catSmoothstep(-0.018, 0.028, y) * (1 - inBlaze);
+      outColor.lerp(pal.patch, cap * 0.92);
+      outColor.lerp(pal.belly, Math.max(inBlaze, chinWhite) * 0.92);
+    } else if (pattern === 'cow') {
+      // Cow cat black forehead/ear cap + crisp white blaze down nose bridge & lower cheeks
+      const blazeHalfWidth = 0.011 + Math.max(0, 0.038 - y) * 0.58;
+      const inBlaze = catSmoothstep(blazeHalfWidth + 0.014, blazeHalfWidth - 0.006, ax) * catSmoothstep(0.02, 0.058, z) * catSmoothstep(0.055, 0.018, y);
+      const mask = catSmoothstep(-0.004, 0.032, y) * (1 - inBlaze);
+      outColor.lerp(pal.patch, mask * 0.97);
+      outColor.lerp(pal.belly, Math.max(inBlaze, muzzleWhite, chinWhite) * 0.95);
+    } else if (pattern === 'calico') {
+      const isDarkBase = pal.baseLum < 0.22;
+      if (isDarkBase) {
+        const blot = Math.sin(x * 42 + y * 36 + z * 28);
+        outColor.lerp(pal.patch, catSmoothstep(0.15, 0.65, blot) * 0.85);
+        outColor.lerp(pal.belly, chinWhite * 0.65);
+      } else {
+        const rightCap = catSmoothstep(0.068, 0.042, Math.hypot(x + 0.038, y - 0.042, z - 0.005));
+        const leftCap = catSmoothstep(0.066, 0.040, Math.hypot(x - 0.042, y - 0.036, z + 0.008));
+        outColor.lerp(pal.patch, rightCap * 0.95);
+        outColor.lerp(pal.patch2, leftCap * 0.95);
+        outColor.lerp(pal.belly, Math.max(muzzleWhite, chinWhite) * 0.9);
+      }
+    } else if (pattern === 'tabby') {
+      // Forehead M stripes + cheek tabby lines + cream muzzle/chin
+      const crownZone = catSmoothstep(0.018, 0.055, y) * catSmoothstep(0.01, 0.065, z);
+      const mStripes = catSmoothstep(0.45, 0.85, Math.cos(ax * 165 - y * 22)) * crownZone;
+      const cheekLine = catSmoothstep(0.024, 0.055, ax) * catSmoothstep(0.025, 0.065, z)
+        * catSmoothstep(0.65, 0.92, Math.cos((y + 0.005) * 190));
+      outColor.lerp(pal.patch, Math.max(mStripes * 0.82, cheekLine * 0.55));
+      outColor.lerp(pal.belly, Math.max(muzzleWhite * 0.92, chinWhite * 0.95));
+    } else if (pattern === 'tuxedo_soft') {
+      outColor.lerp(pal.patch, catSmoothstep(0.025, 0.07, y) * 0.35);
+      outColor.lerp(pal.belly, Math.max(muzzleWhite * 0.35, chinWhite * 0.55));
+    } else {
+      outColor.lerp(pal.belly, chinWhite * 0.35);
+    }
+
+    // Subtle cheek/jaw shadow
+    const headAo = 0.87 + 0.13 * catSmoothstep(-0.068, 0.04, y);
+    outColor.multiplyScalar(headAo);
+  } else if (part === 'leg') {
+    // v = 0 at top hip/shoulder, v = 1 at bottom paw
+    if (pattern === 'siamese') {
+      const boot = catSmoothstep(0.32, 0.78, v);
+      outColor.lerp(pal.patch, boot * 0.95);
+    } else if (pattern === 'bicolor' || pattern === 'cow') {
+      const sock = catSmoothstep(0.28, 0.58, v);
+      outColor.lerp(pal.belly, sock * 0.95);
+    } else if (pattern === 'tabby') {
+      const band = catSmoothstep(0.42, 0.82, Math.sin(v * 20)) * catSmoothstep(0.84, 0.58, v);
+      outColor.lerp(pal.patch, band * 0.78);
+      const paw = catSmoothstep(0.76, 0.94, v);
+      outColor.lerp(pal.belly, paw * 0.88);
+    } else if (pattern === 'calico') {
+      const isDarkBase = pal.baseLum < 0.22;
+      if (isDarkBase) {
+        outColor.lerp(pal.patch, catSmoothstep(0.55, 0.9, v) * 0.55);
+      } else {
+        outColor.lerp(pal.belly, catSmoothstep(0.42, 0.82, v) * 0.92);
+      }
+    } else if (pattern === 'tuxedo_soft') {
+      outColor.lerp(pal.belly, catSmoothstep(0.72, 0.95, v) * 0.45);
+    }
+    const legAo = 0.86 + 0.14 * catSmoothstep(0.0, 0.35, v);
+    outColor.multiplyScalar(legAo);
+  } else if (part === 'tail') {
+    // v = 0 at base, v = 1 at tip
+    if (pattern === 'tabby') {
+      const ring = catSmoothstep(0.18, 0.72, Math.sin(v * 28));
+      const tip = catSmoothstep(0.82, 0.97, v);
+      outColor.lerp(pal.patch, Math.max(ring * 0.88, tip * 0.94));
+    } else if (pattern === 'siamese' || pattern === 'cow' || pattern === 'bicolor') {
+      const pt = catSmoothstep(0.05, 0.28, v);
+      outColor.lerp(pal.patch, pt * 0.95);
+    } else if (pattern === 'calico') {
+      const band1 = catSmoothstep(0.2, 0.45, v) * catSmoothstep(0.72, 0.52, v);
+      const tip = catSmoothstep(0.68, 0.88, v);
+      outColor.lerp(pal.patch, band1 * 0.92);
+      outColor.lerp(pal.patch2, tip * 0.92);
+    } else if (pattern === 'tuxedo_soft') {
+      outColor.lerp(pal.patch, catSmoothstep(0.35, 0.9, v) * 0.45);
+    }
+  }
+}
+
+// 估算：校园小猫体长约 0.48 米、肩高约 0.28 米（含耳尖高约 0.41 米），严格符合真实猫咪与人类/建筑比例
+function buildCatModel(spec) {
+  const root = new THREE.Group();
+  const pattern = spec.pattern || 'solid';
+
+  const baseColor = new THREE.Color(spec.baseColor || '#e08636');
+  const bellyColor = new THREE.Color(spec.bellyColor || '#f7eee2');
+  const patchColor = new THREE.Color(spec.patchColor || spec.baseColor || '#b5561a');
+  const patch2Color = spec.patch2Color ? new THREE.Color(spec.patch2Color) : patchColor.clone();
+  const baseLum = 0.299 * baseColor.r + 0.587 * baseColor.g + 0.114 * baseColor.b;
+
+  // Lift very dark solid coats / Siamese points slightly so facial contours stay readable under ACES tone mapping
+  if (baseLum < 0.12) {
+    baseColor.lerp(new THREE.Color('#3b3f46'), 0.22);
+    bellyColor.lerp(new THREE.Color('#474c54'), 0.22);
+  }
+  if (pattern === 'siamese') {
+    patchColor.lerp(new THREE.Color('#664b3e'), 0.18);
+  }
+  const pal = { base: baseColor, belly: bellyColor, patch: patchColor, patch2: patch2Color, baseLum };
+
+  // Subtle breed build variation within the shared base model
+  const plump = (pattern === 'tuxedo_soft' || (pattern === 'tabby' && spec.personality === 'greedy'))
+    ? 1.07
+    : pattern === 'siamese'
+      ? 0.93
+      : 1.0;
+  const fluffTail = pattern === 'bicolor' ? 1.28 : pattern === 'tuxedo_soft' ? 1.12 : 1.0;
+
+  const furBump = getCatFurBumpTexture();
+  const furMat = new THREE.MeshStandardMaterial({
+    color: '#ffffff',
+    vertexColors: true,
+    roughness: 0.87,
+    metalness: 0.0,
+    bumpMap: furBump,
+    bumpScale: 0.0032,
+  });
+
+  const earInColor = new THREE.Color(spec.earInner || '#efb3a8');
+  const earInMat = new THREE.MeshStandardMaterial({
+    color: earInColor,
+    roughness: 0.82,
+    metalness: 0.0,
+    side: THREE.DoubleSide,
+  });
+
+  const noseHex = (pattern === 'siamese' || pattern === 'tuxedo_soft' || baseLum < 0.16)
+    ? '#3a3030'
+    : (pattern === 'tabby' && baseLum < 0.45)
+      ? '#a86960'
+      : '#eb979a';
+  const noseMat = new THREE.MeshStandardMaterial({ color: noseHex, roughness: 0.42, metalness: 0.04 });
+  const darkDetailMat = new THREE.MeshStandardMaterial({ color: '#1b1716', roughness: 0.55, metalness: 0.02 });
+  const padMat = new THREE.MeshStandardMaterial({ color: baseLum < 0.18 ? '#3a3133' : '#e6a0a5', roughness: 0.72 });
+
+  const eyeTex = getCatEyeTexture(spec.eyeColor || '#3a6838');
+  const eyeMat = new THREE.MeshStandardMaterial({
+    map: eyeTex,
+    roughness: 0.08,
+    metalness: 0.04,
+  });
+
+  const whiskerMat = new THREE.MeshStandardMaterial({
+    color: baseLum < 0.18 ? '#c9c6c0' : '#f4f1ea',
+    roughness: 0.55,
+    transparent: true,
+    opacity: 0.78,
+  });
+
+  // 身体组（用于翻转打滚/弹跳）
+  const bodyPivot = new THREE.Group();
+  root.add(bodyPivot);
+
+  // 1. 精雕躯干与柔韧颈部（参数化放样曲面：圆润臀部 -> 收紧腰腹 -> 饱满胸廓 -> 柔和颈胸毛）
+  const torsoGeo = buildCatLoftedGeometry(
+    34,
+    28,
+    true,
+    (u, v) => {
+      const theta = u * Math.PI * 2;
+      const cosT = Math.cos(theta);
+      const sinT = Math.sin(theta);
+
+      // Spine trajectory from rump (-0.215) to neck top (+0.205)
+      const z = -0.215 + v * 0.42;
+      let cy;
+      let rx;
+      let ry;
+
+      if (v < 0.80) {
+        const s = v / 0.80; // 0 = rump, 0.5 = waist, 0.85 = chest, 1 = shoulder base
+        const rumpCap = catSmoothstep(0.0, 0.14, s);
+        const waistDip = Math.exp(-Math.pow((s - 0.46) / 0.20, 2));
+        const chestFull = Math.exp(-Math.pow((s - 0.84) / 0.22, 2));
+        const haunchFull = Math.exp(-Math.pow((s - 0.18) / 0.16, 2));
+
+        cy = 0.205 + 0.016 * Math.sin(s * Math.PI) + 0.024 * catSmoothstep(0.68, 1.0, s) - 0.012 * (1 - rumpCap);
+        rx = (0.088 + 0.014 * haunchFull - 0.012 * waistDip + 0.011 * chestFull) * plump * Math.pow(rumpCap, 0.48);
+        ry = (0.084 + 0.012 * haunchFull - 0.010 * waistDip + 0.016 * chestFull) * plump * Math.pow(rumpCap, 0.48);
+
+        // Gently pinch very back end closed
+        if (v === 0) {
+          rx = 0.002;
+          ry = 0.002;
+        }
+      } else {
+        // Neck seamlessly curving up into headPivot
+        const ns = (v - 0.80) / 0.20; // 0..1
+        const neckCurve = Math.sin(ns * Math.PI * 0.5);
+        cy = 0.229 + 0.046 * neckCurve;
+        const neckEndCap = v === 1 ? 0.004 : 1.0;
+        rx = (0.084 * (1 - ns * 0.40) * plump) * neckEndCap;
+        ry = (0.086 * (1 - ns * 0.42) * plump) * neckEndCap;
+      }
+
+      // Natural feline cross-section: narrower dorsal spine, fuller chest/flanks, tucked belly
+      // Negative sinT ensures outward-facing normals for +Z loft direction
+      let px = -sinT * rx;
+      let py = cy + cosT * ry;
+      if (cosT > 0) {
+        // Slight narrowing toward spine ridge
+        px *= 1.0 - 0.14 * cosT * cosT;
+      } else {
+        // Soft ventral tuck + chest ruff protrusion near v ~ 0.72..0.88
+        const ruff = Math.exp(-Math.pow((v - 0.80) / 0.10, 2)) * (pattern === 'bicolor' ? 0.022 : 0.011);
+        py -= (-cosT) * ruff;
+        px *= 1.0 - 0.10 * cosT * cosT;
+      }
+      return [px, py, z];
+    },
+    (px, py, pz, u, v, c) => evalCatCoatColor('torso', px, py, pz, u, v, pal, pattern, c)
+  );
+  const torsoMesh = new THREE.Mesh(torsoGeo, furMat);
+  torsoMesh.castShadow = true;
+  torsoMesh.receiveShadow = true;
+  bodyPivot.add(torsoMesh);
+
+  // 2. 精雕头部枢轴（圆润颅骨 + 颊部毛颊 + 立体吻部与胡须垫 + 眼窝 + 杏仁光泽猫眼 + 立体杯状耳 + 胡须）
+  const headPivot = new THREE.Group();
+  headPivot.position.set(0, 0.282, 0.205);
+  bodyPivot.add(headPivot);
+
+  const headGeo = buildCatLoftedGeometry(
+    32,
+    24,
+    true,
+    (u, v) => {
+      const theta = u * Math.PI * 2; // 0 = +Z front, PI/2 = +X, PI = -Z back
+      const phi = (v - 0.5) * Math.PI; // -PI/2 bottom chin/neck, +PI/2 top crown
+      const cosP = Math.cos(phi);
+      const sinP = Math.sin(phi);
+      const sinT = Math.sin(theta);
+      const cosT = Math.cos(theta);
+
+      // Base feline cranium radii (wider across cheeks, gently rounded crown)
+      let rx = 0.082 * plump;
+      let ry = 0.068 * (0.98 + 0.03 * plump);
+      let rz = 0.076;
+
+      let x = sinT * cosP * rx;
+      let y = sinP * ry;
+      let z = cosT * cosP * rz;
+
+      // Full cute feline cheeks/jowls slightly lower and wider
+      const cheekMask = Math.exp(-Math.pow((Math.abs(sinT) - 0.78) / 0.34, 2))
+        * Math.exp(-Math.pow((sinP + 0.22) / 0.42, 2))
+        * catSmoothstep(-0.35, 0.55, cosT);
+      x *= 1 + cheekMask * (0.16 * plump);
+      y -= cheekMask * 0.005;
+
+      // Slightly flattened crown between ears
+      if (sinP > 0.55) {
+        y -= (sinP - 0.55) * 0.011;
+      }
+
+      // Forward-projecting cat muzzle / snout bridge
+      const snoutMask = Math.pow(Math.max(0, cosT), 3.4) * Math.exp(-Math.pow((sinP + 0.17) / 0.36, 2));
+      z += snoutMask * 0.028;
+      x *= 1 - snoutMask * 0.24;
+
+      // Twin plump whisker pads flanking philtrum
+      const padL = Math.exp(-Math.pow((x - 0.018) / 0.016, 2) - Math.pow((y + 0.022) / 0.014, 2)) * catSmoothstep(0.55, 0.95, cosT);
+      const padR = Math.exp(-Math.pow((x + 0.018) / 0.016, 2) - Math.pow((y + 0.022) / 0.014, 2)) * catSmoothstep(0.55, 0.95, cosT);
+      z += (padL + padR) * 0.011;
+      y -= (padL + padR) * 0.003;
+
+      // Subtle chin bulge under mouth
+      const chinMask = Math.pow(Math.max(0, cosT), 2.5) * Math.exp(-Math.pow((sinP + 0.52) / 0.22, 2));
+      z += chinMask * 0.011;
+      y -= chinMask * 0.004;
+
+      // Slight nasal bridge contour
+      const noseBridge = Math.pow(Math.max(0, cosT), 7) * Math.exp(-Math.pow((sinP - 0.04) / 0.20, 2));
+      z += noseBridge * 0.010;
+
+      // Subtle orbital hollows so eyes nest naturally inside skull
+      const eyeL = Math.exp(-Math.pow((x - 0.035) / 0.018, 2) - Math.pow((y - 0.011) / 0.016, 2)) * catSmoothstep(0.45, 0.88, cosT);
+      const eyeR = Math.exp(-Math.pow((x + 0.035) / 0.018, 2) - Math.pow((y - 0.011) / 0.016, 2)) * catSmoothstep(0.45, 0.88, cosT);
+      z -= (eyeL + eyeR) * 0.0085;
+
+      return [x, y, z];
+    },
+    (px, py, pz, u, v, c) => evalCatCoatColor('head', px, py, pz, u, v, pal, pattern, c)
+  );
+  const headMesh = new THREE.Mesh(headGeo, furMat);
+  headMesh.castShadow = true;
+  headMesh.receiveShadow = true;
+  headPivot.add(headMesh);
+
+  // 2a. 立体杯状双耳（外耳壳 + 凹面耳廓粉肉 + 耳内绒毛簇）
+  const earOuterMatForSide = (side) => {
+    let col = pal.base.clone();
+    if (pattern === 'siamese' || pattern === 'cow' || pattern === 'bicolor') {
+      col = pal.patch.clone();
+    } else if (pattern === 'calico' && pal.baseLum >= 0.22) {
+      col = side < 0 ? pal.patch.clone() : pal.patch2.clone();
+    } else if (pattern === 'tabby' || pattern === 'tuxedo_soft') {
+      col = pal.base.clone().lerp(pal.patch, 0.42);
+    }
+    return new THREE.MeshStandardMaterial({
+      color: col,
+      roughness: 0.88,
+      metalness: 0.0,
+      bumpMap: furBump,
+      bumpScale: 0.0028,
+      side: THREE.DoubleSide,
+    });
+  };
+
+  for (const side of [-1, 1]) {
+    const earGrp = new THREE.Group();
+    earGrp.position.set(side * 0.048 * plump, 0.052, -0.006);
+    earGrp.rotation.set(0.14, side * 0.26, -side * 0.24);
+
+    // Sculpted cupped outer ear shell (open forward)
+    const outerEarGeo = buildCatLoftedGeometry(
+      14,
+      10,
+      false,
+      (u, v) => {
+        // u: 0..1 across ear width (curved back C-cup), v: 0 base -> 1 rounded tip
+        const angle = (u - 0.5) * Math.PI * 1.15;
+        const widthTaper = Math.pow(1 - v, 0.72);
+        const w = 0.032 * widthTaper + 0.0025;
+        const depth = 0.020 * widthTaper;
+        const h = v * 0.068;
+        const px = Math.sin(angle) * w;
+        const pz = -Math.cos(angle) * depth + 0.006 * v;
+        const py = h - Math.pow(Math.abs(u - 0.5) * 2, 2) * 0.008 * (1 - v);
+        return [px, py, pz];
+      },
+      (px, py, pz, u, v, c) => c.set('#ffffff')
+    );
+    const outerEar = new THREE.Mesh(outerEarGeo, earOuterMatForSide(side));
+    outerEar.castShadow = true;
+    earGrp.add(outerEar);
+
+    // Concave pink inner ear lining slightly nested forward
+    const innerEarGeo = buildCatLoftedGeometry(
+      10,
+      8,
+      false,
+      (u, v) => {
+        const angle = (u - 0.5) * Math.PI * 0.92;
+        const widthTaper = Math.pow(1 - v, 0.78);
+        const w = 0.022 * widthTaper + 0.0015;
+        const depth = 0.013 * widthTaper;
+        const h = 0.007 + v * 0.052;
+        const px = Math.sin(angle) * w;
+        const pz = -Math.cos(angle) * depth + 0.004 + 0.006 * v;
+        return [px, h, pz];
+      },
+      (px, py, pz, u, v, c) => c.set('#ffffff')
+    );
+    const innerEar = new THREE.Mesh(innerEarGeo, earInMat);
+    earGrp.add(innerEar);
+
+    // Delicate pale inner ear tuft fur near ear base
+    const tuftMat = new THREE.MeshStandardMaterial({ color: pal.belly, roughness: 0.92 });
+    const tuft = new THREE.Mesh(new THREE.ConeGeometry(0.008, 0.022, 5), tuftMat);
+    tuft.position.set(-side * 0.008, 0.016, 0.001);
+    tuft.rotation.set(0.35, 0, side * 0.65);
+    earGrp.add(tuft);
+
+    headPivot.add(earGrp);
+  }
+
+  // 2b. 光泽立体猫眼（带深色眼线轮廓 + 平面前投影零畸变虹膜与立瞳 + 高光眼神光）
+  const eyeRadius = 0.0185;
+  const eyeGeo = new THREE.SphereGeometry(eyeRadius, 18, 14);
+  {
+    const posAttr = eyeGeo.getAttribute('position');
+    const uvAttr = eyeGeo.getAttribute('uv');
+    for (let i = 0; i < posAttr.count; i += 1) {
+      const ex = posAttr.getX(i);
+      const ey = posAttr.getY(i);
+      const ez = posAttr.getZ(i);
+      if (ez >= -0.002) {
+        const u = Math.max(0.02, Math.min(0.98, 0.5 + (ex / eyeRadius) * 0.52));
+        const v = Math.max(0.02, Math.min(0.98, 0.5 + (ey / eyeRadius) * 0.52));
+        uvAttr.setXY(i, u, v);
+      } else {
+        uvAttr.setXY(i, 0.02, 0.02);
+      }
+    }
+    uvAttr.needsUpdate = true;
+  }
+  const lidGeo = new THREE.TorusGeometry(0.0182, 0.0025, 8, 18);
+  for (const side of [-1, 1]) {
+    const eyeGrp = new THREE.Group();
+    eyeGrp.position.set(side * 0.0345, 0.011, 0.0635);
+    eyeGrp.rotation.y = side * 0.30;
+    eyeGrp.rotation.x = -0.04;
+
+    const eyeball = new THREE.Mesh(eyeGeo, eyeMat);
+    eyeball.scale.set(1.04, 0.94, 0.82);
+    eyeGrp.add(eyeball);
+
+    const lidRim = new THREE.Mesh(lidGeo, darkDetailMat);
+    lidRim.scale.set(1.06, 0.94, 0.65);
+    lidRim.position.z = 0.0055;
+    eyeGrp.add(lidRim);
+
+    headPivot.add(eyeGrp);
+  }
+
+  // 2c. 倒三角心形鼻头 + 人中与 “:3” 微笑嘴角
+  const noseGrp = new THREE.Group();
+  noseGrp.position.set(0, -0.010, 0.097);
+  const noseTop = new THREE.Mesh(new THREE.SphereGeometry(0.0115, 12, 10), noseMat);
+  noseTop.scale.set(1.18, 0.72, 0.68);
+  const noseTip = new THREE.Mesh(new THREE.ConeGeometry(0.0095, 0.012, 8), noseMat);
+  noseTip.rotation.x = Math.PI;
+  noseTip.position.set(0, -0.005, -0.001);
+  noseGrp.add(noseTop, noseTip);
+  headPivot.add(noseGrp);
+
+  // Subtle philtrum & curved ":3" mouth line
+  const philtrum = new THREE.Mesh(new THREE.CylinderGeometry(0.0014, 0.0014, 0.012, 6), darkDetailMat);
+  philtrum.position.set(0, -0.023, 0.094);
+  philtrum.rotation.x = 0.25;
+  headPivot.add(philtrum);
+  for (const side of [-1, 1]) {
+    const smile = new THREE.Mesh(new THREE.TorusGeometry(0.0085, 0.0013, 6, 10, Math.PI * 0.78), darkDetailMat);
+    smile.position.set(side * 0.0082, -0.027, 0.090);
+    smile.rotation.set(0.15, side * 0.35, Math.PI * 1.12);
+    headPivot.add(smile);
+  }
+
+  // 2d. 纤细胡须（左右各 3 根 + 眉须各 1 根）
+  const whiskerGeo = new THREE.CylinderGeometry(0.0005, 0.0011, 0.066, 5);
+  const browWhiskerGeo = new THREE.CylinderGeometry(0.0004, 0.0009, 0.032, 5);
+  for (const side of [-1, 1]) {
+    for (let w = 0; w < 3; w += 1) {
+      const whisk = new THREE.Mesh(whiskerGeo, whiskerMat);
+      const spreadY = (w - 1) * 0.0055;
+      whisk.position.set(side * 0.048, -0.021 + spreadY, 0.082 - Math.abs(w - 1) * 0.004);
+      whisk.rotation.z = side * (Math.PI / 2 + (w - 1) * 0.14 + 0.08);
+      whisk.rotation.y = -side * (0.22 + w * 0.06);
+      headPivot.add(whisk);
+    }
+    const brow = new THREE.Mesh(browWhiskerGeo, whiskerMat);
+    brow.position.set(side * 0.036, 0.034, 0.062);
+    brow.rotation.z = -side * 0.62;
+    brow.rotation.x = 0.42;
+    headPivot.add(brow);
+  }
+
+  // 3. 精雕四肢与肉垫猫爪（保持 legs = [前右, 前左, 后右, 后左] 索引顺序以完全兼容对角小跑步态）
+  const buildLegMesh = (isHind) => {
+    const legGeo = buildCatLoftedGeometry(
+      14,
+      16,
+      true,
+      (u, v) => {
+        const theta = u * Math.PI * 2;
+        const sinT = Math.sin(theta);
+        const cosT = Math.cos(theta);
+
+        // v: 0 = hip/shoulder tucked inside body (+0.025), 1 = paw sole touching y = 0 (-0.170)
+        const y = 0.025 - v * 0.195;
+        let cz;
+        let rx;
+        let rz;
+
+        if (!isHind) {
+          // Front limb: muscular shoulder -> slender forearm -> rounded forward paw
+          cz = 0.006 * Math.sin(v * Math.PI) + 0.022 * catSmoothstep(0.80, 1.0, v);
+          const pawSpread = catSmoothstep(0.82, 0.98, v);
+          rx = (0.031 * (1 - 0.36 * v) + 0.007 * pawSpread) * plump;
+          rz = (0.034 * (1 - 0.36 * v) + 0.015 * pawSpread) * plump;
+        } else {
+          // Hind limb: muscular haunch -> knee forward -> hock/ankle sweeping back -> vertical shin -> paw
+          const thigh = Math.exp(-Math.pow((v - 0.18) / 0.22, 2));
+          const hock = Math.exp(-Math.pow((v - 0.62) / 0.18, 2));
+          const pawSpread = catSmoothstep(0.84, 0.98, v);
+          cz = 0.022 * thigh - 0.030 * hock + 0.020 * pawSpread;
+          rx = (0.036 * (1 - 0.46 * v) + 0.008 * thigh + 0.006 * pawSpread) * plump;
+          rz = (0.044 * (1 - 0.48 * v) + 0.016 * thigh + 0.015 * pawSpread) * plump;
+        }
+
+        // Taper smoothly at top cap and bottom sole (negative sinT gives outward normals for -Y loft)
+        if (v === 0) {
+          rx *= 0.35;
+          rz *= 0.35;
+        } else if (v === 1) {
+          rx *= 0.65;
+          rz *= 0.65;
+        }
+
+        return [-sinT * rx, y, cz + cosT * rz];
+      },
+      (px, py, pz, u, v, c) => evalCatCoatColor('leg', px, py, pz, u, v, pal, pattern, c)
+    );
+    const mesh = new THREE.Mesh(legGeo, furMat);
+    mesh.castShadow = true;
+    mesh.receiveShadow = true;
+    return mesh;
+  };
+
+  const legs = [];
+  const toeGeo = new THREE.SphereGeometry(0.0085, 8, 6);
+  const padGeo = new THREE.SphereGeometry(0.0105, 8, 6);
+  const legSpecs = [
+    { x: -0.054 * plump, y: 0.170, z: 0.125, hind: false },
+    { x: 0.054 * plump, y: 0.170, z: 0.125, hind: false },
+    { x: -0.056 * plump, y: 0.170, z: -0.118, hind: true },
+    { x: 0.056 * plump, y: 0.170, z: -0.118, hind: true },
+  ];
+  for (const ls of legSpecs) {
+    const legPivot = new THREE.Group();
+    legPivot.position.set(ls.x, ls.y, ls.z);
+    const legMesh = buildLegMesh(ls.hind);
+    legPivot.add(legMesh);
+
+    // Subtle sculpted front toe beans + underside paw pad (visible during belly_roll / happy_jump)
+    const pawZ = ls.hind ? 0.028 : 0.032;
+    const pawColor = (pattern === 'siamese')
+      ? pal.patch
+      : (pattern === 'cow' || pattern === 'bicolor' || pattern === 'tabby')
+        ? pal.belly
+        : pal.base;
+    const toeMat = new THREE.MeshStandardMaterial({ color: pawColor, roughness: 0.88 });
+    for (const tx of [-0.011, 0, 0.011]) {
+      const toe = new THREE.Mesh(toeGeo, toeMat);
+      toe.scale.set(0.92, 0.72, 1.15);
+      toe.position.set(tx, -0.161, pawZ + (tx === 0 ? 0.005 : 0));
+      legPivot.add(toe);
+    }
+    const pad = new THREE.Mesh(padGeo, padMat);
+    pad.scale.set(1.15, 0.36, 1.15);
+    pad.position.set(0, -0.168, pawZ - 0.010);
+    legPivot.add(pad);
+
+    bodyPivot.add(legPivot);
+    legs.push(legPivot);
+  }
+
+  // 4. 优雅 S 型蓬松猫尾（可自然左右摆动，显式正交标架保证法线 100% 朝外无扭转）
+  const tailPivot = new THREE.Group();
+  tailPivot.position.set(0, 0.236, -0.192);
+  const tailCurve = new THREE.CatmullRomCurve3([
+    new THREE.Vector3(0, 0, 0.018),
+    new THREE.Vector3(0, 0.028, -0.072),
+    new THREE.Vector3(0, 0.115, -0.145),
+    new THREE.Vector3(0, 0.215, -0.172),
+    new THREE.Vector3(0, 0.268, -0.132),
+  ]);
+  const tailSegs = 18;
+  const tailPoints = tailCurve.getPoints(tailSegs);
+  const tailRight = new THREE.Vector3(1, 0, 0);
+  const tailUps = [];
+  for (let i = 0; i <= tailSegs; i += 1) {
+    const tang = tailCurve.getTangent(i / tailSegs).normalize();
+    tailUps.push(new THREE.Vector3().crossVectors(tang, tailRight).normalize());
+  }
+  const tailGeo = buildCatLoftedGeometry(
+    12,
+    tailSegs,
+    true,
+    (u, v) => {
+      const idx = Math.min(tailSegs, Math.round(v * tailSegs));
+      const p = tailPoints[idx];
+      const U = tailUps[idx];
+      const theta = u * Math.PI * 2;
+      const tipCap = v === 1 ? 0.16 : 1.0;
+      const r = (0.023 * (1 - 0.34 * v) + 0.003 * Math.sin(v * Math.PI)) * fluffTail * tipCap;
+      const ox = Math.cos(theta) * r;
+      const oy = Math.sin(theta) * U.y * r;
+      const oz = Math.sin(theta) * U.z * r;
+      return [p.x + ox, p.y + oy, p.z + oz];
+    },
+    (px, py, pz, u, v, c) => evalCatCoatColor('tail', px, py, pz, u, v, pal, pattern, c)
+  );
+  const tailMesh = new THREE.Mesh(tailGeo, furMat);
+  tailMesh.castShadow = true;
+  tailPivot.add(tailMesh);
+  bodyPivot.add(tailPivot);
+
+  // 脚下柔和接地阴影椭圆（增强草地与石板上的贴地实感）
+  const shadowPlane = new THREE.Mesh(
+    new THREE.PlaneGeometry(0.36 * plump, 0.54),
+    new THREE.MeshBasicMaterial({
+      map: getCatShadowTexture(),
+      transparent: true,
+      depthWrite: false,
+      opacity: 0.85,
+    })
+  );
+  shadowPlane.rotation.x = -Math.PI / 2;
+  shadowPlane.position.set(0, 0.012, 0.01);
+  root.add(shadowPlane);
+
+  // 脚下浅影标识环（便于远距离发现并保持真实体量）
+  const ringGeo = new THREE.RingGeometry(0.25, 0.32, 24);
+  ringGeo.rotateX(-Math.PI / 2);
+  const haloRing = new THREE.Mesh(
+    ringGeo,
+    new THREE.MeshBasicMaterial({ color: '#f3a655', transparent: true, opacity: 0.32, depthWrite: false })
+  );
+  haloRing.position.y = 0.025;
+  root.add(haloRing);
+
+  // 隐形宽容拾取碰撞球（方便在 2.5D 视角下点击小猫）
+  const hitMesh = new THREE.Mesh(
+    new THREE.SphereGeometry(0.95, 8, 8),
+    new THREE.MeshBasicMaterial({ transparent: true, opacity: 0, depthWrite: false })
+  );
+  hitMesh.position.y = 0.4;
+  root.add(hitMesh);
+
+  return { root, bodyPivot, headPivot, tailPivot, legs, haloRing, hitMesh };
+}
+
+// 估算：校园路人身高约 1.68–1.76 米，肩宽约 0.44 米，严格对照 3.6 米层高与门洞比例
+function buildPedestrianModel(roleSpec, scaleH = 1.0) {
+  const root = new THREE.Group();
+
+  const skinMat = new THREE.MeshStandardMaterial({ color: '#ecc4a4', roughness: 0.78 });
+  const hairMat = new THREE.MeshStandardMaterial({ color: roleSpec.hair, roughness: 0.85 });
+  const shirtMat = new THREE.MeshStandardMaterial({ color: roleSpec.shirt, roughness: 0.82 });
+  const pantsMat = new THREE.MeshStandardMaterial({ color: roleSpec.pants, roughness: 0.86 });
+  const shoeMat = new THREE.MeshStandardMaterial({ color: '#272a2e', roughness: 0.9 });
+
+  const body = new THREE.Group();
+  body.scale.setScalar(scaleH);
+  root.add(body);
+
+  // 腿部（可交替摆动）
+  const leftLeg = new THREE.Group();
+  leftLeg.position.set(-0.095, 0.78, 0);
+  const rightLeg = new THREE.Group();
+  rightLeg.position.set(0.095, 0.78, 0);
+  for (const legGrp of [leftLeg, rightLeg]) {
+    const leg = new THREE.Mesh(new THREE.BoxGeometry(0.13, 0.72, 0.14), pantsMat);
+    leg.position.y = -0.36;
+    leg.castShadow = true;
+    const shoe = new THREE.Mesh(new THREE.BoxGeometry(0.135, 0.07, 0.21), shoeMat);
+    shoe.position.set(0, -0.745, 0.03);
+    legGrp.add(leg, shoe);
+    body.add(legGrp);
+  }
+
+  // 躯干
+  const torso = new THREE.Mesh(new THREE.BoxGeometry(0.38, 0.56, 0.22), shirtMat);
+  torso.position.y = 1.06;
+  torso.castShadow = true;
+  body.add(torso);
+
+  // 随身双肩包或抱书本
+  if (roleSpec.prop === 'bag') {
+    const pack = new THREE.Mesh(
+      new THREE.BoxGeometry(0.28, 0.36, 0.14),
+      new THREE.MeshStandardMaterial({ color: '#394652', roughness: 0.85 })
+    );
+    pack.position.set(0, 1.08, -0.17);
+    pack.castShadow = true;
+    body.add(pack);
+  } else if (roleSpec.prop === 'book') {
+    const book = new THREE.Mesh(
+      new THREE.BoxGeometry(0.22, 0.06, 0.18),
+      new THREE.MeshStandardMaterial({ color: '#d8cfc0', roughness: 0.75 })
+    );
+    book.position.set(0.18, 0.98, 0.14);
+    body.add(book);
+  }
+
+  // 手臂（可摆动或挥手致意）
+  const leftArm = new THREE.Group();
+  leftArm.position.set(-0.24, 1.30, 0);
+  const rightArm = new THREE.Group();
+  rightArm.position.set(0.24, 1.30, 0);
+  for (const armGrp of [leftArm, rightArm]) {
+    const sleeve = new THREE.Mesh(new THREE.BoxGeometry(0.10, 0.44, 0.11), shirtMat);
+    sleeve.position.y = -0.22;
+    sleeve.castShadow = true;
+    const hand = new THREE.Mesh(new THREE.SphereGeometry(0.05, 7, 7), skinMat);
+    hand.position.y = -0.47;
+    armGrp.add(sleeve, hand);
+    body.add(armGrp);
+  }
+
+  // 头部与头发
+  const head = new THREE.Mesh(new THREE.SphereGeometry(0.125, 12, 12), skinMat);
+  head.position.y = 1.50;
+  head.castShadow = true;
+  const hair = new THREE.Mesh(new THREE.SphereGeometry(0.132, 12, 10, 0, Math.PI * 2, 0, Math.PI * 0.58), hairMat);
+  hair.position.set(0, 1.515, -0.01);
+  body.add(head, hair);
+
+  // 末日模式丧尸发光红眼（平时隐藏）
+  const zEyeMat = new THREE.MeshBasicMaterial({ color: '#ff3428' });
+  const zombieEyes = [];
+  for (const ex of [-0.046, 0.046]) {
+    const ze = new THREE.Mesh(new THREE.SphereGeometry(0.024, 6, 6), zEyeMat);
+    ze.position.set(ex, 1.515, 0.114);
+    ze.visible = false;
+    body.add(ze);
+    zombieEyes.push(ze);
+  }
+
+  // 重装巨汉肩甲（平时隐藏）
+  const bruteArmor = new THREE.Group();
+  const armorMat = new THREE.MeshStandardMaterial({ color: '#4c262b', roughness: 0.55, metalness: 0.45 });
+  for (const sx of [-0.27, 0.27]) {
+    const pad = new THREE.Mesh(new THREE.BoxGeometry(0.18, 0.20, 0.24), armorMat);
+    pad.position.set(sx, 1.33, 0);
+    pad.rotation.z = sx < 0 ? 0.18 : -0.18;
+    bruteArmor.add(pad);
+  }
+  bruteArmor.visible = false;
+  body.add(bruteArmor);
+
+  // 毒爆体荧光囊泡（平时隐藏）
+  const bomberSacs = new THREE.Group();
+  const sacMat = new THREE.MeshStandardMaterial({
+    color: '#9ce635',
+    emissive: '#64c81e',
+    emissiveIntensity: 0.85,
+    roughness: 0.35,
+  });
+  for (const [bx, by, bz, r] of [[-0.12, 1.15, 0.12, 0.11], [0.13, 1.02, 0.10, 0.10], [0, 1.12, -0.14, 0.14]]) {
+    const sac = new THREE.Mesh(new THREE.SphereGeometry(r, 8, 8), sacMat);
+    sac.position.set(bx, by, bz);
+    bomberSacs.add(sac);
+  }
+  bomberSacs.visible = false;
+  body.add(bomberSacs);
+
+  // FPS 射击专用部位判定体（头部暴击 + 躯干命中）
+  const hitMat = new THREE.MeshBasicMaterial({ transparent: true, opacity: 0, depthWrite: false });
+  const zombieBodyHit = new THREE.Mesh(new THREE.CylinderGeometry(0.32, 0.30, 1.25, 8), hitMat);
+  zombieBodyHit.position.y = 0.72;
+  const zombieHeadHit = new THREE.Mesh(new THREE.SphereGeometry(0.22, 8, 8), hitMat);
+  zombieHeadHit.position.y = 1.52;
+  body.add(zombieBodyHit, zombieHeadHit);
+
+  // 隐形拾取盒（方便在 2.5D 俯视点击）
+  const hitMesh = new THREE.Mesh(
+    new THREE.CylinderGeometry(0.65, 0.65, 2.0, 8),
+    new THREE.MeshBasicMaterial({ transparent: true, opacity: 0, depthWrite: false })
+  );
+  hitMesh.position.y = 1.0;
+  root.add(hitMesh);
+
+  return {
+    root,
+    body,
+    leftLeg,
+    rightLeg,
+    leftArm,
+    rightArm,
+    hitMesh,
+    skinMat,
+    shirtMat,
+    zEyeMat,
+    origSkin: '#ecc4a4',
+    origShirt: roleSpec.shirt,
+    origScale: scaleH,
+    zombieEyes,
+    bruteArmor,
+    bomberSacs,
+    zombieBodyHit,
+    zombieHeadHit,
+  };
+}
+
+// 3D 漂浮表情气泡（投喂或互动后在头顶短暂浮现，不常驻污染视野）
+function createMoodSprite(text, bgColor = 'rgba(28, 46, 52, 0.88)', width = 2.1) {
+  const canvas = document.createElement('canvas');
+  canvas.width = 256;
+  canvas.height = 72;
+  const ctx = canvas.getContext('2d');
+  ctx.fillStyle = bgColor;
+  ctx.beginPath();
+  ctx.roundRect(8, 8, 240, 56, 28);
+  ctx.fill();
+  ctx.strokeStyle = 'rgba(255,255,255,0.45)';
+  ctx.lineWidth = 2.5;
+  ctx.stroke();
+  ctx.font = '700 28px "Microsoft YaHei", "PingFang SC", sans-serif';
+  ctx.fillStyle = '#fff9ee';
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  ctx.fillText(text, 128, 37, 218);
+
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  const mat = new THREE.SpriteMaterial({ map: tex, transparent: true, depthWrite: false });
+  const sp = new THREE.Sprite(mat);
+  sp.scale.set(width, width * (72 / 256), 1);
+  sp.renderOrder = 22;
+  return sp;
+}
+
+export function createCampusLife(parentGroup, data, pickables, bounds = null) {
+  const lifeGroup = new THREE.Group();
+  lifeGroup.name = '校园生态与萌宠';
+  parentGroup.add(lifeGroup);
+
+  const boundaryRing = (data.校园边界 && data.校园边界[0]?.轮廓) || [];
+  const waterRings = (data.水系 || []).map((w) => w.轮廓);
+  const defaultSpawn = data.元信息?.默认出生点 || [bounds?.cx || 0, bounds?.cz || 0];
+
+  // 构建不可穿行建筑与立面障碍碰撞盒：
+  // 1) 允许穿行拱洞建筑（如 015老化学馆 20顶点）拆为主楼 + 东西翼楼，保留连廊拱洞穿行
+  // 2) 外挑门廊台阶与抬高草坪由 data.额外障碍 数据驱动
+  const solidPolys = [];
+  for (const b of data.建筑 || []) {
+    const r = b.轮廓;
+    if (b.允许穿行拱洞 && r && r.length === 20) {
+      solidPolys.push([r[0], r[1], r[10], r[11]]);
+      solidPolys.push([r[16], r[17], r[18], r[13], r[14], r[15]]);
+      solidPolys.push([r[4], r[5], r[6], r[7], r[8], r[3]]);
+    } else if (r && r.length >= 3) {
+      solidPolys.push(r);
+    }
+  }
+  for (const g of data.地下车库出入口 || []) {
+    if (g.轮廓 && g.轮廓.length >= 3) solidPolys.push(g.轮廓);
+  }
+  for (const extraPoly of data.额外障碍 || []) {
+    if (Array.isArray(extraPoly) && extraPoly.length >= 3) solidPolys.push(extraPoly);
+  }
+
+  const solidCircles = [];
+  for (const t of data.名木古树 || []) {
+    if (t.位置) solidCircles.push([t.位置[0], t.位置[1], 2.8]);
+  }
+  for (const l of data.地标 || []) {
+    if ((l.类型 === 'statue' || l.类型 === 'cauldron' || l.类型 === 'motto_stone' || l.类型 === 'abstract_sculpture') && l.位置) {
+      solidCircles.push([l.位置[0], l.位置[1], l.类型 === 'abstract_sculpture' ? 4.8 : 2.9]);
+    }
+  }
+
+  const plazaPolys = (data.广场 || []).map((p) => p.轮廓).filter((r) => r && r.length >= 3);
+  const groundZones = (data.高台区域 || []).map((z) => ({
+    ...z,
+    cosA: Math.cos(z.旋转弧度 || 0),
+    sinA: Math.sin(z.旋转弧度 || 0),
+  }));
+  function getGroundY(x, z) {
+    for (const gz of groundZones) {
+      const dx = x - gz.中心[0];
+      const dz = z - gz.中心[1];
+      const lx = dx * gz.cosA - dz * gz.sinA;
+      const lz = dx * gz.sinA + dz * gz.cosA;
+      if (Math.abs(lx) <= gz.半宽 && lz >= gz.z起 && lz <= gz.z止) return gz.y || 0.175;
+    }
+    for (const pr of plazaPolys) {
+      if (pointInPoly(x, z, pr)) return 0.12;
+    }
+    return 0.125;
+  }
+
+  function isWalkable(x, z, wallPad = 1.1, enforceBoundary = true) {
+    if (enforceBoundary && boundaryRing.length >= 3) {
+      if (!pointInPoly(x, z, boundaryRing)) return false;
+      if (distToPolyEdge(x, z, boundaryRing) < 2.2) return false;
+    }
+    for (const wr of waterRings) {
+      if (pointInPoly(x, z, wr) || distToPolyEdge(x, z, wr) < 1.3) return false;
+    }
+    for (const bp of solidPolys) {
+      if (pointInPoly(x, z, bp) || distToPolyEdge(x, z, bp) < wallPad) return false;
+    }
+    for (const [cx, cz, cr] of solidCircles) {
+      if (Math.hypot(x - cx, z - cz) < cr + wallPad * 0.5) return false;
+    }
+    return true;
+  }
+
+  // 校内路径采样点（供路人沿着校园道路与广场散步）
+  const campusSpots = [];
+  for (const road of data.道路 || []) {
+    if (road.等级 && road.等级.startsWith('city_')) continue;
+    const pts = road.轮廓 || [];
+    for (let i = 0; i < pts.length - 1; i += 1) {
+      const [x1, z1] = pts[i];
+      const [x2, z2] = pts[i + 1];
+      const len = Math.hypot(x2 - x1, z2 - z1);
+      const steps = Math.max(1, Math.floor(len / 18));
+      for (let s = 0; s <= steps; s += 1) {
+        const t = s / Math.max(1, steps);
+        const sx = x1 + (x2 - x1) * t;
+        const sz = z1 + (z2 - z1) * t;
+        if (isWalkable(sx, sz, 1.2)) campusSpots.push([sx, sz]);
+      }
+    }
+  }
+
+  function findSafeSpot(tx, tz, wallPad = 1.1, enforceBoundary = true) {
+    if (isWalkable(tx, tz, wallPad, enforceBoundary)) return [tx, tz];
+    for (const rad of [3.5, 7, 12, 18, 26, 36]) {
+      for (let i = 0; i < 20; i += 1) {
+        const a = (i / 20) * Math.PI * 2;
+        const cx = tx + Math.cos(a) * rad;
+        const cz = tz + Math.sin(a) * rad;
+        if (isWalkable(cx, cz, wallPad, enforceBoundary)) return [cx, cz];
+      }
+    }
+    return campusSpots.length > 0 ? campusSpots[0] : [...defaultSpawn];
+  }
+
+  const rand = makeRng(20261126);
+  const cats = new Map();
+  const animals = new Map();
+  const pedestrians = new Map();
+  const zombieHitMeshes = [];
+  const bubbles = [];
+  const petParticles = [];
+  const shockwaves = [];
+  let lifeElapsed = 0;
+  let focusedEntityId = null;
+  let timeOfDayKey = 'afternoon';
+  let apocalypseMode = false;
+  let apocalypsePaused = false;
+  let apocalypseWave = 1;
+  let apocalypseMods = { bomberBias: 0 };
+  let raidStealthMode = false;
+  let raidDetectRange = 18;
+  let raidAggroSpeed = 1.0;
+  let raidActiveLimit = 999;
+  let catCombatDmgMult = 1.0;
+  let catCombatCdMult = 1.0;
+  let objectiveFocus = null;
+  let lureFocus = null;
+  let lureTimer = 0;
+  let playerAttackCallback = null;
+  let onZombieBlastCallback = null;
+  let onCatAttackZombieCallback = null;
+
+  // 和平漫游活动委托 3D 光柱指引（末日模式自动隐藏）
+  const questBeaconGroup = new THREE.Group();
+  const qbRingGeo = new THREE.RingGeometry(2.1, 3.0, 28);
+  qbRingGeo.rotateX(-Math.PI / 2);
+  const questBeaconRing = new THREE.Mesh(
+    qbRingGeo,
+    new THREE.MeshBasicMaterial({ color: '#f5b83d', transparent: true, opacity: 0.78, side: THREE.DoubleSide, depthWrite: false })
+  );
+  questBeaconRing.position.y = 0.08;
+  const questBeaconGem = new THREE.Mesh(
+    new THREE.OctahedronGeometry(0.85, 0),
+    new THREE.MeshStandardMaterial({ color: '#ffcf5c', emissive: '#e69b22', emissiveIntensity: 0.8, roughness: 0.25 })
+  );
+  questBeaconGem.position.y = 3.2;
+  questBeaconGroup.add(questBeaconRing, questBeaconGem);
+  questBeaconGroup.visible = false;
+  lifeGroup.add(questBeaconGroup);
+  let questTargetPos = null;
+
+  // 小猫亲密度衰减与午夜满级助战参数
+  const CAT_MAX_AFFINITY = 5;
+  const CAT_AFFINITY_DECAY_PER_SEC = 1 / 600; // 约 10 分钟自然下降 1 级亲密度
+  const CAT_FEED_GRACE_SEC = 180; // 投喂/抚摸后 180 秒缓冲期
+  const CAT_COMBAT_DAMAGE = 14; // 午夜助战克制攻击力（约 10.4 DPS，定位辅助补刀与牵制）
+  const CAT_COMBAT_COOLDOWN = 1.35;
+  const CAT_COMBAT_PLAYER_RANGE = 28;
+  const CAT_COMBAT_ENGAGE_RANGE = 18;
+
+  function lureZombiesTo(x, z, sec = 9.0) {
+    lureFocus = { x, z };
+    lureTimer = sec;
+    spawnShockwave(x, getGroundY(x, z), z, 14, '#38bdf8');
+  }
+
+  function repelZombiesFrom(x, z, radius = 22, force = 12, slowSec = 4.0) {
+    spawnShockwave(x, getGroundY(x, z), z, radius, '#38bdf8');
+    let affected = 0;
+    for (const ped of pedestrians.values()) {
+      if (!ped.alive) continue;
+      const pos = ped.model.root.position;
+      const dx = pos.x - x;
+      const dz = pos.z - z;
+      const d = Math.hypot(dx, dz) || 0.1;
+      if (d <= radius) {
+        affected += 1;
+        ped.slowTimer = Math.max(ped.slowTimer, slowSec);
+        ped.model.skinMat.color.set('#5ec8ff');
+        const nx = pos.x + (dx / d) * force;
+        const nz = pos.z + (dz / d) * force;
+        if (isWalkable(nx, nz, 1.0)) {
+          pos.x = nx;
+          pos.z = nz;
+        }
+      }
+    }
+    return affected;
+  }
+
+  function setFocusedEntity(id) {
+    focusedEntityId = id || null;
+  }
+
+  function setTimeOfDay(key) {
+    timeOfDayKey = key || 'afternoon';
+  }
+
+  function setApocalypseModifiers(m = {}) {
+    apocalypseMods = { bomberBias: Number(m.bomberBias) || 0 };
+  }
+
+  function emitNoise(x, z, radius = 34, attractSec = 10) {
+    if (!apocalypseMode) return 0;
+    if (radius >= 24) spawnShockwave(x, getGroundY(x, z), z, Math.min(14, radius * 0.35), '#f59e0b');
+    let woken = 0;
+    for (const ped of pedestrians.values()) {
+      if (!ped.alive || ped.isBoss) continue;
+      const d = Math.hypot(ped.model.root.position.x - x, ped.model.root.position.z - z);
+      if (d <= radius) {
+        ped.alertFocus = { x, z };
+        ped.alertTimer = Math.max(ped.alertTimer || 0, attractSec);
+        woken += 1;
+      }
+    }
+    return woken;
+  }
+
+  function setRaidAggroBoost(detectRange = 36, speedScale = 1.25) {
+    raidDetectRange = Math.max(12, Number(detectRange) || 36);
+    raidAggroSpeed = Math.max(0.8, Number(speedScale) || 1.25);
+  }
+
+  function spawnRaidAmbush(tx, tz, count = 3, variant = 'runner') {
+    if (!apocalypseMode) return 0;
+    const dormantPool = [];
+    const farAlivePool = [];
+    for (const ped of pedestrians.values()) {
+      if (ped.isBoss) continue;
+      if (ped.dormant) {
+        dormantPool.push(ped);
+      } else if (ped.alive) {
+        const d = Math.hypot(ped.model.root.position.x - tx, ped.model.root.position.z - tz);
+        if (d >= 36) farAlivePool.push(ped);
+      }
+    }
+    const candidates = [...dormantPool, ...farAlivePool];
+    let spawned = 0;
+    for (const ped of candidates) {
+      if (spawned >= count) break;
+      let ax = tx + (rand() - 0.5) * 44;
+      let az = tz + (rand() - 0.5) * 44;
+      [ax, az] = findSafeSpot(ax, az, 1.1);
+      if (Math.hypot(ax - tx, az - tz) < 16) {
+        [ax, az] = findSafeSpot(tx + (spawned % 2 === 0 ? 28 : -28), tz + 24, 1.1);
+      }
+      ped.model.root.position.set(ax, getGroundY(ax, az), az);
+      ped.model.root.rotation.set(0, rand() * Math.PI * 2, 0);
+      applyZombieVariant(ped, variant);
+      ped.alive = true;
+      ped.dormant = false;
+      ped.raidRespawnTimer = 0;
+      ped.deadTimer = 0;
+      ped.hitFlash = 0;
+      ped.attackCooldown = 0;
+      ped.alertFocus = { x: tx, z: tz };
+      ped.alertTimer = 18;
+      ped.model.zombieBodyHit.visible = true;
+      ped.model.zombieHeadHit.visible = true;
+      ped.model.root.visible = true;
+      spawned += 1;
+    }
+    return spawned;
+  }
+
+  function setCatCombatBoost(dmgMult = 1.0, cdMult = 1.0) {
+    catCombatDmgMult = Math.max(1.0, Number(dmgMult) || 1.0);
+    catCombatCdMult = Math.max(0.45, Math.min(1.0, Number(cdMult) || 1.0));
+  }
+
+  function setQuestTargetPos(pos) {
+    if (pos && Number.isFinite(pos.x) && Number.isFinite(pos.z)) {
+      questTargetPos = { x: pos.x, z: pos.z };
+      questBeaconGroup.position.set(pos.x, getGroundY(pos.x, pos.z), pos.z);
+      questBeaconGroup.visible = !apocalypseMode;
+    } else {
+      questTargetPos = null;
+      questBeaconGroup.visible = false;
+    }
+  }
+
+  function stunBlastAt(x, z, radius = 11.5, dmg = 85, force = 9.0, slowSec = 4.0) {
+    spawnShockwave(x, getGroundY(x, z), z, radius, '#38bdf8');
+    const hits = [];
+    for (const ped of pedestrians.values()) {
+      if (!ped.alive) continue;
+      const pos = ped.model.root.position;
+      const dx = pos.x - x;
+      const dz = pos.z - z;
+      const d = Math.hypot(dx, dz) || 0.1;
+      if (d <= radius) {
+        const kDir = new THREE.Vector3(dx / d, 0, dz / d);
+        const res = damageZombie(ped.id, dmg, kDir, {
+          knockDist: force,
+          slowSec,
+          fromBlast: true,
+        });
+        if (res.hit) {
+          hits.push({
+            pedId: ped.id,
+            x: pos.x,
+            y: pos.y + 1.4,
+            z: pos.z,
+            dmg,
+            killed: res.killed,
+            variant: ped.variant,
+            variantLabel: ped.variantLabel,
+          });
+        }
+      }
+    }
+    return hits;
+  }
+
+  function getNearestZombie(x, z, excludePedId = null, maxDist = 10.5) {
+    let best = null;
+    let bestD = maxDist;
+    for (const ped of pedestrians.values()) {
+      if (!ped.alive || ped.id === excludePedId) continue;
+      const d = Math.hypot(ped.model.root.position.x - x, ped.model.root.position.z - z);
+      if (d <= bestD) {
+        bestD = d;
+        best = ped;
+      }
+    }
+    return best;
+  }
+
+  function setOnPlayerAttack(cb) {
+    playerAttackCallback = cb;
+  }
+
+  function setOnZombieBlast(cb) {
+    onZombieBlastCallback = cb;
+  }
+
+  function setOnCatAttackZombie(cb) {
+    onCatAttackZombieCallback = cb;
+  }
+
+  function setApocalypsePaused(paused) {
+    apocalypsePaused = Boolean(paused);
+  }
+
+  function setApocalypseWave(waveNum) {
+    apocalypseWave = Math.max(1, Number(waveNum) || 1);
+  }
+
+  function setObjectiveFocus(pos) {
+    objectiveFocus = pos ? { x: pos.x, z: pos.z } : null;
+    // 切换据点或撤离目标时，将超距存活丧尸调动至新目标外围形成持续围攻
+    if (objectiveFocus && apocalypseMode && campusSpots.length > 0) {
+      const candidates = campusSpots.filter(([sx, sz]) => {
+        const d = Math.hypot(sx - objectiveFocus.x, sz - objectiveFocus.z);
+        return d >= 24 && d <= 56;
+      });
+      const pool = candidates.length > 0 ? candidates : campusSpots;
+      for (const ped of pedestrians.values()) {
+        if (!ped.alive) continue;
+        const distObj = Math.hypot(ped.model.root.position.x - objectiveFocus.x, ped.model.root.position.z - objectiveFocus.z);
+        if (distObj > 78) {
+          const pick = pool[Math.floor(rand() * pool.length)];
+          ped.model.root.position.set(pick[0], getGroundY(pick[0], pick[1]), pick[1]);
+        }
+      }
+    }
+  }
+
+  function spawnBubble(x, y, z, text, bg, width = 2.1) {
+    const sp = createMoodSprite(text, bg, width);
+    sp.position.set(x, y, z);
+    lifeGroup.add(sp);
+    bubbles.push({ sprite: sp, age: 0, life: 2.6, baseY: y });
+  }
+
+  function spawnPetParticles(x, y, z, kind = 'heart', count = 4) {
+    if (apocalypseMode) return;
+    const tex = kind === 'spark' ? getPetSparkTexture() : getPetHeartTexture();
+    for (let i = 0; i < count; i += 1) {
+      const mat = new THREE.SpriteMaterial({ map: tex, transparent: true, depthWrite: false });
+      const sp = new THREE.Sprite(mat);
+      const scale = kind === 'spark' ? 0.24 + rand() * 0.14 : 0.26 + rand() * 0.14;
+      sp.scale.setScalar(scale);
+      sp.renderOrder = 23;
+      const ox = (rand() - 0.5) * 0.65;
+      const oz = (rand() - 0.5) * 0.65;
+      const oy = y + rand() * 0.22;
+      sp.position.set(x + ox, oy, z + oz);
+      lifeGroup.add(sp);
+      petParticles.push({
+        sprite: sp,
+        age: -i * 0.08,
+        life: 1.15 + rand() * 0.35,
+        baseX: x + ox,
+        baseY: oy,
+        baseZ: z + oz,
+        swayPhase: rand() * Math.PI * 2,
+      });
+    }
+  }
+
+  // --- 1. 生成本校区萌猫配置 ---
+  const catSpecs = data.萌猫配置 || [];
+  for (const spec of catSpecs) {
+    let [hx, hz] = spec.home;
+    if (!isWalkable(hx, hz, 0.9)) {
+      outer: for (const rad of [3.5, 7, 12, 18, 26, 36]) {
+        for (let a = 0; a < 24; a += 1) {
+          const ang = (a / 24) * Math.PI * 2;
+          const cx = hx + Math.cos(ang) * rad;
+          const cz = hz + Math.sin(ang) * rad;
+          if (isWalkable(cx, cz, 0.9)) {
+            hx = cx;
+            hz = cz;
+            break outer;
+          }
+        }
+      }
+    }
+
+    const groundY = getGroundY(hx, hz);
+    const model = buildCatModel(spec);
+    model.root.position.set(hx, groundY, hz);
+    model.root.rotation.y = rand() * Math.PI * 2;
+    lifeGroup.add(model.root);
+
+    const meta = {
+      kind: 'cat',
+      id: spec.id,
+      name: spec.name,
+      category: '校园萌猫',
+      coatName: spec.coatName,
+      spotName: spec.spotName,
+      personality: spec.personality || 'gentle',
+      personalityLabel: getPersonalityLabel(spec),
+      affinity: 0,
+      affinityScore: 0,
+      affinityLevel: 0,
+      affinityLabel: '初识',
+      petCount: 0,
+      poseCount: 0,
+      followPaused: false,
+      moodText: '闲逛晒太阳',
+      source: '校园生态互动（估算比例）',
+      photo: '',
+      description: `${spec.desc}（出没地：${spec.spotName}）`,
+      center: { x: hx, y: groundY + 0.26, z: hz },
+      frontYaw: model.root.rotation.y,
+      topY: 1.6,
+      span: 14,
+    };
+
+    model.hitMesh.userData.pickMeta = meta;
+    pickables.push(model.hitMesh);
+
+    cats.set(spec.id, {
+      spec,
+      model,
+      meta,
+      homeX: hx,
+      homeZ: hz,
+      state: 'idle',
+      stateTimer: 1.0 + rand() * 3.0,
+      targetX: hx,
+      targetZ: hz,
+      speed: 0.95 + rand() * 0.45, // 估算：小猫散步速度约 1.0–1.4 米/秒
+      reactionKind: null,
+      reactionTimer: 0,
+      affinityScore: 0,
+      decayGraceTimer: 0,
+      lastPetAt: -100,
+      beckonTarget: null,
+      beckonTimer: 0,
+      poseLookTarget: null,
+      attackCooldown: 0,
+      lungeTimer: 0,
+    });
+  }
+
+  // --- 1b. 生成本校区特色动物校宠（荷花池校鹅 / 扬子津黑天鹅等） ---
+  const animalSpecs = data.动物配置 || [];
+  for (const spec of animalSpecs) {
+    let [hx, hz] = spec.home || defaultSpawn;
+    if (!isWalkable(hx, hz, 0.9)) {
+      [hx, hz] = findSafeSpot(hx, hz, 1.0);
+    }
+    const model = buildWaterfowlModel(spec);
+    model.root.position.set(hx, getGroundY(hx, hz), hz);
+    model.root.rotation.y = rand() * Math.PI * 2;
+    lifeGroup.add(model.root);
+
+    const meta = {
+      kind: 'animal',
+      animalType: spec.type || 'goose',
+      id: spec.id,
+      name: spec.name,
+      category: '校园校宠',
+      spotName: spec.spotName || '校园水岸',
+      personality: spec.personality || 'proud',
+      personalityLabel: getPersonalityLabel({ ...spec, kind: 'animal' }),
+      affinity: 0,
+      affinityLevel: 0,
+      affinityLabel: getAnimalAffinityLabel(0, spec.type || 'goose'),
+      petCount: 0,
+      poseCount: 0,
+      moodText: spec.type === 'black_swan' ? '朗月湖巡游' : '校道昂首巡街',
+      source: '校园生态互动（估算比例）',
+      photo: '',
+      description: spec.desc || `${spec.name}，在校园湖畔悠闲巡游。`,
+      center: { x: hx, y: 0.6, z: hz },
+      topY: 1.8,
+      span: 14,
+    };
+    model.hitMesh.userData.pickMeta = meta;
+    pickables.push(model.hitMesh);
+
+    animals.set(spec.id, {
+      spec,
+      model,
+      meta,
+      homeX: hx,
+      homeZ: hz,
+      state: 'walk',
+      targetX: hx,
+      targetZ: hz,
+      stateTimer: 1.5,
+      speed: spec.type === 'black_swan' ? 1.55 : 1.75,
+      pacifiedTimer: 0,
+      chaseWarnCooldown: 0,
+      lastPetAt: -100,
+      reactionKind: null,
+      reactionTimer: 0,
+      beckonTarget: null,
+      beckonTimer: 0,
+      poseLookTarget: null,
+    });
+  }
+
+  // --- 2. 生成校内随机走动路人（含战斗模式额外增援丧尸池） ---
+  const pedRoles = (data.路人对话 && data.路人对话.length > 0) ? data.路人对话 : DEFAULT_PEDESTRIAN_ROLES;
+  const PED_COUNT = 24;
+  const EXTRA_COMBAT_ZOMBIES = 28;
+  const TOTAL_POOL_COUNT = PED_COUNT + EXTRA_COMBAT_ZOMBIES;
+  for (let i = 0; i < TOTAL_POOL_COUNT; i += 1) {
+    const isCombatOnly = i >= PED_COUNT;
+    const roleSpec = pedRoles[i % pedRoles.length];
+    const spot = campusSpots.length > 0
+      ? campusSpots[Math.floor((i / TOTAL_POOL_COUNT) * campusSpots.length)]
+      : defaultSpawn;
+    const px = spot[0] + (rand() - 0.5) * 2.5;
+    const pz = spot[1] + (rand() - 0.5) * 2.5;
+    const startX = isWalkable(px, pz, 1.2) ? px : spot[0];
+    const startZ = isWalkable(px, pz, 1.2) ? pz : spot[1];
+
+    const scaleH = 0.96 + rand() * 0.08; // 估算：身高约 1.68–1.78 米
+    const model = buildPedestrianModel(roleSpec, scaleH);
+    model.root.position.set(startX, getGroundY(startX, startZ), startZ);
+    model.root.rotation.y = rand() * Math.PI * 2;
+    if (isCombatOnly) {
+      model.root.visible = false;
+      model.zombieBodyHit.visible = false;
+      model.zombieHeadHit.visible = false;
+    }
+    lifeGroup.add(model.root);
+
+    const pedId = isCombatOnly ? `combat_z_${i - PED_COUNT + 1}` : `ped_${i + 1}`;
+    const meta = {
+      kind: 'pedestrian',
+      id: pedId,
+      name: `${roleSpec.role}`,
+      category: '校园路人',
+      roleSpec,
+      cooldownUntil: 0,
+      source: '校园生态互动（估算比例）',
+      photo: '',
+      description: roleSpec.greeting,
+      center: { x: startX, y: 1.1, z: startZ },
+      topY: 2.8,
+      span: 18,
+    };
+
+    if (!isCombatOnly) {
+      model.hitMesh.userData.pickMeta = meta;
+      pickables.push(model.hitMesh);
+    }
+    model.zombieBodyHit.userData.zombieInfo = { pedId, isHead: false };
+    model.zombieHeadHit.userData.zombieInfo = { pedId, isHead: true };
+    zombieHitMeshes.push(model.zombieBodyHit, model.zombieHeadHit);
+
+    pedestrians.set(pedId, {
+      id: pedId,
+      index: i,
+      roleSpec,
+      model,
+      meta,
+      isCombatOnly,
+      isFixed: false,
+      dormant: isCombatOnly,
+      raidRespawnTimer: 0,
+      questRing: null,
+      state: rand() > 0.35 ? 'walk' : 'idle',
+      stateTimer: 1.5 + rand() * 4.0,
+      targetX: startX,
+      targetZ: startZ,
+      speed: 1.35 + rand() * 0.45, // 估算：行人步行速度约 1.35–1.80 米/秒
+      zombieSpeed: 3.25 + rand() * 1.15, // 估算：丧尸追击速度约 3.25–4.40 米/秒
+      variant: 'normal',
+      variantLabel: '普通感染者',
+      skinColor: '#6b8a57',
+      knockMult: 1.0,
+      attackDamage: 15,
+      attackInterval: 1.05,
+      slowTimer: 0,
+      exploded: false,
+      waveTimer: 0,
+      cooldownUntil: 0,
+      hp: 115,
+      maxHp: 115,
+      alive: !isCombatOnly,
+      deadTimer: 0,
+      hitFlash: 0,
+      attackCooldown: 0,
+    });
+  }
+
+  // --- 3. 生成驻守微委托 NPC ---
+  const quests = new Map();
+  const questNpcs = data.委托配置 || [];
+  for (const qNpc of questNpcs) {
+    let [qx, qz] = qNpc.pos;
+    if (!isWalkable(qx, qz, 1.0)) {
+      outerQ: for (const rad of [2.5, 5, 8]) {
+        for (let a = 0; a < 16; a += 1) {
+          const ang = (a / 16) * Math.PI * 2;
+          const cx = qx + Math.cos(ang) * rad;
+          const cz = qz + Math.sin(ang) * rad;
+          if (isWalkable(cx, cz, 1.0)) {
+            qx = cx;
+            qz = cz;
+            break outerQ;
+          }
+        }
+      }
+    }
+
+    const model = buildPedestrianModel(qNpc.roleSpec, 1.0);
+    model.root.position.set(qx, getGroundY(qx, qz), qz);
+    model.root.rotation.y = rand() * Math.PI * 2;
+    // 脚下金色委托光环，便于识别
+    const qRingGeo = new THREE.RingGeometry(0.45, 0.60, 20);
+    qRingGeo.rotateX(-Math.PI / 2);
+    const qRing = new THREE.Mesh(
+      qRingGeo,
+      new THREE.MeshBasicMaterial({ color: '#e8b343', transparent: true, opacity: 0.72, depthWrite: false })
+    );
+    qRing.position.y = 0.03;
+    model.root.add(qRing);
+    lifeGroup.add(model.root);
+
+    const questState = {
+      ...qNpc.quest,
+      npcId: qNpc.id,
+      npcName: qNpc.name,
+      spotName: qNpc.spotName,
+      status: 'available', // 'available' | 'active' | 'completed'
+      progressSet: new Set(),
+    };
+    quests.set(questState.id, questState);
+
+    const meta = {
+      kind: 'pedestrian',
+      id: qNpc.id,
+      name: `${qNpc.name} [委托]`,
+      category: '校园路人',
+      roleSpec: qNpc.roleSpec,
+      isQuestNpc: true,
+      questId: questState.id,
+      cooldownUntil: 0,
+      source: '校园微委托 NPC（估算比例）',
+      photo: '',
+      description: qNpc.roleSpec.greeting,
+      center: { x: qx, y: 1.1, z: qz },
+      topY: 2.8,
+      span: 18,
+    };
+
+    model.hitMesh.userData.pickMeta = meta;
+    pickables.push(model.hitMesh);
+    model.zombieBodyHit.userData.zombieInfo = { pedId: qNpc.id, isHead: false };
+    model.zombieHeadHit.userData.zombieInfo = { pedId: qNpc.id, isHead: true };
+    zombieHitMeshes.push(model.zombieBodyHit, model.zombieHeadHit);
+
+    pedestrians.set(qNpc.id, {
+      id: qNpc.id,
+      index: 24 + quests.size,
+      roleSpec: qNpc.roleSpec,
+      model,
+      meta,
+      isFixed: true,
+      questRing: qRing,
+      homeX: qx,
+      homeZ: qz,
+      state: 'idle',
+      stateTimer: 3.0,
+      targetX: qx,
+      targetZ: qz,
+      speed: 0,
+      zombieSpeed: 2.8,
+      variant: 'normal',
+      variantLabel: '普通感染者',
+      skinColor: '#6b8a57',
+      knockMult: 1.0,
+      attackDamage: 12,
+      attackInterval: 1.15,
+      slowTimer: 0,
+      exploded: false,
+      waveTimer: 0,
+      cooldownUntil: 0,
+      hp: 100,
+      maxHp: 100,
+      alive: true,
+      deadTimer: 0,
+      hitFlash: 0,
+      attackCooldown: 0,
+    });
+  }
+
+  // 专用精英首领实体（仅末日关底或无尽每 5 波显现，固定预注册命中盒）
+  const bossModel = buildPedestrianModel(
+    { role: '变异重装督察', shirt: '#5c1922', pants: '#1f1d24', hair: '#151218', prop: 'none' },
+    1.62
+  );
+  const bossAuraGeo = new THREE.RingGeometry(1.15, 1.55, 24);
+  bossAuraGeo.rotateX(-Math.PI / 2);
+  const bossAura = new THREE.Mesh(
+    bossAuraGeo,
+    new THREE.MeshBasicMaterial({ color: '#ef4444', transparent: true, opacity: 0.78, side: THREE.DoubleSide, depthWrite: false })
+  );
+  bossAura.position.y = 0.05;
+  bossModel.root.add(bossAura);
+  bossModel.root.visible = false;
+  lifeGroup.add(bossModel.root);
+  bossModel.zombieBodyHit.userData.zombieInfo = { pedId: 'ped_boss', isHead: false };
+  bossModel.zombieHeadHit.userData.zombieInfo = { pedId: 'ped_boss', isHead: true };
+  zombieHitMeshes.push(bossModel.zombieBodyHit, bossModel.zombieHeadHit);
+  const bossPed = {
+    id: 'ped_boss',
+    index: 999,
+    roleSpec: { role: '变异重装督察' },
+    model: bossModel,
+    meta: { center: { x: defaultSpawn[0], y: 1.5, z: defaultSpawn[1] } },
+    isBoss: true,
+    isFixed: false,
+    questRing: null,
+    state: 'idle',
+    stateTimer: 0,
+    targetX: defaultSpawn[0],
+    targetZ: defaultSpawn[1],
+    speed: 0,
+    zombieSpeed: 4.15,
+    variant: 'boss',
+    variantLabel: '变异重装督察',
+    skinColor: '#4e2835',
+    knockMult: 0.14,
+    attackDamage: 32,
+    attackInterval: 1.10,
+    slowTimer: 0,
+    slamCooldown: 4.5,
+    exploded: false,
+    waveTimer: 0,
+    cooldownUntil: 0,
+    hp: 0,
+    maxHp: 1300,
+    alive: false,
+    deadTimer: 0,
+    hitFlash: 0,
+    attackCooldown: 0,
+  };
+  pedestrians.set('ped_boss', bossPed);
+
+  function spawnBoss(nearPos, waveNum = 4) {
+    if (!apocalypseMode) return null;
+    let bx = defaultSpawn[0];
+    let bz = defaultSpawn[1];
+    if (campusSpots.length > 0) {
+      const anchor = objectiveFocus || nearPos || { x: defaultSpawn[0], z: defaultSpawn[1] };
+      const candidates = campusSpots.filter(([sx, sz]) => {
+        const d = Math.hypot(sx - anchor.x, sz - anchor.z);
+        return d >= 18 && d <= 42;
+      });
+      const wideCandidates = candidates.length > 0 ? candidates : campusSpots.filter(([sx, sz]) => {
+        const d = Math.hypot(sx - anchor.x, sz - anchor.z);
+        return d >= 14 && d <= 68;
+      });
+      const pool = wideCandidates.length > 0 ? wideCandidates : campusSpots;
+      const pick = pool[Math.floor(rand() * pool.length)];
+      bx = pick[0];
+      bz = pick[1];
+    }
+    const m = bossPed.model;
+    bossPed.maxHp = Math.round(1050 + waveNum * 260);
+    bossPed.hp = bossPed.maxHp;
+    bossPed.alive = true;
+    bossPed.deadTimer = 0;
+    bossPed.hitFlash = 0;
+    bossPed.slowTimer = 0;
+    bossPed.attackCooldown = 0.8;
+    bossPed.slamCooldown = 3.6;
+    bossPed.zombieSpeed = Math.min(5.6, 4.15 + (waveNum - 1) * 0.22);
+    m.root.position.set(bx, getGroundY(bx, bz), bz);
+    m.root.rotation.set(0, rand() * Math.PI * 2, 0);
+    m.body.scale.setScalar(m.origScale);
+    m.skinMat.color.set(bossPed.skinColor);
+    m.bruteArmor.visible = true;
+    m.bomberSacs.visible = false;
+    for (const ze of m.zombieEyes) ze.visible = true;
+    m.zEyeMat.color.set('#ff1e42');
+    m.zombieBodyHit.visible = true;
+    m.zombieHeadHit.visible = true;
+    m.root.visible = true;
+    spawnShockwave(bx, getGroundY(bx, bz), bz, 8.5, '#ef4444');
+    return bossPed;
+  }
+
+  function getBossState() {
+    if (!apocalypseMode || !bossPed.alive) return null;
+    return {
+      alive: true,
+      name: bossPed.variantLabel,
+      hp: bossPed.hp,
+      maxHp: bossPed.maxHp,
+      x: bossPed.model.root.position.x,
+      z: bossPed.model.root.position.z,
+    };
+  }
+
+  function pickZombieVariant(idx) {
+    if (idx !== undefined) {
+      // 初始波次保底配置：提高疾行/重装/毒爆体密度
+      if (idx % 7 === 1 || idx % 7 === 4) return 'runner';
+      if (idx % 9 === 3) return 'brute';
+      if (idx % 10 === 6) return 'bomber';
+    }
+    const r = rand();
+    const runnerCut = Math.min(0.38, 0.26 + (apocalypseWave - 1) * 0.03);
+    const bruteCut = runnerCut + Math.min(0.26, 0.15 + (apocalypseWave - 1) * 0.025);
+    const bomberBias = apocalypseMods.bomberBias || 0;
+    const bomberCut = bruteCut + Math.min(0.28, 0.12 + bomberBias + (apocalypseWave - 1) * 0.02);
+    if (r < runnerCut) return 'runner';
+    if (r < bruteCut) return 'brute';
+    if (r < bomberCut) return 'bomber';
+    return 'normal';
+  }
+
+  function applyZombieVariant(ped, variant) {
+    const m = ped.model;
+    const baseS = m.origScale;
+    ped.variant = variant;
+    ped.slowTimer = 0;
+    ped.exploded = false;
+    m.bruteArmor.visible = false;
+    m.bomberSacs.visible = false;
+
+    const waveBoost = 1 + Math.min(1.4, (apocalypseWave - 1) * 0.18);
+    const waveSpeedMult = 1 + Math.min(0.28, (apocalypseWave - 1) * 0.045);
+    if (variant === 'runner') {
+      ped.variantLabel = '疾行感染者';
+      ped.maxHp = Math.round(85 * waveBoost);
+      ped.zombieSpeed = (6.65 + rand() * 1.35) * waveSpeedMult; // 估算：高速突袭变体，超过战斗步行速度
+      ped.skinColor = '#a3bd4b';
+      ped.knockMult = 1.05;
+      ped.attackDamage = 12;
+      ped.attackInterval = 0.68;
+      m.body.scale.set(0.90 * baseS, 0.96 * baseS, 0.90 * baseS);
+      m.zEyeMat.color.set('#ffae2b');
+    } else if (variant === 'brute') {
+      ped.variantLabel = '重装巨汉';
+      ped.maxHp = Math.round(360 * waveBoost);
+      ped.zombieSpeed = (2.65 + rand() * 0.55) * waveSpeedMult; // 估算：重甲坦克变体
+      ped.skinColor = '#495d52';
+      ped.knockMult = 0.22;
+      ped.attackDamage = 30;
+      ped.attackInterval = 1.30;
+      m.body.scale.set(1.38 * baseS, 1.32 * baseS, 1.38 * baseS);
+      m.zEyeMat.color.set('#ff2b8a');
+      m.bruteArmor.visible = true;
+    } else if (variant === 'bomber') {
+      ped.variantLabel = '毒爆体';
+      ped.maxHp = Math.round(110 * waveBoost);
+      ped.zombieSpeed = (4.10 + rand() * 0.80) * waveSpeedMult; // 估算：中高速逼近自爆
+      ped.skinColor = '#557e3f';
+      ped.knockMult = 0.85;
+      ped.attackDamage = 22;
+      ped.attackInterval = 0.98;
+      m.body.scale.set(1.08 * baseS, 1.02 * baseS, 1.08 * baseS);
+      m.zEyeMat.color.set('#b6ff38');
+      m.bomberSacs.visible = true;
+    } else {
+      ped.variantLabel = '普通感染者';
+      ped.maxHp = Math.round(115 * waveBoost);
+      ped.zombieSpeed = (3.25 + rand() * 1.15) * waveSpeedMult;
+      ped.skinColor = '#6b8a57';
+      ped.knockMult = 0.92;
+      ped.attackDamage = 15;
+      ped.attackInterval = 1.05;
+      m.body.scale.setScalar(baseS);
+      m.zEyeMat.color.set('#ff3428');
+    }
+    ped.hp = ped.maxHp;
+    m.skinMat.color.set(ped.skinColor);
+  }
+
+  function spawnShockwave(x, y, z, maxR = 5.6, color = '#94f238') {
+    const geo = new THREE.SphereGeometry(1, 14, 10);
+    const mat = new THREE.MeshBasicMaterial({
+      color,
+      transparent: true,
+      opacity: 0.55,
+      wireframe: true,
+      depthWrite: false,
+    });
+    const mesh = new THREE.Mesh(geo, mat);
+    mesh.position.set(x, y + 0.8, z);
+    lifeGroup.add(mesh);
+    shockwaves.push({ mesh, age: 0, life: 0.42, maxR });
+  }
+
+  function triggerBomberExplosion(bomberPed, playerPos) {
+    if (!bomberPed || bomberPed.exploded) return;
+    bomberPed.exploded = true;
+    bomberPed.alive = false;
+    bomberPed.hp = 0;
+    bomberPed.deadTimer = 1.4;
+    bomberPed.model.zombieBodyHit.visible = false;
+    bomberPed.model.zombieHeadHit.visible = false;
+    bomberPed.model.bomberSacs.visible = false;
+
+    const bx = bomberPed.model.root.position.x;
+    const by = bomberPed.model.root.position.y;
+    const bz = bomberPed.model.root.position.z;
+    const radius = 6.2;
+    spawnShockwave(bx, by, bz, radius, '#9eff3b');
+
+    if (playerPos) {
+      const pDist = Math.hypot(playerPos.x - bx, playerPos.z - bz);
+      if (pDist <= radius && playerAttackCallback) {
+        const dmg = Math.max(12, Math.round(34 * (1 - pDist / (radius + 1.8))));
+        playerAttackCallback(dmg);
+      }
+    }
+
+    const blastHits = [];
+    for (const other of pedestrians.values()) {
+      if (!other.alive || other.id === bomberPed.id) continue;
+      const ox = other.model.root.position.x;
+      const oz = other.model.root.position.z;
+      const dist = Math.hypot(ox - bx, oz - bz);
+      if (dist <= radius + 0.6) {
+        const kDir = new THREE.Vector3(ox - bx, 0, oz - bz);
+        if (kDir.lengthSq() > 0.001) kDir.normalize();
+        const res = damageZombie(other.id, 28, kDir, { fromBlast: true });
+        if (res.hit) {
+          blastHits.push({
+            pedId: other.id,
+            x: ox,
+            y: other.model.root.position.y + 1.4,
+            z: oz,
+            dmg: 28,
+            killed: res.killed,
+            variantLabel: other.variantLabel,
+          });
+        }
+      }
+    }
+    if (onZombieBlastCallback) {
+      onZombieBlastCallback({ x: bx, y: by + 1.2, z: bz, blastHits });
+    }
+  }
+
+  function respawnZombieNear(ped, playerPos, minDist = 20, maxDist = 52) {
+    let rx = ped.isFixed ? ped.homeX : ped.model.root.position.x;
+    let rz = ped.isFixed ? ped.homeZ : ped.model.root.position.z;
+    const anchor = !raidStealthMode && objectiveFocus && rand() < 0.68 ? objectiveFocus : playerPos;
+    if (campusSpots.length > 0) {
+      const candidates = anchor
+        ? campusSpots.filter(([sx, sz]) => {
+            const d = Math.hypot(sx - anchor.x, sz - anchor.z);
+            return d >= minDist && d <= maxDist;
+          })
+        : campusSpots;
+      const fallback = candidates.length > 0 || !anchor
+        ? candidates
+        : campusSpots.filter(([sx, sz]) => Math.hypot(sx - anchor.x, sz - anchor.z) >= Math.min(16, minDist));
+      const pool = fallback.length > 0 ? fallback : campusSpots;
+      const pick = pool[Math.floor(rand() * pool.length)];
+      rx = pick[0];
+      rz = pick[1];
+    }
+    ped.model.root.position.set(rx, getGroundY(rx, rz), rz);
+    ped.model.root.rotation.set(0, rand() * Math.PI * 2, 0);
+    applyZombieVariant(ped, pickZombieVariant());
+    ped.alive = true;
+    ped.deadTimer = 0;
+    ped.hitFlash = 0;
+    ped.attackCooldown = 0;
+    ped.alertFocus = null;
+    ped.alertTimer = 0;
+    ped.model.zombieBodyHit.visible = true;
+    ped.model.zombieHeadHit.visible = true;
+  }
+
+  function setApocalypseMode(enabled, playerPos = null, opts = {}) {
+    apocalypseMode = Boolean(enabled);
+    apocalypsePaused = false;
+    apocalypseWave = 1;
+    raidStealthMode = Boolean(opts.stealth);
+    raidDetectRange = opts.detectRange || 22;
+    raidAggroSpeed = Number.isFinite(opts.speedScale) ? Math.max(0.8, opts.speedScale) : 1.0;
+    raidActiveLimit = Number.isFinite(opts.activeLimit) ? opts.activeLimit : 999;
+    catCombatDmgMult = 1.0;
+    catCombatCdMult = 1.0;
+    objectiveFocus = null;
+    lureFocus = null;
+    lureTimer = 0;
+    questBeaconGroup.visible = !apocalypseMode && Boolean(questTargetPos);
+    for (const c of cats.values()) {
+      const isMidnightAlly = apocalypseMode && c.meta.affinityLevel >= CAT_MAX_AFFINITY;
+      c.model.root.visible = !apocalypseMode || isMidnightAlly;
+      c.attackCooldown = 0;
+      c.lungeTimer = 0;
+    }
+    for (const a of animals.values()) a.model.root.visible = !apocalypseMode;
+
+    const nearPlayerSpots = (apocalypseMode && !raidStealthMode && playerPos && campusSpots.length > 0)
+      ? campusSpots.filter(([sx, sz]) => {
+          const d = Math.hypot(sx - playerPos.x, sz - playerPos.z);
+          return d >= 22 && d <= 90;
+        })
+      : [];
+
+    let activeIdx = 0;
+    for (const ped of pedestrians.values()) {
+      const m = ped.model;
+      m.root.rotation.x = 0;
+      m.root.rotation.z = 0;
+      ped.alertFocus = null;
+      ped.alertTimer = 0;
+      ped.dormant = false;
+      ped.raidRespawnTimer = 0;
+      if (ped.isBoss) {
+        ped.alive = false;
+        ped.hp = 0;
+        ped.deadTimer = 0;
+        m.root.visible = false;
+        m.zombieBodyHit.visible = false;
+        m.zombieHeadHit.visible = false;
+        continue;
+      }
+      if (!apocalypseMode && ped.isCombatOnly) {
+        ped.alive = false;
+        ped.dormant = true;
+        m.root.visible = false;
+        m.zombieBodyHit.visible = false;
+        m.zombieHeadHit.visible = false;
+        continue;
+      }
+      if (apocalypseMode && activeIdx >= raidActiveLimit) {
+        ped.alive = false;
+        ped.dormant = true;
+        m.root.visible = false;
+        m.zombieBodyHit.visible = false;
+        m.zombieHeadHit.visible = false;
+        activeIdx += 1;
+        continue;
+      }
+      activeIdx += 1;
+      ped.alive = true;
+      m.root.visible = true;
+      ped.deadTimer = 0;
+      ped.hitFlash = 0;
+      ped.attackCooldown = 0;
+      ped.slowTimer = 0;
+      ped.exploded = false;
+      m.zombieBodyHit.visible = apocalypseMode;
+      m.zombieHeadHit.visible = apocalypseMode;
+      if (ped.questRing) ped.questRing.visible = !apocalypseMode;
+      for (const ze of m.zombieEyes) ze.visible = apocalypseMode;
+
+      if (apocalypseMode) {
+        applyZombieVariant(ped, pickZombieVariant(ped.index));
+        m.shirtMat.color.set(m.origShirt).multiplyScalar(0.55);
+        if (!raidStealthMode && nearPlayerSpots.length >= 10) {
+          const pick = nearPlayerSpots[Math.floor(rand() * nearPlayerSpots.length)];
+          m.root.position.set(pick[0], getGroundY(pick[0], pick[1]), pick[1]);
+        } else if (playerPos && Math.hypot(m.root.position.x - playerPos.x, m.root.position.z - playerPos.z) < 18) {
+          respawnZombieNear(ped, playerPos, raidStealthMode ? 36 : 22, raidStealthMode ? 80 : 62);
+        }
+      } else {
+        ped.variant = 'normal';
+        ped.variantLabel = '校园路人';
+        m.body.scale.setScalar(m.origScale);
+        m.bruteArmor.visible = false;
+        m.bomberSacs.visible = false;
+        m.zEyeMat.color.set('#ff3428');
+        m.skinMat.color.set(m.origSkin);
+        m.shirtMat.color.set(m.origShirt);
+        m.leftArm.rotation.set(0, 0, 0);
+        m.rightArm.rotation.set(0, 0, 0);
+        m.leftLeg.rotation.set(0, 0, 0);
+        m.rightLeg.rotation.set(0, 0, 0);
+        if (ped.isFixed) {
+          m.root.position.set(ped.homeX, getGroundY(ped.homeX, ped.homeZ), ped.homeZ);
+        } else {
+          m.root.position.y = getGroundY(m.root.position.x, m.root.position.z);
+        }
+      }
+    }
+    if (!apocalypseMode) {
+      for (const sw of shockwaves) {
+        lifeGroup.remove(sw.mesh);
+        sw.mesh.geometry.dispose();
+        sw.mesh.material.dispose();
+      }
+      shockwaves.length = 0;
+    }
+  }
+
+  function damageZombie(pedId, dmg, knockDir, opts = {}) {
+    const ped = pedestrians.get(pedId);
+    if (!ped || !ped.alive || !apocalypseMode) return { hit: false, killed: false };
+    ped.hp -= dmg;
+    ped.hitFlash = 0.14;
+    if (opts.slowSec) ped.slowTimer = Math.max(ped.slowTimer, opts.slowSec);
+    ped.model.skinMat.color.set(opts.slowSec ? '#5ec8ff' : '#b83c35');
+
+    // 受击击退（依据丧尸重量缩放并校验可行走边界）
+    if (knockDir) {
+      const kScale = (opts.knockDist || 0.65) * ped.knockMult;
+      const kx = ped.model.root.position.x + knockDir.x * kScale;
+      const kz = ped.model.root.position.z + knockDir.z * kScale;
+      if (isWalkable(kx, kz, 1.0)) {
+        ped.model.root.position.x = kx;
+        ped.model.root.position.z = kz;
+      }
+    }
+
+    if (ped.hp <= 0) {
+      ped.hp = 0;
+      ped.alive = false;
+      ped.deadTimer = 1.4;
+      ped.model.zombieBodyHit.visible = false;
+      ped.model.zombieHeadHit.visible = false;
+      ped.model.bruteArmor.visible = false;
+      if (ped.variant === 'bomber' && !opts.fromBlast) {
+        triggerBomberExplosion(ped, opts.playerPos || null);
+      } else {
+        ped.model.bomberSacs.visible = false;
+      }
+      return { hit: true, killed: true, variant: ped.variant, variantLabel: ped.variantLabel };
+    }
+    return { hit: true, killed: false, variant: ped.variant, variantLabel: ped.variantLabel };
+  }
+
+  function getAliveZombieCount() {
+    let count = 0;
+    for (const ped of pedestrians.values()) {
+      if (ped.alive) count += 1;
+    }
+    return count;
+  }
+
+  function countAliveZombiesInRadius(x, z, radius) {
+    let count = 0;
+    for (const ped of pedestrians.values()) {
+      if (!ped.alive) continue;
+      if (Math.hypot(ped.model.root.position.x - x, ped.model.root.position.z - z) <= radius) {
+        count += 1;
+      }
+    }
+    return count;
+  }
+
+  function getZombieRadarPoints() {
+    const list = [];
+    for (const ped of pedestrians.values()) {
+      if (!ped.alive) continue;
+      list.push({
+        x: ped.model.root.position.x,
+        z: ped.model.root.position.z,
+        variant: ped.variant,
+      });
+    }
+    return list;
+  }
+
+  function getAffinityLevelFromScore(score) {
+    if (score <= 0.001) return 0;
+    return Math.min(CAT_MAX_AFFINITY, Math.ceil(score - 1e-4));
+  }
+
+  function getAffinityLabel(level) {
+    return ['初识', '眼熟', '亲近', '挚友 · 漫步随行', '黏人精 · 漫步随行', '灵魂猫友 · 随行 · 午夜助战'][Math.min(5, level)] || '初识';
+  }
+
+  function acceptQuest(questId) {
+    const q = quests.get(questId);
+    if (!q) return { ok: false, message: '未找到该委托。' };
+    if (q.status !== 'available') return { ok: false, message: q.status === 'completed' ? '该委托已完成啦。' : '该委托正在进行中。' };
+    q.status = 'active';
+    const npc = pedestrians.get(q.npcId);
+    if (npc) {
+      npc.waveTimer = 2.0;
+      spawnBubble(npc.model.root.position.x, 2.35, npc.model.root.position.z, '拜托你啦!', 'rgba(44, 122, 109, 0.94)', 2.4);
+    }
+    return { ok: true, quest: q, message: `已接取委托「${q.title}」：${q.desc}` };
+  }
+
+  function recordQuestProgress(event, addFoodFn) {
+    const completedList = [];
+    for (const q of quests.values()) {
+      if (q.status !== 'active') continue;
+      let hit = false;
+      if ((q.type === 'visit_name' || q.type === 'cross_campus_send') && event.type === 'visit' && q.targetNames.includes(event.name)) {
+        hit = true;
+      } else if (q.type === 'visit_heritage' && event.type === 'visit' && (q.targetNames.includes(event.name) || event.kind === 'ancient_tree')) {
+        hit = true;
+      } else if (q.type === 'feed_cat' && event.type === 'feed_cat' && q.targetCats.includes(event.catId)) {
+        hit = true;
+      } else if (q.type === 'feed_cats' && event.type === 'feed_cat' && q.targetCats.includes(event.catId)) {
+        q.progressSet.add(event.catId);
+        if (q.progressSet.size >= q.targetCats.length) hit = true;
+      }
+
+      if (hit) {
+        q.status = 'completed';
+        if (addFoodFn) addFoodFn(q.rewardFood);
+        const npc = pedestrians.get(q.npcId);
+        if (npc) {
+          spawnBubble(npc.model.root.position.x, 2.4, npc.model.root.position.z, `委托达成 +${q.rewardFood} 份!`, 'rgba(202, 122, 44, 0.95)', 2.8);
+        }
+        completedList.push(q);
+      }
+    }
+    return completedList;
+  }
+
+  function getQuests() {
+    return Array.from(quests.values()).map((q) => ({
+      ...q,
+      progressCount: q.progressSet.size,
+      totalCount: q.targetCats ? q.targetCats.length : 1,
+    }));
+  }
+
+  function pickWalkTarget(cx, cz, minDist, maxDist, anchorX = cx, anchorZ = cz, maxRadiusFromAnchor = Infinity) {
+    for (let attempt = 0; attempt < 18; attempt += 1) {
+      const ang = rand() * Math.PI * 2;
+      const dist = minDist + rand() * (maxDist - minDist);
+      const nx = cx + Math.cos(ang) * dist;
+      const nz = cz + Math.sin(ang) * dist;
+      if (Math.hypot(nx - anchorX, nz - anchorZ) > maxRadiusFromAnchor) continue;
+      if (!isWalkable(nx, nz, 1.1)) continue;
+      // 校验中点也不可跨水/穿墙
+      const mx = (cx + nx) * 0.5;
+      const mz = (cz + nz) * 0.5;
+      if (!isWalkable(mx, mz, 0.9)) continue;
+      return [nx, nz];
+    }
+    return null;
+  }
+
+  // 投喂小猫：按猫咪性格与亲密度触发不同 3D 动作与反馈
+  function feedCat(catId, consumeFoodFn) {
+    const cat = cats.get(catId);
+    if (!cat) return { ok: false, message: '未找到该小猫。' };
+    if (!consumeFoodFn || !consumeFoodFn(1)) {
+      spawnBubble(cat.model.root.position.x, 1.65, cat.model.root.position.z, '猫粮不够啦…找路人互动获取', 'rgba(130, 56, 48, 0.92)');
+      return { ok: false, message: '背包里没有猫粮啦！去和校内走动的路人互动试试吧。' };
+    }
+
+    const prevLevel = cat.meta.affinityLevel;
+    cat.meta.affinity += 1;
+    cat.affinityScore = Math.min(CAT_MAX_AFFINITY, cat.affinityScore + 1.0);
+    cat.decayGraceTimer = CAT_FEED_GRACE_SEC;
+    cat.meta.affinityScore = cat.affinityScore;
+    cat.meta.affinityLevel = getAffinityLevelFromScore(cat.affinityScore);
+    cat.meta.affinityLabel = getAffinityLabel(cat.meta.affinityLevel);
+    const p = cat.spec.personality;
+    const roll = rand();
+    let reaction = 'happy_spin';
+    let bubbleText = '喵~ 贴贴转圈!';
+    let msg = `${cat.spec.name}开心地围着你转圈蹭腿，尾巴翘得高高的！`;
+    let mood = '开心贴贴';
+
+    if (p === 'shy' && cat.meta.affinity <= 1) {
+      reaction = 'shy_sniff';
+      bubbleText = '谨慎嗅嗅…叼走!';
+      msg = `${cat.spec.name}先蹲低谨慎地嗅了嗅猫粮，确认安全后一口叼走啦。`;
+      mood = '谨慎试探';
+    } else if (cat.meta.affinity >= 4 && roll > 0.45) {
+      reaction = 'full_nap';
+      bubbleText = '吃饱打盹 zZZ';
+      msg = `${cat.spec.name}已经吃饱喝足，眯起眼睛原地端坐舔爪犯困啦~`;
+      mood = '吃饱犯困';
+    } else if (p === 'quirky' && roll > 0.62) {
+      reaction = 'aloof_walk';
+      bubbleText = '高冷甩尾巡逻去';
+      msg = `${cat.spec.name}吃掉猫粮后傲娇地甩了甩尾巴，迈步去巡视领地了。`;
+      mood = '高冷巡逻';
+    } else if (p === 'gentle' || roll > 0.68) {
+      reaction = 'belly_roll';
+      bubbleText = '咕噜~ 翻肚皮!';
+      msg = `${cat.spec.name}吃得美滋滋，侧倒打滚露出软肚皮求摸摸！`;
+      mood = '翻肚撒娇';
+    } else if (p === 'playful' || roll > 0.35) {
+      reaction = 'happy_jump';
+      bubbleText = '喵嗷! 原地蹦高!';
+      msg = `${cat.spec.name}见到猫粮兴奋得原地弹跳扑食，活力满满！`;
+      mood = '雀跃扑食';
+    }
+
+    cat.reactionKind = reaction;
+    cat.reactionTimer = reaction === 'full_nap' ? 4.5 : 3.2;
+    cat.meta.moodText = mood;
+    if (reaction === 'aloof_walk') {
+      const next = pickWalkTarget(cat.model.root.position.x, cat.model.root.position.z, 8, 16, cat.homeX, cat.homeZ, 26);
+      if (next) {
+        cat.state = 'walk';
+        cat.targetX = next[0];
+        cat.targetZ = next[1];
+        cat.stateTimer = 4.0;
+      }
+    }
+
+    const cPos = cat.model.root.position;
+    spawnBubble(cPos.x, cPos.y + 1.15, cPos.z, bubbleText, 'rgba(44, 122, 109, 0.92)', 1.9);
+    spawnPetParticles(cPos.x, cPos.y + 0.62, cPos.z, 'heart', 3);
+    playPetSound('cat_meow');
+    const levelTip = cat.meta.affinityLevel === 5 && prevLevel < 5
+      ? '（亲密度已满 Lv.5，午夜模式下在附近时会协助攻击丧尸！）'
+      : cat.meta.affinityLevel === 3 && prevLevel < 3
+        ? '（好感度升至 Lv.3 挚友，人视漫步靠近时会主动随行！）'
+        : '';
+    return {
+      ok: true,
+      message: `${msg}${levelTip}`,
+      mood,
+      catId,
+    };
+  }
+
+  function setPersistedAffinity(saved = {}) {
+    const savedCats = saved.cats || {};
+    const savedAnimals = saved.animals || {};
+    for (const [id, c] of cats.entries()) {
+      const rec = savedCats[id];
+      if (!rec) continue;
+      c.meta.affinity = Math.max(0, Number(rec.affinity) || 0);
+      c.affinityScore = Math.max(0, Math.min(CAT_MAX_AFFINITY, Number(rec.score) || 0));
+      c.meta.affinityScore = c.affinityScore;
+      c.meta.affinityLevel = getAffinityLevelFromScore(c.affinityScore);
+      c.meta.affinityLabel = getAffinityLabel(c.meta.affinityLevel);
+      c.meta.petCount = Math.max(0, Number(rec.petCount) || 0);
+      c.meta.poseCount = Math.max(0, Number(rec.poseCount) || 0);
+      c.meta.followPaused = Boolean(rec.followPaused);
+      c.decayGraceTimer = 240;
+    }
+    for (const [id, a] of animals.entries()) {
+      const rec = savedAnimals[id];
+      if (!rec) continue;
+      if (typeof rec === 'number') {
+        a.meta.affinity = Math.max(0, rec);
+      } else {
+        a.meta.affinity = Math.max(0, Number(rec.affinity) || 0);
+        a.meta.petCount = Math.max(0, Number(rec.petCount) || 0);
+        a.meta.poseCount = Math.max(0, Number(rec.poseCount) || 0);
+      }
+      a.meta.affinityLevel = getAnimalAffinityLevel(a.meta.affinity, a.meta.petCount, a.meta.poseCount);
+      a.meta.affinityLabel = getAnimalAffinityLabel(a.meta.affinityLevel, a.meta.animalType);
+    }
+  }
+
+  function getAffinitySnapshot() {
+    const outCats = {};
+    for (const [id, c] of cats.entries()) {
+      if (c.meta.affinity > 0 || c.affinityScore > 0 || c.meta.petCount > 0 || c.meta.poseCount > 0 || c.meta.followPaused) {
+        outCats[id] = {
+          affinity: c.meta.affinity,
+          score: +c.affinityScore.toFixed(2),
+          petCount: c.meta.petCount || 0,
+          poseCount: c.meta.poseCount || 0,
+          followPaused: Boolean(c.meta.followPaused),
+        };
+      }
+    }
+    const outAnimals = {};
+    for (const [id, a] of animals.entries()) {
+      if (a.meta.affinity > 0 || a.meta.petCount > 0 || a.meta.poseCount > 0) {
+        outAnimals[id] = {
+          affinity: a.meta.affinity,
+          petCount: a.meta.petCount || 0,
+          poseCount: a.meta.poseCount || 0,
+        };
+      }
+    }
+    return { cats: outCats, animals: outAnimals };
+  }
+
+  // 与路人互动获取少量猫粮（每次 1–2 份，单人冷却 30 秒）
+  function interactPedestrian(pedId, actionIdx, addFoodFn) {
+    const ped = pedestrians.get(pedId);
+    if (!ped) return { ok: false, delta: 0, message: '未找到该路人。' };
+    const now = performance.now();
+    if (now < ped.cooldownUntil) {
+      const remain = Math.ceil((ped.cooldownUntil - now) / 1000);
+      return { ok: false, delta: 0, message: `刚刚才跟这位${ped.roleSpec.role}聊过啦（${remain} 秒后再来，或去问问别的同学吧）。` };
+    }
+
+    const actions = ped.roleSpec.actions;
+    const act = actions[Math.max(0, Math.min(actions.length - 1, actionIdx || 0))];
+    const amount = act.minFood + Math.floor(rand() * (act.maxFood - act.minFood + 1));
+    ped.cooldownUntil = now + 30000;
+    ped.meta.cooldownUntil = ped.cooldownUntil;
+    ped.waveTimer = 2.2;
+    ped.state = 'idle';
+    ped.stateTimer = 2.6;
+
+    if (addFoodFn) addFoodFn(amount);
+    spawnBubble(ped.model.root.position.x, 2.35, ped.model.root.position.z, `猫粮 +${amount} 份`, 'rgba(202, 122, 44, 0.94)', 2.5);
+    const timeQuip = timeOfDayKey === 'morning'
+      ? '（清晨早八路上精神满满~）'
+      : timeOfDayKey === 'dusk'
+        ? '（傍晚霞光里的校园真适合散步呀~）'
+        : '';
+    return {
+      ok: true,
+      delta: amount,
+      message: `${act.msg.replace('{n}', String(amount))}${timeQuip}`,
+    };
+  }
+
+  function feedAnimal(animalId, consumeSnackFn) {
+    const a = animals.get(animalId);
+    if (!a) return { ok: false, message: '未找到该校宠。' };
+    if (!consumeSnackFn || !consumeSnackFn()) {
+      spawnBubble(a.model.root.position.x, 1.5, a.model.root.position.z, '没有扬大酸奶/投喂零食啦…', 'rgba(130, 56, 48, 0.92)');
+      return { ok: false, message: '背包缺少投喂补给，请向路人领取或饮用/留存酸奶！' };
+    }
+    a.meta.affinity += 1;
+    a.meta.affinityLevel = getAnimalAffinityLevel(a.meta.affinity, a.meta.petCount, a.meta.poseCount);
+    a.meta.affinityLabel = getAnimalAffinityLabel(a.meta.affinityLevel, a.meta.animalType);
+    a.pacifiedTimer = 25;
+    a.reactionKind = 'happy_flap';
+    a.reactionTimer = 2.8;
+    a.meta.moodText = '满足拍翅';
+    const isSwan = a.spec.type === 'black_swan';
+    const text = isSwan ? '优雅点头~ 送你玄学上上签!' : '嘎嘎! 乖巧合影中~';
+    const pos = a.model.root.position;
+    spawnBubble(pos.x, pos.y + 1.55, pos.z, text, 'rgba(44, 122, 109, 0.94)', 2.4);
+    spawnPetParticles(pos.x, pos.y + 0.95, pos.z, 'heart', 4);
+    playPetSound(isSwan ? 'swan_call' : 'goose_honk');
+    return {
+      ok: true,
+      message: isSwan
+        ? `${a.spec.name}收下零食后满意地扇动双翼，不再拦截路人并为你解锁了期中/期末玄学好运！`
+        : `${a.spec.name}叼走了零食开心拍翅嘎嘎叫，态度变得十分亲近！`,
+    };
+  }
+
+  function petCat(catId) {
+    const cat = cats.get(catId);
+    if (!cat) return { ok: false, message: '未找到该小猫。' };
+    const pos = cat.model.root.position;
+    const prevLevel = cat.meta.affinityLevel;
+    cat.meta.petCount = (cat.meta.petCount || 0) + 1;
+
+    const offCooldown = (lifeElapsed - cat.lastPetAt) >= 8;
+    if (offCooldown) {
+      cat.lastPetAt = lifeElapsed;
+      const gain = (cat.spec.personality === 'shy' && prevLevel === 0) ? 0.35 : 0.45;
+      cat.affinityScore = Math.min(CAT_MAX_AFFINITY, cat.affinityScore + gain);
+      cat.decayGraceTimer = Math.max(cat.decayGraceTimer, CAT_FEED_GRACE_SEC);
+      cat.meta.affinityScore = cat.affinityScore;
+      cat.meta.affinityLevel = getAffinityLevelFromScore(cat.affinityScore);
+      cat.meta.affinityLabel = getAffinityLabel(cat.meta.affinityLevel);
+    }
+
+    const p = cat.spec.personality;
+    let reaction = 'purr_nuzzle';
+    let bubbleText = '蹭蹭手心 ♥';
+    let mood = '蹭手撒娇';
+    let msg = `你顺着脊背轻抚${cat.spec.name}，它眯起眼睛歪头往你掌心拱了拱！`;
+
+    if (p === 'shy' && prevLevel === 0) {
+      reaction = 'shy_peek';
+      bubbleText = '悄悄偷看…';
+      mood = '害羞探头';
+      msg = `${cat.spec.name}还有点慢热，轻轻缩了缩耳朵又忍不住探头嗅你的指尖。`;
+      playPetSound('cat_meow');
+      spawnPetParticles(pos.x, pos.y + 0.58, pos.z, 'spark', 3);
+    } else if (p === 'gentle' || cat.meta.affinityLevel >= 3 || rand() > 0.45) {
+      reaction = 'purr_knead';
+      bubbleText = '呼噜踩奶 ♥';
+      mood = '呼噜踩奶';
+      msg = `${cat.spec.name}喉咙里响起柔软的呼噜声，前爪还一左一右踩起了小奶步！`;
+      playPetSound('cat_purr');
+      spawnPetParticles(pos.x, pos.y + 0.62, pos.z, 'heart', 5);
+    } else {
+      playPetSound('cat_purr');
+      spawnPetParticles(pos.x, pos.y + 0.62, pos.z, 'heart', 4);
+    }
+
+    cat.reactionKind = reaction;
+    cat.reactionTimer = 3.2;
+    cat.meta.moodText = mood;
+    spawnBubble(pos.x, pos.y + 1.12, pos.z, bubbleText, 'rgba(196, 86, 108, 0.92)', 1.9);
+
+    const levelTip = cat.meta.affinityLevel === 5 && prevLevel < 5
+      ? '（亲密度已满 Lv.5，午夜模式下在附近时会协助攻击丧尸！）'
+      : cat.meta.affinityLevel === 3 && prevLevel < 3
+        ? '（好感度升至 Lv.3 挚友，人视漫步靠近时会主动随行！）'
+        : '';
+    return {
+      ok: true,
+      message: `${msg}${levelTip}`,
+      mood,
+      petCount: cat.meta.petCount,
+      affinityLevel: cat.meta.affinityLevel,
+    };
+  }
+
+  function petAnimal(animalId) {
+    const a = animals.get(animalId);
+    if (!a) return { ok: false, message: '未找到该校宠。' };
+    const pos = a.model.root.position;
+    const isSwan = a.spec.type === 'black_swan';
+
+    if (a.spec.personality === 'proud' && a.pacifiedTimer <= 0 && a.meta.affinity === 0) {
+      a.reactionKind = 'sassy_dodge';
+      a.reactionTimer = 1.8;
+      a.meta.moodText = '霸总戒备';
+      spawnBubble(pos.x, pos.y + 1.5, pos.z, '先喂零食或酸奶再摸头!', 'rgba(186, 86, 32, 0.94)', 2.3);
+      playPetSound(isSwan ? 'swan_call' : 'goose_honk');
+      return {
+        ok: false,
+        needFeed: true,
+        message: `${a.spec.name}傲娇地扭头闪开——先投喂 1 次零食或扬大酸奶混个脸熟吧！`,
+      };
+    }
+
+    a.meta.petCount = (a.meta.petCount || 0) + 1;
+    a.pacifiedTimer = Math.max(a.pacifiedTimer, 20);
+    a.meta.affinityLevel = getAnimalAffinityLevel(a.meta.affinity, a.meta.petCount, a.meta.poseCount);
+    a.meta.affinityLabel = getAnimalAffinityLabel(a.meta.affinityLevel, a.meta.animalType);
+    a.reactionKind = 'pet_preen';
+    a.reactionTimer = 3.0;
+    a.meta.moodText = '顺毛贴贴';
+    spawnBubble(pos.x, pos.y + 1.55, pos.z, isSwan ? '优雅顺羽 ♥' : '乖巧蹭蹭 ♥', 'rgba(196, 86, 108, 0.92)', 2.1);
+    spawnPetParticles(pos.x, pos.y + 0.95, pos.z, 'heart', 4);
+    playPetSound(isSwan ? 'swan_call' : 'goose_honk');
+    return {
+      ok: true,
+      message: isSwan
+        ? `${a.spec.name}配合地低下长颈让你顺羽，还用嘴喙轻轻碰了碰你的手背！`
+        : `${a.spec.name}收起“校道霸总”气场，乖巧地低头享受了一波顺毛服务！`,
+      petCount: a.meta.petCount,
+    };
+  }
+
+  function posePet(kind, id, lookPos = null) {
+    if (kind === 'cat') {
+      const cat = cats.get(id);
+      if (!cat) return { ok: false, message: '未找到该小猫。' };
+      const pos = cat.model.root.position;
+      cat.meta.poseCount = (cat.meta.poseCount || 0) + 1;
+      cat.reactionKind = 'photo_pose';
+      cat.reactionTimer = 6.5;
+      cat.poseLookTarget = lookPos ? { x: lookPos.x, z: lookPos.z } : null;
+      cat.meta.moodText = '摆拍营业中';
+      if (cat.poseLookTarget) {
+        cat.model.root.rotation.y = Math.atan2(cat.poseLookTarget.x - pos.x, cat.poseLookTarget.z - pos.z);
+      }
+      spawnBubble(pos.x, pos.y + 1.15, pos.z, '端坐比耶~ 📷', 'rgba(44, 122, 109, 0.94)', 2.0);
+      spawnPetParticles(pos.x, pos.y + 0.65, pos.z, 'spark', 5);
+      playPetSound('cat_pose');
+      return {
+        ok: true,
+        message: `${cat.spec.name}端端正正坐好歪头看镜头（保持 6.5 秒），趁现在点右上「拍照」留念吧！`,
+      };
+    }
+
+    const a = animals.get(id);
+    if (!a) return { ok: false, message: '未找到该校宠。' };
+    const pos = a.model.root.position;
+    const isSwan = a.spec.type === 'black_swan';
+    if (a.spec.personality === 'proud' && a.pacifiedTimer <= 0 && a.meta.affinity === 0) {
+      a.reactionKind = 'sassy_dodge';
+      a.reactionTimer = 1.8;
+      spawnBubble(pos.x, pos.y + 1.5, pos.z, '霸总出场费：先投喂一份!', 'rgba(186, 86, 32, 0.94)', 2.4);
+      playPetSound(isSwan ? 'swan_call' : 'goose_honk');
+      return {
+        ok: false,
+        needFeed: true,
+        message: `${a.spec.name}高冷地背过身去——先投喂 1 次零食或酸奶再邀请它合拍吧！`,
+      };
+    }
+    a.meta.poseCount = (a.meta.poseCount || 0) + 1;
+    a.meta.affinityLevel = getAnimalAffinityLevel(a.meta.affinity, a.meta.petCount, a.meta.poseCount);
+    a.meta.affinityLabel = getAnimalAffinityLabel(a.meta.affinityLevel, a.meta.animalType);
+    a.reactionKind = 'wing_pose';
+    a.reactionTimer = 6.5;
+    a.poseLookTarget = lookPos ? { x: lookPos.x, z: lookPos.z } : null;
+    a.meta.moodText = '优雅营业中';
+    if (a.poseLookTarget) {
+      a.model.root.rotation.y = Math.atan2(a.poseLookTarget.x - pos.x, a.poseLookTarget.z - pos.z);
+    }
+    spawnBubble(pos.x, pos.y + 1.58, pos.z, '展翅营业中 ✨', 'rgba(44, 122, 109, 0.94)', 2.1);
+    spawnPetParticles(pos.x, pos.y + 1.0, pos.z, 'spark', 5);
+    playPetSound(isSwan ? 'swan_call' : 'goose_honk');
+    return {
+      ok: true,
+      message: `${a.spec.name}大方展开双翼面向镜头定格营业（保持 6.5 秒），快点「拍照」定格吧！`,
+    };
+  }
+
+  function beckonPet(kind, id, playerPos = null, cameraPos = null) {
+    if (kind === 'cat') {
+      const cat = cats.get(id);
+      if (!cat) return { ok: false, message: '未找到该小猫。' };
+      const pos = cat.model.root.position;
+      if (playerPos) {
+        const dist = Math.hypot(playerPos.x - pos.x, playerPos.z - pos.z);
+        if (dist > 45) {
+          return {
+            ok: false,
+            message: `${cat.spec.name}距离你约 ${Math.round(dist)} 米太远啦，先靠近些或点击「人视漫步至此」吧！`,
+          };
+        }
+        cat.meta.followPaused = false;
+        if (dist <= 2.3) {
+          cat.model.root.rotation.y = Math.atan2(playerPos.x - pos.x, playerPos.z - pos.z);
+          cat.reactionKind = 'purr_knead';
+          cat.reactionTimer = 2.6;
+          cat.meta.moodText = '开心贴贴';
+          spawnBubble(pos.x, pos.y + 1.15, pos.z, '就在你脚边喵! ♥', 'rgba(196, 86, 108, 0.92)', 1.9);
+          spawnPetParticles(pos.x, pos.y + 0.62, pos.z, 'heart', 4);
+          playPetSound('cat_purr');
+          return { ok: true, message: `${cat.spec.name}就在你脚边，亲昵地蹭了蹭你的裤脚！` };
+        }
+        cat.reactionKind = 'beckon_run';
+        cat.reactionTimer = 5.0;
+        cat.beckonTarget = { x: playerPos.x, z: playerPos.z };
+        cat.meta.moodText = '飞奔而来';
+        spawnBubble(pos.x, pos.y + 1.15, pos.z, '来啦来啦! ♪', 'rgba(44, 122, 109, 0.94)', 1.9);
+        spawnPetParticles(pos.x, pos.y + 0.62, pos.z, 'spark', 4);
+        playPetSound('cat_meow');
+        return { ok: true, message: `你轻轻呼唤${cat.spec.name}，它竖起耳朵一路小跑奔向你！` };
+      }
+      if (cameraPos) {
+        cat.model.root.rotation.y = Math.atan2(cameraPos.x - pos.x, cameraPos.z - pos.z);
+      }
+      cat.reactionKind = 'happy_jump';
+      cat.reactionTimer = 2.6;
+      cat.meta.moodText = '抬头回应';
+      spawnBubble(pos.x, pos.y + 1.15, pos.z, '喵~ 听到啦! ♥', 'rgba(44, 122, 109, 0.94)', 1.9);
+      spawnPetParticles(pos.x, pos.y + 0.62, pos.z, 'heart', 4);
+      playPetSound('cat_meow');
+      return { ok: true, message: `${cat.spec.name}抬头朝你欢快地“喵”了一声（切换人视漫步即可把它唤到身边）！` };
+    }
+
+    const a = animals.get(id);
+    if (!a) return { ok: false, message: '未找到该校宠。' };
+    const pos = a.model.root.position;
+    const isSwan = a.spec.type === 'black_swan';
+    if (a.spec.personality === 'proud' && a.pacifiedTimer <= 0 && a.meta.affinity === 0) {
+      a.reactionKind = 'sassy_dodge';
+      a.reactionTimer = 1.8;
+      spawnBubble(pos.x, pos.y + 1.5, pos.z, '没有零食喊不动哦~', 'rgba(186, 86, 32, 0.94)', 2.3);
+      playPetSound(isSwan ? 'swan_call' : 'goose_honk');
+      return { ok: false, message: `${a.spec.name}瞥了你一眼——先投喂一次再招手呼唤吧！` };
+    }
+    if (playerPos) {
+      const dist = Math.hypot(playerPos.x - pos.x, playerPos.z - pos.z);
+      if (dist > 45) {
+        return { ok: false, message: `${a.spec.name}在 ${Math.round(dist)} 米外的水岸，稍微靠近些再呼唤吧！` };
+      }
+      if (dist <= 2.5) {
+        a.model.root.rotation.y = Math.atan2(playerPos.x - pos.x, playerPos.z - pos.z);
+        a.reactionKind = 'pet_preen';
+        a.reactionTimer = 2.4;
+        a.meta.moodText = '乖巧贴近';
+        spawnBubble(pos.x, pos.y + 1.55, pos.z, '就在身旁呢! ♥', 'rgba(44, 122, 109, 0.94)', 1.9);
+        spawnPetParticles(pos.x, pos.y + 0.95, pos.z, 'heart', 4);
+        playPetSound(isSwan ? 'swan_call' : 'goose_honk');
+        return { ok: true, message: `${a.spec.name}就在你身旁，顺从地扇了扇翅膀！` };
+      }
+      a.reactionKind = 'beckon_waddle';
+      a.reactionTimer = 5.0;
+      a.beckonTarget = { x: playerPos.x, z: playerPos.z };
+      a.meta.moodText = '摇摆赶来';
+      spawnBubble(pos.x, pos.y + 1.55, pos.z, '嘎嘎赶来中!', 'rgba(44, 122, 109, 0.94)', 2.0);
+      spawnPetParticles(pos.x, pos.y + 0.95, pos.z, 'spark', 4);
+      playPetSound(isSwan ? 'swan_call' : 'goose_honk');
+      return { ok: true, message: `${a.spec.name}听到你的呼唤，正大摇大摆地朝你小跑过来！` };
+    }
+    if (cameraPos) {
+      a.model.root.rotation.y = Math.atan2(cameraPos.x - pos.x, cameraPos.z - pos.z);
+    }
+    a.reactionKind = 'happy_flap';
+    a.reactionTimer = 2.6;
+    a.meta.moodText = '拍翅回应';
+    spawnBubble(pos.x, pos.y + 1.55, pos.z, '在这儿呢!', 'rgba(44, 122, 109, 0.94)', 1.9);
+    spawnPetParticles(pos.x, pos.y + 0.95, pos.z, 'spark', 4);
+    playPetSound(isSwan ? 'swan_call' : 'goose_honk');
+    return { ok: true, message: `${a.spec.name}扇动翅膀朝你鸣叫回应！` };
+  }
+
+  function toggleCatFollow(catId) {
+    const cat = cats.get(catId);
+    if (!cat) return { ok: false, message: '未找到该小猫。' };
+    if (cat.meta.affinityLevel < 3) {
+      return {
+        ok: false,
+        message: `${cat.spec.name}当前为 Lv.${cat.meta.affinityLevel}，升至 Lv.3「挚友」即可开启人视漫步随行！`,
+      };
+    }
+    cat.meta.followPaused = !cat.meta.followPaused;
+    const pos = cat.model.root.position;
+    if (cat.meta.followPaused) {
+      cat.meta.moodText = '原地等候';
+      spawnBubble(pos.x, pos.y + 1.1, pos.z, '原地休息啦 zZ', 'rgba(72, 92, 86, 0.92)', 1.9);
+      return { ok: true, followPaused: true, message: `已让${cat.spec.name}在原地休息，随时可再次开启随行。` };
+    }
+    cat.meta.moodText = '开心随行';
+    spawnBubble(pos.x, pos.y + 1.1, pos.z, '继续贴身随行! ♥', 'rgba(44, 122, 109, 0.94)', 2.0);
+    spawnPetParticles(pos.x, pos.y + 0.6, pos.z, 'heart', 3);
+    playPetSound('cat_meow');
+    return { ok: true, followPaused: false, message: `${cat.spec.name}已重新进入贴身随行状态！` };
+  }
+
+  function boostCatsHealthCheckup(bonus = 0.45) {
+    let count = 0;
+    for (const cat of cats.values()) {
+      cat.affinityScore = Math.min(CAT_MAX_AFFINITY, (cat.affinityScore || 0) + bonus);
+      cat.decayGraceTimer = Math.max(cat.decayGraceTimer || 0, CAT_FEED_GRACE_SEC);
+      cat.meta.affinityScore = cat.affinityScore;
+      cat.meta.affinityLevel = getAffinityLevelFromScore(cat.affinityScore);
+      cat.meta.affinityLabel = getAffinityLabel(cat.meta.affinityLevel);
+      cat.meta.moodText = '体检满分 ♥';
+      count += 1;
+    }
+    return count;
+  }
+
+  function getNearbyPosedPet(refPos = null, maxDist = 11) {
+    if (apocalypseMode) return null;
+    for (const c of cats.values()) {
+      if (c.reactionKind === 'photo_pose') return { kind: 'cat', id: c.spec.id, meta: c.meta };
+    }
+    for (const a of animals.values()) {
+      if (a.reactionKind === 'wing_pose') return { kind: 'animal', id: a.spec.id, meta: a.meta };
+    }
+    if (!refPos) return null;
+    let best = null;
+    let bestD = maxDist;
+    for (const c of cats.values()) {
+      const p = c.model.root.position;
+      const d = Math.hypot(p.x - refPos.x, p.z - refPos.z);
+      if (d <= bestD && (c.meta.affinityLevel >= 1 || c.meta.petCount > 0 || c.meta.poseCount > 0)) {
+        bestD = d;
+        best = { kind: 'cat', id: c.spec.id, meta: c.meta };
+      }
+    }
+    for (const a of animals.values()) {
+      const p = a.model.root.position;
+      const d = Math.hypot(p.x - refPos.x, p.z - refPos.z);
+      if (d <= bestD && (a.meta.affinity >= 1 || a.meta.petCount > 0 || a.meta.poseCount > 0)) {
+        bestD = d;
+        best = { kind: 'animal', id: a.spec.id, meta: a.meta };
+      }
+    }
+    return best;
+  }
+
+  function update(dt, elapsed, playerPos = null) {
+    const stepDt = Math.min(dt || 0.016, 0.06);
+    lifeElapsed = Number.isFinite(elapsed) ? elapsed : (lifeElapsed + stepDt);
+    if (lureTimer > 0) {
+      lureTimer = Math.max(0, lureTimer - stepDt);
+      if (lureTimer <= 0) lureFocus = null;
+    }
+
+    // 1. 更新小猫亲密度自然衰减、行为动画与午夜满级助战
+    const decayActive = !(apocalypseMode && apocalypsePaused);
+    for (const cat of cats.values()) {
+      const { model, meta } = cat;
+      const pos = model.root.position;
+
+      // 亲密度随时间推移自然下降（暂停弹窗期间暂停衰减）
+      if (decayActive && cat.affinityScore > 0) {
+        if (cat.decayGraceTimer > 0) {
+          cat.decayGraceTimer = Math.max(0, cat.decayGraceTimer - stepDt);
+        } else {
+          cat.affinityScore = Math.max(0, cat.affinityScore - CAT_AFFINITY_DECAY_PER_SEC * stepDt);
+          meta.affinityScore = cat.affinityScore;
+          const nextLevel = getAffinityLevelFromScore(cat.affinityScore);
+          if (nextLevel !== meta.affinityLevel) {
+            const prevLevel = meta.affinityLevel;
+            meta.affinityLevel = nextLevel;
+            meta.affinityLabel = getAffinityLabel(nextLevel);
+            if (nextLevel < prevLevel && model.root.visible) {
+              const dropTip = apocalypseMode && prevLevel >= CAT_MAX_AFFINITY
+                ? '好感下降，先撤退啦喵…'
+                : '饿了喵…亲密度下降';
+              spawnBubble(pos.x, pos.y + 1.05, pos.z, dropTip, 'rgba(130, 82, 48, 0.90)', 2.2);
+            }
+          }
+        }
+      }
+
+      // 复位身体姿态
+      model.bodyPivot.position.y = 0;
+      model.bodyPivot.rotation.set(0, 0, 0);
+      model.headPivot.rotation.set(0, 0, 0);
+
+      // 午夜模式：仅最高亲密度（Lv.5）小猫出战，在玩家附近时自动协助抓击丧尸
+      if (apocalypseMode) {
+        const isMaxAlly = meta.affinityLevel >= CAT_MAX_AFFINITY;
+        model.root.visible = isMaxAlly;
+        if (!isMaxAlly || apocalypsePaused) {
+          meta.center.x = pos.x;
+          meta.center.y = pos.y + 0.26;
+          meta.center.z = pos.z;
+          meta.frontYaw = model.root.rotation.y;
+          continue;
+        }
+
+        if (cat.attackCooldown > 0) cat.attackCooldown = Math.max(0, cat.attackCooldown - stepDt);
+        if (cat.lungeTimer > 0) cat.lungeTimer = Math.max(0, cat.lungeTimer - stepDt);
+
+        const distToPlayer = playerPos ? Math.hypot(playerPos.x - pos.x, playerPos.z - pos.z) : Infinity;
+        let targetZombie = null;
+        let targetDist = Infinity;
+
+        if (playerPos && distToPlayer <= CAT_COMBAT_PLAYER_RANGE) {
+          for (const ped of pedestrians.values()) {
+            if (!ped.alive) continue;
+            const zp = ped.model.root.position;
+            const dzCat = Math.hypot(zp.x - pos.x, zp.z - pos.z);
+            const dzPlayer = Math.hypot(zp.x - playerPos.x, zp.z - playerPos.z);
+            if (dzCat <= CAT_COMBAT_ENGAGE_RANGE && dzPlayer <= CAT_COMBAT_PLAYER_RANGE && dzCat < targetDist) {
+              targetDist = dzCat;
+              targetZombie = ped;
+            }
+          }
+        }
+
+        if (targetZombie) {
+          const zp = targetZombie.model.root.position;
+          const dx = zp.x - pos.x;
+          const dz = zp.z - pos.z;
+          model.root.rotation.y = Math.atan2(dx, dz);
+
+          if (targetDist > 1.75) {
+            const step = Math.min(targetDist - 1.45, cat.speed * 2.75 * stepDt);
+            const nx = pos.x + (dx / targetDist) * step;
+            const nz = pos.z + (dz / targetDist) * step;
+            if (isWalkable(nx, nz, 0.7)) {
+              pos.x = nx;
+              pos.y = getGroundY(nx, nz);
+              pos.z = nz;
+            }
+            const swing = Math.sin(elapsed * 18) * 0.56;
+            model.legs[0].rotation.x = swing;
+            model.legs[1].rotation.x = -swing;
+            model.legs[2].rotation.x = -swing;
+            model.legs[3].rotation.x = swing;
+            model.tailPivot.rotation.z = Math.sin(elapsed * 13) * 0.42;
+          } else {
+            for (const leg of model.legs) leg.rotation.x = 0;
+            model.tailPivot.rotation.z = Math.sin(elapsed * 14) * 0.45;
+            if (cat.attackCooldown <= 0) {
+              cat.attackCooldown = CAT_COMBAT_COOLDOWN * catCombatCdMult;
+              cat.lungeTimer = 0.34;
+              const hitDmg = Math.round(CAT_COMBAT_DAMAGE * catCombatDmgMult);
+              const knockDir = new THREE.Vector3(dx, 0, dz);
+              if (knockDir.lengthSq() > 0.001) knockDir.normalize();
+              const res = damageZombie(targetZombie.id, hitDmg, knockDir, {
+                knockDist: catCombatDmgMult > 1 ? 1.1 : 0.45,
+                playerPos,
+              });
+              if (res.hit) {
+                spawnBubble(pos.x, pos.y + 0.95, pos.z, catCombatDmgMult > 1 ? '狂热喵爪!' : '喵爪!', 'rgba(224, 146, 52, 0.92)', 1.35);
+                onCatAttackZombieCallback?.({
+                  catName: cat.spec.name,
+                  x: zp.x,
+                  y: zp.y + 1.15,
+                  z: zp.z,
+                  dmg: hitDmg,
+                  killed: res.killed,
+                  variantLabel: res.variantLabel,
+                });
+              }
+            }
+          }
+        } else if (playerPos && distToPlayer > 3.2 && distToPlayer <= CAT_COMBAT_PLAYER_RANGE) {
+          const dx = playerPos.x - pos.x;
+          const dz = playerPos.z - pos.z;
+          const step = Math.min(distToPlayer - 2.6, cat.speed * 2.15 * stepDt);
+          const nx = pos.x + (dx / distToPlayer) * step;
+          const nz = pos.z + (dz / distToPlayer) * step;
+          if (isWalkable(nx, nz, 0.8)) {
+            pos.x = nx;
+            pos.y = getGroundY(nx, nz);
+            pos.z = nz;
+            model.root.rotation.y = Math.atan2(dx, dz);
+            const swing = Math.sin(elapsed * 14) * 0.50;
+            model.legs[0].rotation.x = swing;
+            model.legs[1].rotation.x = -swing;
+            model.legs[2].rotation.x = -swing;
+            model.legs[3].rotation.x = swing;
+            model.tailPivot.rotation.z = Math.sin(elapsed * 10) * 0.36;
+          }
+        } else {
+          for (const leg of model.legs) leg.rotation.x = 0;
+          model.tailPivot.rotation.z = Math.sin(elapsed * 5.2 + pos.x) * 0.24;
+          model.headPivot.rotation.y = Math.sin(elapsed * 2.2 + pos.z) * 0.30;
+        }
+
+        if (cat.lungeTimer > 0) {
+          const p = Math.sin((cat.lungeTimer / 0.34) * Math.PI);
+          model.bodyPivot.position.y = p * 0.42;
+          model.legs[0].rotation.x = -p * 1.1;
+          model.legs[1].rotation.x = -p * 1.1;
+          model.headPivot.rotation.x = -p * 0.22;
+        }
+
+        meta.center.x = pos.x;
+        meta.center.y = pos.y + 0.26;
+        meta.center.z = pos.z;
+        meta.frontYaw = model.root.rotation.y;
+        continue;
+      }
+
+      if (cat.reactionTimer > 0) {
+        cat.reactionTimer -= stepDt;
+        if (cat.reactionKind === 'happy_spin') {
+          model.root.rotation.y += stepDt * 5.2;
+          model.tailPivot.rotation.z = Math.sin(elapsed * 14) * 0.45;
+          model.headPivot.rotation.x = -0.22;
+        } else if (cat.reactionKind === 'happy_jump') {
+          model.bodyPivot.position.y = Math.abs(Math.sin(elapsed * 8.5)) * 0.34;
+          model.tailPivot.rotation.z = Math.sin(elapsed * 12) * 0.35;
+        } else if (cat.reactionKind === 'belly_roll') {
+          model.bodyPivot.rotation.z = Math.sin(elapsed * 4.5) * 1.15;
+          model.bodyPivot.position.y = 0.06;
+          model.tailPivot.rotation.z = Math.sin(elapsed * 10) * 0.3;
+        } else if (cat.reactionKind === 'shy_sniff') {
+          model.headPivot.rotation.x = 0.38;
+          model.headPivot.rotation.z = Math.sin(elapsed * 6) * 0.18;
+          model.bodyPivot.position.y = -0.03;
+        } else if (cat.reactionKind === 'shy_peek') {
+          model.bodyPivot.position.y = -0.03;
+          model.headPivot.rotation.x = 0.12;
+          model.headPivot.rotation.y = Math.sin(elapsed * 4.2) * 0.28;
+          model.tailPivot.rotation.z = Math.sin(elapsed * 4.5) * 0.16;
+        } else if (cat.reactionKind === 'purr_knead') {
+          const knead = Math.sin(elapsed * 9.0) * 0.24;
+          model.bodyPivot.position.y = -0.02 + Math.abs(Math.sin(elapsed * 4.5)) * 0.02;
+          model.legs[0].rotation.x = knead;
+          model.legs[1].rotation.x = -knead;
+          model.headPivot.rotation.x = -0.14;
+          model.headPivot.rotation.z = Math.sin(elapsed * 4.5) * 0.18;
+          model.tailPivot.rotation.z = Math.sin(elapsed * 6.5) * 0.36;
+        } else if (cat.reactionKind === 'purr_nuzzle') {
+          model.bodyPivot.rotation.z = Math.sin(elapsed * 5.0) * 0.14;
+          model.headPivot.rotation.x = -0.18;
+          model.headPivot.rotation.z = Math.sin(elapsed * 6.0) * 0.28;
+          model.tailPivot.rotation.z = Math.sin(elapsed * 9.5) * 0.4;
+        } else if (cat.reactionKind === 'photo_pose') {
+          for (const leg of model.legs) leg.rotation.x = 0;
+          if (cat.poseLookTarget) {
+            model.root.rotation.y = Math.atan2(cat.poseLookTarget.x - pos.x, cat.poseLookTarget.z - pos.z);
+          }
+          model.bodyPivot.rotation.x = -0.14;
+          model.bodyPivot.position.y = -0.02;
+          model.headPivot.rotation.x = -0.08 + Math.sin(elapsed * 2.2) * 0.05;
+          model.headPivot.rotation.z = 0.24;
+          model.tailPivot.rotation.z = Math.sin(elapsed * 4.2) * 0.28;
+        } else if (cat.reactionKind === 'beckon_run') {
+          const tgt = playerPos || cat.beckonTarget;
+          if (tgt) {
+            const dx = tgt.x - pos.x;
+            const dz = tgt.z - pos.z;
+            const dist = Math.hypot(dx, dz);
+            if (dist <= 2.1) {
+              model.root.rotation.y = Math.atan2(dx, dz);
+              for (const leg of model.legs) leg.rotation.x = 0;
+              cat.reactionKind = 'purr_knead';
+              cat.reactionTimer = 2.6;
+              cat.beckonTarget = null;
+              meta.moodText = '开心赶到';
+              spawnBubble(pos.x, pos.y + 1.12, pos.z, '赶到贴贴! ♥', 'rgba(196, 86, 108, 0.92)', 1.9);
+              spawnPetParticles(pos.x, pos.y + 0.62, pos.z, 'heart', 4);
+            } else {
+              const step = Math.min(dist - 1.75, cat.speed * 1.95 * stepDt);
+              const nx = pos.x + (dx / dist) * step;
+              const nz = pos.z + (dz / dist) * step;
+              if (isWalkable(nx, nz, 0.85)) {
+                pos.x = nx;
+                pos.y = getGroundY(nx, nz);
+                pos.z = nz;
+                model.root.rotation.y = Math.atan2(dx, dz);
+                const swing = Math.sin(elapsed * 16) * 0.54;
+                model.legs[0].rotation.x = swing;
+                model.legs[1].rotation.x = -swing;
+                model.legs[2].rotation.x = -swing;
+                model.legs[3].rotation.x = swing;
+                model.tailPivot.rotation.z = Math.sin(elapsed * 12) * 0.4;
+              } else {
+                cat.reactionKind = 'happy_jump';
+                cat.reactionTimer = 1.4;
+                meta.moodText = '隔岸呼应';
+              }
+            }
+          }
+        } else if (cat.reactionKind === 'full_nap') {
+          model.bodyPivot.position.y = -0.05;
+          model.headPivot.rotation.x = 0.25 + Math.sin(elapsed * 1.8) * 0.05;
+          model.tailPivot.rotation.z = Math.sin(elapsed * 2.2) * 0.12;
+        }
+        if (cat.reactionTimer <= 0) {
+          cat.reactionKind = null;
+          cat.beckonTarget = null;
+          cat.poseLookTarget = null;
+          for (const leg of model.legs) leg.rotation.x = 0;
+          meta.moodText = (meta.affinityLevel >= 3 && !meta.followPaused) ? '开心随行' : '闲逛晒太阳';
+        }
+      }
+
+      if (cat.reactionKind === null || cat.reactionKind === 'aloof_walk') {
+        cat.stateTimer -= stepDt;
+        const isFocused = focusedEntityId === cat.spec.id && cat.reactionKind !== 'aloof_walk';
+        const distToPlayer = playerPos ? Math.hypot(playerPos.x - pos.x, playerPos.z - pos.z) : Infinity;
+        const followRange = meta.affinityLevel >= 4 ? 22 : 16;
+        const shouldFollow = playerPos && meta.affinityLevel >= 3 && !meta.followPaused && !isFocused && cat.reactionKind !== 'aloof_walk' && distToPlayer < followRange;
+
+        if (shouldFollow) {
+          const dx = playerPos.x - pos.x;
+          const dz = playerPos.z - pos.z;
+          if (distToPlayer > 2.5) {
+            const step = Math.min(distToPlayer - 2.2, cat.speed * 1.55 * stepDt);
+            const nx = pos.x + (dx / distToPlayer) * step;
+            const nz = pos.z + (dz / distToPlayer) * step;
+            if (isWalkable(nx, nz, 0.9)) {
+              pos.x = nx;
+              pos.y = getGroundY(nx, nz);
+              pos.z = nz;
+              model.root.rotation.y = Math.atan2(dx, dz);
+              const swing = Math.sin(elapsed * 13) * 0.48;
+              model.legs[0].rotation.x = swing;
+              model.legs[1].rotation.x = -swing;
+              model.legs[2].rotation.x = -swing;
+              model.legs[3].rotation.x = swing;
+              model.tailPivot.rotation.z = Math.sin(elapsed * 9) * 0.35;
+            }
+          } else {
+            for (const leg of model.legs) leg.rotation.x = 0;
+            model.root.rotation.y = Math.atan2(dx, dz);
+            model.tailPivot.rotation.z = Math.sin(elapsed * 8) * 0.32;
+          }
+        } else if (cat.state === 'walk' && !isFocused) {
+          const dx = cat.targetX - pos.x;
+          const dz = cat.targetZ - pos.z;
+          const dist = Math.hypot(dx, dz);
+          if (dist < 0.35 || cat.stateTimer <= 0) {
+            cat.state = 'idle';
+            cat.stateTimer = 2.0 + rand() * 4.5;
+            for (const leg of model.legs) leg.rotation.x = 0;
+          } else {
+            const step = Math.min(dist, cat.speed * stepDt);
+            const nx = pos.x + (dx / dist) * step;
+            const nz = pos.z + (dz / dist) * step;
+            if (isWalkable(nx, nz, 0.9)) {
+              pos.x = nx;
+              pos.y = getGroundY(nx, nz);
+              pos.z = nz;
+              model.root.rotation.y = Math.atan2(dx, dz);
+              const swing = Math.sin(elapsed * 11) * 0.45;
+              model.legs[0].rotation.x = swing;
+              model.legs[1].rotation.x = -swing;
+              model.legs[2].rotation.x = -swing;
+              model.legs[3].rotation.x = swing;
+              model.tailPivot.rotation.z = Math.sin(elapsed * 6) * 0.22;
+            } else {
+              cat.state = 'idle';
+              cat.stateTimer = 1.5;
+            }
+          }
+        } else {
+          for (const leg of model.legs) leg.rotation.x = 0;
+          model.tailPivot.rotation.z = Math.sin(elapsed * 2.8 + pos.x) * 0.16;
+          model.headPivot.rotation.y = Math.sin(elapsed * 1.4 + pos.z) * 0.22;
+          if (cat.stateTimer <= 0) {
+            const next = pickWalkTarget(pos.x, pos.z, 4, 14, cat.homeX, cat.homeZ, 24);
+            if (next) {
+              cat.state = 'walk';
+              cat.targetX = next[0];
+              cat.targetZ = next[1];
+              cat.stateTimer = 4.5 + rand() * 4.0;
+            } else {
+              cat.stateTimer = 2.5;
+            }
+          }
+        }
+      }
+
+      meta.center.x = pos.x;
+      meta.center.y = pos.y + 0.26;
+      meta.center.z = pos.z;
+      meta.frontYaw = model.root.rotation.y;
+    }
+
+    // 1b. 更新特色水禽校宠巡游、陪伴互动与轻追赶
+    if (!apocalypseMode) {
+      for (const a of animals.values()) {
+        const { model, meta } = a;
+        const pos = model.root.position;
+        if (a.pacifiedTimer > 0) a.pacifiedTimer = Math.max(0, a.pacifiedTimer - stepDt);
+        if (a.chaseWarnCooldown > 0) a.chaseWarnCooldown = Math.max(0, a.chaseWarnCooldown - stepDt);
+
+        model.bodyPivot.position.y = 0.42;
+        model.bodyPivot.rotation.set(0, 0, 0);
+        model.neckPivot.rotation.set(0, 0, 0);
+        model.wingL.rotation.z = 0;
+        model.wingR.rotation.z = 0;
+
+        if (a.reactionTimer > 0) {
+          a.reactionTimer -= stepDt;
+          model.legs[0].rotation.x = 0;
+          model.legs[1].rotation.x = 0;
+          if (a.reactionKind === 'happy_flap') {
+            const flap = Math.abs(Math.sin(elapsed * 12)) * 0.72;
+            model.wingL.rotation.z = flap;
+            model.wingR.rotation.z = -flap;
+            model.bodyPivot.position.y = 0.42 + Math.abs(Math.sin(elapsed * 6)) * 0.06;
+            model.neckPivot.rotation.x = -0.14 + Math.sin(elapsed * 7) * 0.14;
+          } else if (a.reactionKind === 'pet_preen') {
+            model.neckPivot.rotation.x = 0.24 + Math.sin(elapsed * 4.5) * 0.12;
+            model.neckPivot.rotation.z = Math.sin(elapsed * 3.5) * 0.14;
+            model.wingL.rotation.z = 0.16 + Math.abs(Math.sin(elapsed * 5)) * 0.14;
+            model.wingR.rotation.z = -(0.16 + Math.abs(Math.sin(elapsed * 5)) * 0.14);
+          } else if (a.reactionKind === 'wing_pose') {
+            if (a.poseLookTarget) {
+              model.root.rotation.y = Math.atan2(a.poseLookTarget.x - pos.x, a.poseLookTarget.z - pos.z);
+            }
+            model.bodyPivot.position.y = 0.45;
+            model.wingL.rotation.z = 0.85;
+            model.wingR.rotation.z = -0.85;
+            model.neckPivot.rotation.x = -0.12;
+            model.neckPivot.rotation.z = Math.sin(elapsed * 2.2) * 0.08;
+          } else if (a.reactionKind === 'sassy_dodge') {
+            model.root.rotation.y += stepDt * 3.2;
+            const flap = Math.abs(Math.sin(elapsed * 14)) * 0.65;
+            model.wingL.rotation.z = flap;
+            model.wingR.rotation.z = -flap;
+          } else if (a.reactionKind === 'beckon_waddle') {
+            const tgt = playerPos || a.beckonTarget;
+            if (tgt) {
+              const dx = tgt.x - pos.x;
+              const dz = tgt.z - pos.z;
+              const dist = Math.hypot(dx, dz);
+              if (dist <= 2.4) {
+                model.root.rotation.y = Math.atan2(dx, dz);
+                a.reactionKind = 'pet_preen';
+                a.reactionTimer = 2.4;
+                a.beckonTarget = null;
+                meta.moodText = '乖巧报到';
+                spawnBubble(pos.x, pos.y + 1.55, pos.z, '报到啦! ♥', 'rgba(44, 122, 109, 0.94)', 1.9);
+                spawnPetParticles(pos.x, pos.y + 0.95, pos.z, 'heart', 4);
+              } else {
+                const step = Math.min(dist - 2.0, a.speed * 1.45 * stepDt);
+                const nx = pos.x + (dx / dist) * step;
+                const nz = pos.z + (dz / dist) * step;
+                if (isWalkable(nx, nz, 0.9)) {
+                  pos.x = nx;
+                  pos.y = getGroundY(nx, nz);
+                  pos.z = nz;
+                  model.root.rotation.y = Math.atan2(dx, dz);
+                  const waddle = Math.sin(elapsed * 12) * 0.45;
+                  model.legs[0].rotation.x = waddle;
+                  model.legs[1].rotation.x = -waddle;
+                  model.wingL.rotation.z = Math.abs(waddle) * 0.5;
+                  model.wingR.rotation.z = -Math.abs(waddle) * 0.5;
+                } else {
+                  a.reactionKind = 'happy_flap';
+                  a.reactionTimer = 1.6;
+                }
+              }
+            }
+          }
+          if (a.reactionTimer <= 0) {
+            a.reactionKind = null;
+            a.beckonTarget = null;
+            a.poseLookTarget = null;
+            meta.moodText = a.spec.type === 'black_swan' ? '朗月湖巡游' : '校道昂首巡街';
+          }
+          meta.center.x = pos.x;
+          meta.center.z = pos.z;
+          continue;
+        }
+
+        const distP = playerPos ? Math.hypot(playerPos.x - pos.x, playerPos.z - pos.z) : Infinity;
+        const shouldChase = playerPos && a.pacifiedTimer <= 0 && distP < 7.5 && distP > 1.8 && a.spec.personality === 'proud';
+        if (shouldChase) {
+          const dx = playerPos.x - pos.x;
+          const dz = playerPos.z - pos.z;
+          const step = Math.min(distP - 1.6, a.speed * 1.35 * stepDt);
+          const nx = pos.x + (dx / distP) * step;
+          const nz = pos.z + (dz / distP) * step;
+          if (isWalkable(nx, nz, 0.9)) {
+            pos.x = nx;
+            pos.y = getGroundY(nx, nz);
+            pos.z = nz;
+            model.root.rotation.y = Math.atan2(dx, dz);
+            const waddle = Math.sin(elapsed * 12) * 0.45;
+            model.legs[0].rotation.x = waddle;
+            model.legs[1].rotation.x = -waddle;
+            model.wingL.rotation.z = Math.abs(waddle) * 0.6;
+            model.wingR.rotation.z = -Math.abs(waddle) * 0.6;
+          }
+          if (a.chaseWarnCooldown <= 0 && distP < 4.8) {
+            a.chaseWarnCooldown = 7.0;
+            const call = a.spec.type === 'black_swan' ? '朗月湖霸总巡街中 · 请礼让!' : '校鹅嘎嘎追人中 · 喂零食安抚!';
+            spawnBubble(pos.x, 1.5, pos.z, call, 'rgba(186, 86, 32, 0.94)', 2.6);
+          }
+        } else {
+          a.stateTimer -= stepDt;
+          const dx = a.targetX - pos.x;
+          const dz = a.targetZ - pos.z;
+          const dist = Math.hypot(dx, dz);
+          if (dist < 0.5 || a.stateTimer <= 0) {
+            const next = pickWalkTarget(pos.x, pos.z, 3, 12, a.homeX, a.homeZ, a.spec.radius || 22);
+            if (next) {
+              a.targetX = next[0];
+              a.targetZ = next[1];
+              a.stateTimer = 4.0 + rand() * 4.0;
+            } else {
+              a.stateTimer = 2.0;
+            }
+            model.legs[0].rotation.x = 0;
+            model.legs[1].rotation.x = 0;
+            model.wingL.rotation.z = 0;
+            model.wingR.rotation.z = 0;
+          } else {
+            const step = Math.min(dist, a.speed * stepDt);
+            const nx = pos.x + (dx / dist) * step;
+            const nz = pos.z + (dz / dist) * step;
+            if (isWalkable(nx, nz, 0.9)) {
+              pos.x = nx;
+              pos.y = getGroundY(nx, nz);
+              pos.z = nz;
+              model.root.rotation.y = Math.atan2(dx, dz);
+              const waddle = Math.sin(elapsed * 8) * 0.35;
+              model.legs[0].rotation.x = waddle;
+              model.legs[1].rotation.x = -waddle;
+            } else {
+              a.stateTimer = 0.5;
+            }
+          }
+        }
+        model.neckPivot.rotation.x = Math.sin(elapsed * 2.2 + pos.x) * 0.1;
+        meta.center.x = pos.x;
+        meta.center.z = pos.z;
+      }
+    }
+
+    if (questBeaconGroup.visible) {
+      questBeaconGem.rotation.y = elapsed * 1.8;
+      questBeaconGem.position.y = 3.2 + Math.sin(elapsed * 2.8) * 0.35;
+      const pSc = 1 + Math.sin(elapsed * 3.4) * 0.1;
+      questBeaconRing.scale.set(pSc, 1, pSc);
+    }
+
+    // 2. 更新校园路人 / 末日丧尸
+    for (const ped of pedestrians.values()) {
+      const { model, meta } = ped;
+      const pos = model.root.position;
+
+      if (ped.isBoss && (!apocalypseMode || (!ped.alive && ped.deadTimer <= 0))) {
+        model.root.visible = false;
+        continue;
+      }
+
+      if (ped.isCombatOnly && !apocalypseMode) {
+        model.root.visible = false;
+        continue;
+      }
+
+      if (ped.dormant && apocalypseMode) {
+        if (!apocalypsePaused && raidStealthMode && ped.raidRespawnTimer > 0) {
+          ped.raidRespawnTimer -= stepDt;
+          if (ped.raidRespawnTimer <= 0) {
+            if (getAliveZombieCount() < raidActiveLimit) {
+              respawnZombieNear(ped, playerPos, 42, 85);
+              ped.dormant = false;
+              model.root.visible = true;
+            } else {
+              ped.raidRespawnTimer = 4.0;
+            }
+          }
+        }
+        if (ped.dormant) {
+          model.root.visible = false;
+          continue;
+        }
+      }
+
+      if (apocalypseMode) {
+        if (apocalypsePaused) continue;
+        if (!ped.alive) {
+          ped.deadTimer -= stepDt;
+          model.root.rotation.x = Math.max(-Math.PI / 2, model.root.rotation.x - stepDt * 8.5);
+          pos.y = getGroundY(pos.x, pos.z) + 0.14;
+          if (ped.deadTimer <= 0) {
+            if (ped.isBoss) {
+              model.root.visible = false;
+            } else if (raidStealthMode) {
+              ped.dormant = true;
+              ped.raidRespawnTimer = 22 + rand() * 8;
+              model.root.visible = false;
+            } else {
+              respawnZombieNear(ped, playerPos, 20, 52);
+            }
+          }
+          continue;
+        }
+
+        if (ped.isBoss) {
+          if (ped.slamCooldown > 0) ped.slamCooldown -= stepDt;
+          const distBossP = playerPos ? Math.hypot(playerPos.x - pos.x, playerPos.z - pos.z) : Infinity;
+          if (distBossP <= 6.2 && ped.slamCooldown <= 0) {
+            ped.slamCooldown = 5.2;
+            spawnShockwave(pos.x, pos.y, pos.z, 7.2, '#ef4444');
+            if (playerAttackCallback) playerAttackCallback(24);
+          }
+        }
+
+        if (ped.slowTimer > 0) {
+          ped.slowTimer = Math.max(0, ped.slowTimer - stepDt);
+          if (ped.slowTimer <= 0 && ped.hitFlash <= 0) model.skinMat.color.set(ped.skinColor);
+        }
+        if (ped.hitFlash > 0) {
+          ped.hitFlash -= stepDt;
+          if (ped.hitFlash <= 0) model.skinMat.color.set(ped.slowTimer > 0 ? '#5ec8ff' : ped.skinColor);
+        }
+        if (ped.attackCooldown > 0) ped.attackCooldown -= stepDt;
+        if (ped.alertTimer > 0) {
+          ped.alertTimer = Math.max(0, ped.alertTimer - stepDt);
+          if (ped.alertTimer <= 0) ped.alertFocus = null;
+        }
+
+        // 毒爆体囊泡呼吸膨胀特效
+        if (ped.variant === 'bomber' && model.bomberSacs.visible) {
+          const pulse = 1 + Math.sin(elapsed * 9 + pos.x) * 0.16;
+          model.bomberSacs.scale.setScalar(pulse);
+        }
+
+        // 末日模式超距掉队丧尸动态拉回目标外围，避免大地图空场
+        if (!raidStealthMode && !ped.isBoss && campusSpots.length > 0) {
+          const pullAnchor = objectiveFocus || playerPos;
+          if (pullAnchor && Math.hypot(pos.x - pullAnchor.x, pos.z - pullAnchor.z) > 105) {
+            const nearSpots = campusSpots.filter(([sx, sz]) => {
+              const d = Math.hypot(sx - pullAnchor.x, sz - pullAnchor.z);
+              return d >= 24 && d <= 60;
+            });
+            const pool = nearSpots.length > 0 ? nearSpots : campusSpots;
+            const pick = pool[Math.floor(rand() * pool.length)];
+            pos.set(pick[0], getGroundY(pick[0], pick[1]), pick[1]);
+          }
+        }
+
+        const speedFactor = (ped.slowTimer > 0 ? 0.45 : 1.0) * (raidStealthMode ? raidAggroSpeed : 1.0);
+        const distP = playerPos ? Math.hypot(playerPos.x - pos.x, playerPos.z - pos.z) : Infinity;
+        let chaseTarget = null;
+        if (lureFocus) {
+          chaseTarget = lureFocus;
+        } else if (raidStealthMode) {
+          if (ped.isBoss || distP <= raidDetectRange) chaseTarget = playerPos;
+          else if (ped.alertFocus && ped.alertTimer > 0) chaseTarget = ped.alertFocus;
+        } else if (ped.isBoss) {
+          chaseTarget = playerPos || objectiveFocus;
+        } else {
+          chaseTarget = objectiveFocus && (!playerPos || distP > 32) ? objectiveFocus : playerPos;
+        }
+        const distTarget = chaseTarget ? Math.hypot(chaseTarget.x - pos.x, chaseTarget.z - pos.z) : Infinity;
+
+        if (ped.variant === 'bomber' && playerPos && distP < 2.55) {
+          triggerBomberExplosion(ped, playerPos);
+          continue;
+        }
+
+        if (chaseTarget && (!raidStealthMode || distTarget < 96 || ped.isBoss)) {
+          const dx = chaseTarget.x - pos.x;
+          const dz = chaseTarget.z - pos.z;
+          model.root.rotation.y = Math.atan2(dx, dz);
+          const animFreq = ped.variant === 'runner' ? 14.5 : ped.variant === 'brute' ? 5.6 : 8.5;
+          const lurch = Math.sin(elapsed * animFreq + pos.x * 0.4);
+          model.leftArm.rotation.x = -Math.PI * 0.48 + lurch * 0.18;
+          model.rightArm.rotation.x = -Math.PI * 0.48 - lurch * 0.18;
+          model.root.rotation.x = ped.variant === 'runner' ? 0.18 : 0;
+          model.root.rotation.z = lurch * (ped.variant === 'brute' ? 0.09 : 0.05);
+
+          const stopDist = playerPos && chaseTarget === playerPos ? 1.45 : 3.0;
+          if (distTarget > stopDist) {
+            const step = Math.min(distTarget - 1.1, ped.zombieSpeed * speedFactor * stepDt);
+            const nx = pos.x + (dx / distTarget) * step;
+            const nz = pos.z + (dz / distTarget) * step;
+            if (isWalkable(nx, nz, 1.0)) {
+              pos.x = nx;
+              pos.z = nz;
+            } else if (isWalkable(nx, pos.z, 1.0)) {
+              pos.x = nx;
+            } else if (isWalkable(pos.x, nz, 1.0)) {
+              pos.z = nz;
+            }
+            pos.y = getGroundY(pos.x, pos.z);
+            const legSwing = Math.sin(elapsed * animFreq + pos.x * 0.3) * 0.56;
+            model.leftLeg.rotation.x = legSwing;
+            model.rightLeg.rotation.x = -legSwing;
+          }
+          // 独立近战攻击窗口，允许贴身追击过程中直接挥击
+          const atkRange = ped.isBoss ? 2.55 : ped.variant === 'brute' ? 2.25 : 2.05;
+          if (playerPos && distP <= atkRange && ped.attackCooldown <= 0) {
+            ped.attackCooldown = ped.attackInterval;
+            if (playerAttackCallback) playerAttackCallback(ped.attackDamage);
+          }
+        } else {
+          model.root.rotation.x = 0;
+          model.root.rotation.z = 0;
+          model.leftArm.rotation.x = -Math.PI * 0.42;
+          model.rightArm.rotation.x = -Math.PI * 0.42;
+          ped.stateTimer -= stepDt;
+          if (ped.state === 'walk') {
+            const dx = ped.targetX - pos.x;
+            const dz = ped.targetZ - pos.z;
+            const dist = Math.hypot(dx, dz);
+            if (dist < 0.6 || ped.stateTimer <= 0) {
+              ped.state = 'idle';
+              ped.stateTimer = 1.5;
+            } else {
+              const step = Math.min(dist, 1.6 * stepDt);
+              const nx = pos.x + (dx / dist) * step;
+              const nz = pos.z + (dz / dist) * step;
+              if (isWalkable(nx, nz, 1.0)) {
+                pos.x = nx;
+                pos.y = getGroundY(nx, nz);
+                pos.z = nz;
+                model.root.rotation.y = Math.atan2(dx, dz);
+              } else {
+                ped.state = 'idle';
+              }
+            }
+          } else if (ped.stateTimer <= 0) {
+            const next = pickWalkTarget(pos.x, pos.z, 8, 26);
+            if (next) {
+              ped.state = 'walk';
+              ped.targetX = next[0];
+              ped.targetZ = next[1];
+              ped.stateTimer = 6.0;
+            } else {
+              ped.stateTimer = 2.0;
+            }
+          }
+        }
+        meta.center.x = pos.x;
+        meta.center.z = pos.z;
+        continue;
+      }
+
+      if (ped.waveTimer > 0) {
+        ped.waveTimer -= stepDt;
+        model.rightArm.rotation.x = -2.1 + Math.sin(elapsed * 10) * 0.35;
+        model.rightArm.rotation.z = 0.25;
+        model.leftArm.rotation.x = 0;
+        model.leftLeg.rotation.x = 0;
+        model.rightLeg.rotation.x = 0;
+      } else if (focusedEntityId === ped.id || ped.isFixed) {
+        model.rightArm.rotation.z = 0;
+        model.leftLeg.rotation.x = 0;
+        model.rightLeg.rotation.x = 0;
+        model.leftArm.rotation.x = 0;
+        model.rightArm.rotation.x = 0;
+        if (ped.isFixed && playerPos) {
+          const dx = playerPos.x - pos.x;
+          const dz = playerPos.z - pos.z;
+          if (Math.hypot(dx, dz) < 12) model.root.rotation.y = Math.atan2(dx, dz);
+        }
+      } else {
+        model.rightArm.rotation.z = 0;
+        ped.stateTimer -= stepDt;
+        if (ped.state === 'walk') {
+          const dx = ped.targetX - pos.x;
+          const dz = ped.targetZ - pos.z;
+          const dist = Math.hypot(dx, dz);
+          if (dist < 0.5 || ped.stateTimer <= 0) {
+            ped.state = 'idle';
+            ped.stateTimer = 1.5 + rand() * 3.5;
+            model.leftLeg.rotation.x = 0;
+            model.rightLeg.rotation.x = 0;
+            model.leftArm.rotation.x = 0;
+            model.rightArm.rotation.x = 0;
+          } else {
+            const step = Math.min(dist, ped.speed * stepDt);
+            const nx = pos.x + (dx / dist) * step;
+            const nz = pos.z + (dz / dist) * step;
+            if (isWalkable(nx, nz, 1.1)) {
+              pos.x = nx;
+              pos.y = getGroundY(nx, nz);
+              pos.z = nz;
+              model.root.rotation.y = Math.atan2(dx, dz);
+              const swing = Math.sin(elapsed * 6.5 + pos.x * 0.2) * 0.42;
+              model.leftLeg.rotation.x = swing;
+              model.rightLeg.rotation.x = -swing;
+              model.leftArm.rotation.x = -swing * 0.7;
+              model.rightArm.rotation.x = swing * 0.7;
+            } else {
+              ped.state = 'idle';
+              ped.stateTimer = 1.2;
+            }
+          }
+        } else {
+          model.leftLeg.rotation.x = 0;
+          model.rightLeg.rotation.x = 0;
+          model.leftArm.rotation.x = 0;
+          model.rightArm.rotation.x = 0;
+          if (ped.stateTimer <= 0) {
+            const next = pickWalkTarget(pos.x, pos.z, 10, 32);
+            if (next) {
+              ped.state = 'walk';
+              ped.targetX = next[0];
+              ped.targetZ = next[1];
+              ped.stateTimer = 8.0 + rand() * 8.0;
+            } else {
+              ped.stateTimer = 2.0;
+            }
+          }
+        }
+      }
+
+      meta.center.x = pos.x;
+      meta.center.z = pos.z;
+    }
+
+    // 3. 更新漂浮气泡、萌宠爱心粒子与毒爆冲击波动画
+    for (let i = bubbles.length - 1; i >= 0; i -= 1) {
+      const b = bubbles[i];
+      b.age += stepDt;
+      b.sprite.position.y = b.baseY + b.age * 0.45;
+      b.sprite.material.opacity = Math.max(0, 1 - Math.max(0, b.age - 1.4) / (b.life - 1.4));
+      if (b.age >= b.life) {
+        lifeGroup.remove(b.sprite);
+        b.sprite.material.map.dispose();
+        b.sprite.material.dispose();
+        bubbles.splice(i, 1);
+      }
+    }
+    for (let i = petParticles.length - 1; i >= 0; i -= 1) {
+      const pt = petParticles[i];
+      pt.age += stepDt;
+      if (pt.age < 0) {
+        pt.sprite.visible = false;
+        continue;
+      }
+      pt.sprite.visible = true;
+      const p = Math.min(1, pt.age / pt.life);
+      pt.sprite.position.x = pt.baseX + Math.sin(pt.age * 4.5 + pt.swayPhase) * 0.16;
+      pt.sprite.position.y = pt.baseY + p * 0.85;
+      pt.sprite.material.opacity = p < 0.25 ? p / 0.25 : Math.max(0, 1 - (p - 0.25) / 0.75);
+      if (pt.age >= pt.life) {
+        lifeGroup.remove(pt.sprite);
+        pt.sprite.material.dispose();
+        petParticles.splice(i, 1);
+      }
+    }
+    for (let i = shockwaves.length - 1; i >= 0; i -= 1) {
+      const sw = shockwaves[i];
+      sw.age += stepDt;
+      const p = Math.min(1, sw.age / sw.life);
+      sw.mesh.scale.setScalar(0.6 + p * sw.maxR);
+      sw.mesh.material.opacity = 0.65 * (1 - p);
+      if (sw.age >= sw.life) {
+        lifeGroup.remove(sw.mesh);
+        sw.mesh.geometry.dispose();
+        sw.mesh.material.dispose();
+        shockwaves.splice(i, 1);
+      }
+    }
+  }
+
+  return {
+    lifeGroup,
+    cats,
+    animals,
+    pedestrians,
+    zombieHitMeshes,
+    isWalkable,
+    getGroundY,
+    findSafeSpot,
+    lureZombiesTo,
+    repelZombiesFrom,
+    stunBlastAt,
+    getNearestZombie,
+    spawnBoss,
+    getBossState,
+    setFocusedEntity,
+    setTimeOfDay,
+    setApocalypseModifiers,
+    setCatCombatBoost,
+    setQuestTargetPos,
+    setPersistedAffinity,
+    getAffinitySnapshot,
+    setOnPlayerAttack,
+    setOnZombieBlast,
+    setOnCatAttackZombie,
+    setApocalypseMode,
+    setRaidMode: setApocalypseMode,
+    setRaidAggroBoost,
+    emitNoise,
+    spawnRaidAmbush,
+    setApocalypsePaused,
+    setApocalypseWave,
+    setObjectiveFocus,
+    damageZombie,
+    getAliveZombieCount,
+    countAliveZombiesInRadius,
+    getZombieRadarPoints,
+    feedCat,
+    feedAnimal,
+    petCat,
+    petAnimal,
+    posePet,
+    beckonPet,
+    toggleCatFollow,
+    boostCatsHealthCheckup,
+    getNearbyPosedPet,
+    interactPedestrian,
+    acceptQuest,
+    recordQuestProgress,
+    getQuests,
+    update,
+  };
+}

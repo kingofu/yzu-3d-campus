@@ -1,0 +1,337 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>扬州大学 3D 漫游</title>
+  <script src="//s1.hdslb.com/bfs/seed/toy/app/sdk/toy-sdk.js"></script>
+  <link rel="stylesheet" href="./styles/main.css">
+  <script type="importmap">
+    {
+      "imports": {
+        "three": "./vendor/three.module.js"
+      }
+    }
+  </script>
+</head>
+<body>
+  <div id="场景容器"></div>
+  <div id="悬停提示" class="悬停提示" hidden></div>
+
+  <!-- 左侧一体化停靠导览栏 -->
+  <aside id="导航抽屉" class="导航抽屉 纸质面板" aria-label="校园建筑导览">
+    <header class="品牌顶栏">
+      <div class="品牌左组">
+        <svg class="校徽印章" viewBox="0 0 28 28" aria-hidden="true">
+          <rect x="2" y="2" width="24" height="24" rx="2" fill="none" stroke="currentColor" stroke-width="1.5"/>
+          <path d="M7 11.5 L14 7 L21 11.5 M8.5 11.5 V20 M19.5 11.5 V20 M6 20 H22 M14 11.5 V20" fill="none" stroke="currentColor" stroke-width="1.35" stroke-linecap="square"/>
+        </svg>
+        <div class="品牌文字组">
+          <h1 id="主标题">扬州大学</h1>
+          <span class="品牌副题">3D CAMPUS ATLAS</span>
+        </div>
+      </div>
+      <select id="校区切换" class="校区切换" aria-label="切换校区"></select>
+    </header>
+
+    <div class="搜索区">
+      <input id="搜索框" class="搜索框" type="search" placeholder="搜索楼宇、湖泊或校门…">
+    </div>
+
+    <div id="分类筛选" class="分类筛选"></div>
+
+    <div class="名录信息行">
+      <span id="导览副题">校园建筑名录</span>
+      <span id="导览计数" class="等宽数字"></span>
+    </div>
+
+    <ul id="地物列表" class="地物列表"></ul>
+  </aside>
+
+  <!-- 右上统一极简工具条 -->
+  <nav class="工具栏 纸质面板" aria-label="快捷工具">
+    <span id="猫粮计数" class="工具段 静态统计" title="与校园路人互动获赠猫粮，用于投喂校园小猫">猫粮 <strong>3</strong> 份</span>
+    <button id="使用酸奶" class="工具段 酸奶按钮" type="button" title="饮用扬大酸奶获得疾跑加速 [Q]，或送给校园动物">酸奶 <strong>2</strong></button>
+    <button id="打开手账" class="工具段" type="button">探索手账</button>
+    <button id="打开底图" class="工具段" type="button">参考底图</button>
+    <button id="拍摄明信片" class="工具段" type="button" title="生成当前校区风光明信片">拍照</button>
+    <button id="切换画质" class="工具段" type="button" title="切换渲染画质（高 / 中 / 低）">画质 高</button>
+    <button id="切换导航" class="工具段" type="button">收起导览</button>
+    <button id="切换铭牌" class="工具段" type="button">隐藏铭牌</button>
+  </nav>
+
+  <div id="全局提示" class="全局提示 纸质面板" hidden></div>
+  <button id="委托导引条" class="委托导引条 纸质面板" type="button" hidden></button>
+  <button id="近身互动提示" class="近身互动提示 纸质面板" type="button" hidden></button>
+
+  <!-- 右侧编辑风建筑/地物详情卡 -->
+  <section id="详情卡片" class="详情卡片 纸质面板" hidden>
+    <div class="详情顶栏">
+      <div class="详情眉题行">
+        <span id="详情分类" class="详情分类">地标</span>
+        <button id="关闭详情" class="关闭小钮" type="button" aria-label="关闭详情">×</button>
+      </div>
+      <h2 id="详情标题">敬文图书馆</h2>
+    </div>
+    <div class="详情主体">
+      <img id="详情实景图" class="详情实景图" alt="建筑实景参考图" hidden>
+      <p id="详情简介" class="详情简介"></p>
+      <div id="详情参数" class="详情参数"></div>
+      <div id="互动反馈" class="互动反馈" hidden></div>
+      <div id="互动动作区" class="互动动作区" hidden></div>
+      <div class="详情动作">
+        <button id="详情漫步" class="主按钮" type="button">人视漫步至此</button>
+      </div>
+    </div>
+  </section>
+
+  <!-- 右侧探索手账抽屉 -->
+  <aside id="手账面板" class="浮层面板 纸质面板" hidden>
+    <div class="面板标题">
+      <strong id="手账标题">漫游探索手账 <span id="手账统计" class="计数角标"></span></strong>
+      <button id="收起手账" class="关闭小钮" type="button" aria-label="收起手账">×</button>
+    </div>
+    <div id="手账页签" class="分段按钮组 手账页签">
+      <button type="button" data-tab="quests" class="激活">微委托</button>
+      <button type="button" data-tab="cats">校园萌宠</button>
+      <button type="button" data-tab="colleges">学院玩法</button>
+      <button type="button" data-tab="landmarks">风物彩蛋</button>
+      <button type="button" data-tab="passport">漫游护照</button>
+      <button type="button" data-tab="rank">排行榜</button>
+    </div>
+    <div id="手账内容" class="手账内容"></div>
+  </aside>
+
+  <!-- 右侧参考底图对照弹窗 -->
+  <aside id="底图弹窗" class="浮层面板 底图面板 纸质面板" hidden>
+    <div class="面板标题">
+      <strong id="底图标题">参考底图对照</strong>
+      <button id="关闭底图" class="关闭小钮" type="button" aria-label="关闭参考底图">×</button>
+    </div>
+    <div id="底图页签" class="分段按钮组 手账页签">
+      <button type="button" data-map="map25d" class="激活">官方 2.5D 底图</button>
+      <button type="button" data-map="hand">手绘平面图</button>
+    </div>
+    <div class="底图画布区">
+      <img id="底图预览图" class="底图预览图" alt="校区参考底图">
+    </div>
+  </aside>
+
+  <!-- 校园风光明信片预览弹窗 -->
+  <aside id="明信片弹窗" class="浮层面板 底图面板 明信片面板 纸质面板" hidden>
+    <div class="面板标题">
+      <strong id="明信片标题">校园风光明信片</strong>
+      <button id="关闭明信片" class="关闭小钮" type="button" aria-label="关闭明信片">×</button>
+    </div>
+    <div class="底图画布区">
+      <img id="明信片预览图" class="底图预览图" alt="扬州大学3D明信片预览">
+    </div>
+    <div id="明信片贴纸栏" class="明信片贴纸栏" hidden></div>
+    <div class="明信片底栏">
+      <span id="明信片说明" class="明信片说明">扬州大学三维漫游纪念</span>
+      <a id="下载明信片" class="主按钮 明信片保存钮" href="#" download="扬州大学3D明信片.png">保存明信片 PNG</a>
+    </div>
+  </aside>
+
+  <!-- 学院主题轻互动弹窗 -->
+  <div id="学院小游戏遮罩" class="小游戏遮罩" hidden>
+    <div id="学院小游戏弹窗" class="小游戏弹窗 纸质面板" role="dialog" aria-modal="true" aria-labelledby="学院游戏标题">
+      <div class="面板标题">
+        <div>
+          <span id="学院游戏徽标" class="详情分类">学院轻互动</span>
+          <h3 id="学院游戏标题" class="小游戏标题">学院互动</h3>
+        </div>
+        <button id="关闭学院游戏" class="关闭小钮" type="button" aria-label="关闭学院互动">×</button>
+      </div>
+      <p id="学院游戏副题" class="小游戏副题"></p>
+      <div id="学院游戏舞台" class="小游戏舞台"></div>
+      <div id="学院游戏结算" class="小游戏结算" hidden></div>
+    </div>
+  </div>
+
+  <!-- 触屏漫游/FPS 虚拟摇杆与动作区 -->
+  <div id="触控操作层" class="触控操作层" hidden>
+    <div id="虚拟摇杆" class="虚拟摇杆" aria-label="移动摇杆">
+      <div id="摇杆旋钮" class="摇杆旋钮"></div>
+    </div>
+    <div class="触控动作栏">
+      <button id="触控互动" type="button" class="触控钮 触控互动钮" hidden>互动</button>
+      <button id="触控冲刺" type="button" class="触控钮">冲刺</button>
+      <div id="FPS触控动作" class="FPS触控动作" hidden>
+        <button id="触控投掷" type="button" class="触控钮">震爆</button>
+        <button id="触控背包" type="button" class="触控钮" hidden>背包</button>
+        <button id="触控切枪" type="button" class="触控钮">切枪</button>
+        <button id="触控换弹" type="button" class="触控钮">换弹</button>
+        <button id="触控开火" type="button" class="触控钮 触控开火钮">开火</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- 底部紧凑控制坞 -->
+  <section class="底部控制坞 纸质面板" aria-label="漫游模式与光影控制">
+    <select id="视角切换" class="机位下拉" aria-label="视角切换"></select>
+    <div class="分段按钮组" role="group" aria-label="漫游模式">
+      <button id="鸟瞰模式" type="button" class="激活">鸟瞰漫游</button>
+      <button id="漫步模式" type="button">人视漫步</button>
+    </div>
+    <div id="光照切换" class="分段按钮组" role="group" aria-label="光照时段">
+      <button id="末日模式" type="button" class="时段按钮">午夜</button>
+      <button id="凌晨模式" type="button" class="时段按钮">凌晨</button>
+    </div>
+  </section>
+
+  <!-- 右下罗盘与回全景 -->
+  <nav id="右下控制区" class="右下控制区 纸质面板" aria-label="缩放与罗盘">
+    <div class="罗盘盒" title="指北罗盘">
+      <span class="北标">N</span>
+      <div id="罗盘指针" class="罗盘指针"></div>
+    </div>
+    <button id="回到全景" class="回全景钮" type="button">回到全景</button>
+  </nav>
+
+  <!-- 午夜战术线框 FPS HUD -->
+  <div id="FPS界面" class="FPS界面" hidden>
+    <div id="受击红幕" class="受击红幕"></div>
+    <div id="FPS飘字层" class="FPS飘字层" aria-hidden="true"></div>
+    <div class="FPS退出提示 战术面板">ESC 解锁 · 底部切回漫游</div>
+
+    <div class="FPS战况栏 战术面板">
+      <span>波次 <strong id="FPS波次">第 1 波</strong></span>
+      <span>已消灭 <strong id="FPS击杀">0</strong></span>
+      <span>爆头 <strong id="FPS爆头">0</strong></span>
+      <span>连杀 <strong id="FPS连杀">0</strong></span>
+      <span>校内感染 <strong id="FPS存活">28</strong></span>
+    </div>
+
+    <div class="FPS任务条 战术面板">
+      <div class="FPS任务顶行">
+        <strong id="FPS任务标题">阶段 1/4 · 建立外围防线</strong>
+        <span id="FPS任务数值">0 / 10</span>
+      </div>
+      <div class="FPS任务进度轨"><div id="FPS任务进度填" class="FPS任务进度填"></div></div>
+      <div id="FPS任务说明" class="FPS任务说明">消灭 10 只校园感染者，留意蓝色补给光柱</div>
+    </div>
+
+    <div id="FPS战报横幅" class="FPS战报横幅" hidden></div>
+
+    <div id="FPS首领栏" class="FPS首领栏 战术面板" hidden>
+      <div class="FPS首领头">
+        <strong id="FPS首领名">变异重装督察</strong>
+        <span id="FPS首领血字">960 / 960</span>
+      </div>
+      <div class="FPS首领轨"><div id="FPS首领血填" class="FPS首领血填"></div></div>
+    </div>
+
+    <div class="FPS雷达盒 战术面板">
+      <canvas id="FPS雷达" width="156" height="156"></canvas>
+      <div class="FPS雷达图例">红 感染 · 橙 疾行 · 紫 重装 · 绿 毒爆 · 蓝 补给 · 青 装置</div>
+    </div>
+
+    <div id="FPS准星" class="FPS准星" aria-hidden="true">
+      <span class="准星上"></span>
+      <span class="准星下"></span>
+      <span class="准星左"></span>
+      <span class="准星右"></span>
+      <span id="命中准星" class="命中准星" hidden>×</span>
+    </div>
+
+    <div class="FPS状态左下 战术面板">
+      <div id="FPS护盾盒" class="FPS血条盒 FPS护盾盒" hidden>
+        <div class="FPS血条头">
+          <span>能量护盾</span>
+          <strong id="FPS护盾文字">0 / 50</strong>
+        </div>
+        <div class="FPS血条轨"><div id="FPS护盾条填" class="FPS护盾条填"></div></div>
+      </div>
+      <div class="FPS血条盒">
+        <div class="FPS血条头">
+          <span>生命值</span>
+          <strong id="FPS生命文字">100 / 100</strong>
+        </div>
+        <div class="FPS血条轨"><div id="FPS血条填" class="FPS血条填"></div></div>
+      </div>
+      <div id="FPS增益栏" class="FPS增益栏" hidden></div>
+    </div>
+
+    <div class="FPS武器坞">
+      <div id="FPS武器栏" class="FPS武器栏 战术面板">
+        <button type="button" class="武器槽 激活" data-weapon="rifle"><small>1</small><span>突击步枪</span></button>
+        <button type="button" class="武器槽" data-weapon="shotgun"><small>2</small><span>战术霰弹</span></button>
+        <button type="button" class="武器槽" data-weapon="melee"><small>3</small><span>消防撬棍</span></button>
+        <button type="button" class="武器槽 战术道具槽" data-weapon="tactical"><small>G</small><span id="FPS投掷数">震爆 ×2</span></button>
+        <button id="打开战备背包" type="button" class="武器槽 背包槽钮" hidden><small>B</small><span id="凌晨背包摘要">背包 0/8</span></button>
+      </div>
+      <div class="FPS弹药 战术面板"><span id="FPS武器名">突击步枪</span> · <strong id="FPS弹药">30 / 150</strong> <small id="FPS换弹提示">[R] 换弹</small></div>
+    </div>
+
+    <div id="凌晨读条盒" class="凌晨读条盒 战术面板" hidden>
+      <div class="FPS任务顶行"><strong id="凌晨读条标题">搜刮物资箱</strong><span id="凌晨读条数值">0%</span></div>
+      <div class="FPS任务进度轨"><div id="凌晨读条填" class="FPS任务进度填"></div></div>
+    </div>
+
+    <div id="FPS操作提示" class="FPS操作提示">点击锁定准星 · 左键开火 · 1/2/3 切枪 · G/右键 震爆弹 · R 换弹 · ESC 解锁</div>
+
+    <div id="凌晨背包弹窗" class="末日阵亡遮罩" hidden>
+      <div class="强化面板 战术面板 凌晨背包盒">
+        <div class="面板标题 战术背包头">
+          <strong>凌晨战备背包 · 负重整备</strong>
+          <span id="凌晨负重信息" class="计数角标">负重 0.0kg · 移速 100%</span>
+        </div>
+        <div id="凌晨背包内容" class="凌晨背包网格"></div>
+        <div class="详情动作">
+          <button id="关闭战备背包" type="button" class="互动主钮">继续行动 [B / ESC]</button>
+        </div>
+      </div>
+    </div>
+
+    <div id="FPS强化弹窗" class="末日阵亡遮罩 强化遮罩" hidden>
+      <div class="强化面板 战术面板">
+        <h2>获取空投补给 · 三选一战术强化</h2>
+        <p>选择一项强化后立即恢复状态并继续战斗（支持点击或按 1 / 2 / 3）</p>
+        <div id="FPS强化选项" class="强化选项表"></div>
+      </div>
+    </div>
+
+    <div id="末日阵亡遮罩" class="末日阵亡遮罩" hidden>
+      <div class="末日阵亡盒 战术面板">
+        <h2>防线失守</h2>
+        <p id="阵亡战绩">坚持至第 1 波，共消灭 0 只感染者</p>
+        <div class="详情动作">
+          <button id="末日重开" type="button" class="互动主钮">重新投入战斗</button>
+          <button id="退出末日" type="button">返回校园漫游</button>
+        </div>
+      </div>
+    </div>
+
+    <div id="末日胜利遮罩" class="末日阵亡遮罩" hidden>
+      <div class="末日阵亡盒 末日胜利盒 战术面板">
+        <h2 id="胜利标题">成功撤离校园！</h2>
+        <p id="胜利战绩">用时 0 秒，共消灭 0 只校园感染者</p>
+        <div class="详情动作">
+          <button id="开启无尽" type="button" class="互动主钮">开启无尽挑战</button>
+          <button id="胜利退出" type="button">返回校园漫游</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- 凌晨搜打撤整备与四章看板弹窗 -->
+  <div id="凌晨整备弹窗" class="末日阵亡遮罩" hidden>
+    <div class="强化面板 战术面板 凌晨整备盒">
+      <div class="面板标题 战术背包头">
+        <strong>凌晨行动 · 四章搜打撤</strong>
+        <span id="凌晨科研学分" class="计数角标">科研学分 650</span>
+      </div>
+      <p class="凌晨整备副题">主背包携物撤离变现 · 安全格物资阵亡亦保留 · 选择章节或改装装备</p>
+      <div id="凌晨章节表" class="凌晨章节表"></div>
+      <div id="凌晨军械库" class="凌晨军械库"></div>
+      <div class="详情动作">
+        <button id="部署凌晨行动" type="button" class="互动主钮">部署进入「凌晨」</button>
+        <button id="取消凌晨整备" type="button">返回漫游</button>
+      </div>
+    </div>
+  </div>
+
+  <script type="module" src="./src/main.js"></script>
+</body>
+</html>

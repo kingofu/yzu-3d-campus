@@ -1,0 +1,527 @@
+// 漫游控制模块：支持“鸟瞰自由漫游（Orbit）”与“人视校园漫步（WASD + 拖拽环视）”双模式及平滑飞行过渡。
+import * as THREE from 'three';
+import { OrbitControls } from '../vendor/controls/OrbitControls.js';
+
+export function createControls(camera, renderer, initialView, bounds, signal = null) {
+  const dom = renderer.domElement;
+  const orbit = new OrbitControls(camera, dom);
+  orbit.target.set(initialView.target.x, initialView.target.y, initialView.target.z);
+  orbit.enableDamping = true;
+  orbit.dampingFactor = 0.075;
+  orbit.enablePan = true;
+  orbit.screenSpacePanning = false;
+  orbit.panSpeed = 1.05;
+  orbit.rotateSpeed = 0.85;
+  // 地图式操作：左键水平平行拖动、右键（或 Ctrl/Shift+左键）绕中心旋转、滚轮缩放
+  orbit.mouseButtons = {
+    LEFT: THREE.MOUSE.PAN,
+    MIDDLE: THREE.MOUSE.DOLLY,
+    RIGHT: THREE.MOUSE.ROTATE,
+  };
+  orbit.touches = {
+    ONE: THREE.TOUCH.PAN,
+    TWO: THREE.TOUCH.DOLLY_ROTATE,
+  };
+  // 估算：最近 1.4 米、最远按校区跨度自适应，兼顾近景雕像/萌猫端详与全校鸟瞰。
+  orbit.minDistance = 1.4;
+  orbit.maxDistance = Math.max(1450, Math.round((initialView.span || 750) * 2.2));
+  orbit.minPolarAngle = 0.08;
+  orbit.maxPolarAngle = Math.PI * 0.475;
+  orbit.zoomToCursor = true;
+  orbit.update();
+
+  const defaultSpawn = initialView.defaultSpawn || [bounds.cx, bounds.cz];
+  const walkArea = initialView.walkBounds || bounds;
+  let mode = 'orbit'; // 'orbit' | 'walk' | 'fps' | 'raid'
+  const isCombatMode = (m = mode) => m === 'fps' || m === 'raid';
+  const isFirstPersonMode = (m = mode) => m === 'walk' || isCombatMode(m);
+  let flyState = null;
+  let walkValidator = null;
+  let groundHeightFn = null;
+  let movingNow = false;
+  let walkPaused = false;
+  let fpsSpeedMult = 1.0;
+  let walkSpeedMult = 1.0;
+  const touchMove = { x: 0, z: 0, sprint: false };
+
+  // 人视漫步 / FPS 状态（估算：眼高在地面之上约 2.08 米，漫步 16 米/秒，FPS 9.5 米/秒，冲刺 14.5 米/秒）
+  const WALK_EYE_OFFSET = 2.08;
+  const walkState = {
+    yaw: 0,
+    pitch: -0.04,
+    dragging: false,
+    pointerId: null,
+    lastX: 0,
+    lastY: 0,
+    keys: new Set(),
+  };
+
+  function getEyeY(x, z) {
+    const gy = groundHeightFn ? groundHeightFn(x, z) : 0.125;
+    return gy + WALK_EYE_OFFSET;
+  }
+
+  function setWalkValidator(fn) {
+    walkValidator = fn;
+  }
+
+  function setGroundHeightProvider(fn) {
+    groundHeightFn = fn;
+  }
+
+  function setTouchMove(x = 0, z = 0, sprint = false) {
+    touchMove.x = Number(x) || 0;
+    touchMove.z = Number(z) || 0;
+    touchMove.sprint = Boolean(sprint);
+  }
+
+  function setWalkPaused(paused) {
+    walkPaused = Boolean(paused);
+    if (walkPaused) {
+      walkState.dragging = false;
+      walkState.pointerId = null;
+      walkState.keys.clear();
+      touchMove.x = 0;
+      touchMove.z = 0;
+    }
+  }
+
+  function setFpsSpeedMultiplier(mult) {
+    fpsSpeedMult = Math.max(0.5, Number(mult) || 1.0);
+  }
+
+  function setWalkSpeedMultiplier(mult) {
+    walkSpeedMult = Math.max(0.5, Number(mult) || 1.0);
+  }
+
+  function cancelFly() {
+    flyState = null;
+  }
+
+  orbit.addEventListener('start', cancelFly);
+
+  const listenOpts = signal ? { signal } : undefined;
+
+  // 键盘事件（漫步模式 WASD/方向键，鸟瞰模式亦支持 WASD 轻平移）
+  window.addEventListener('keydown', (e) => {
+    if (walkPaused) return;
+    if (e.target && (e.target.tagName === 'INPUT' || e.target.tagName === 'TEXTAREA' || e.target.tagName === 'SELECT')) return;
+    walkState.keys.add(e.code);
+  }, listenOpts);
+  window.addEventListener('keyup', (e) => {
+    walkState.keys.delete(e.code);
+  }, listenOpts);
+  window.addEventListener('blur', () => walkState.keys.clear(), listenOpts);
+
+  // 漫步 / FPS / 凌晨 模式鼠标拖拽环视 + PointerLock 自由瞄准（兼容多指触控）
+  dom.addEventListener('pointerdown', (e) => {
+    if (!isFirstPersonMode() || walkPaused) return;
+    if (e.pointerType === 'mouse' && e.button !== 0) return;
+    cancelFly();
+    if (isCombatMode() && e.pointerType === 'mouse' && document.pointerLockElement !== dom) {
+      dom.requestPointerLock?.().catch?.(() => {});
+    }
+    if (walkState.pointerId === null) {
+      walkState.dragging = true;
+      walkState.pointerId = e.pointerId;
+      walkState.lastX = e.clientX;
+      walkState.lastY = e.clientY;
+    }
+  }, listenOpts);
+  window.addEventListener('pointermove', (e) => {
+    if (!isFirstPersonMode() || walkPaused) return;
+    if (isCombatMode() && document.pointerLockElement === dom) {
+      walkState.yaw -= (e.movementX || 0) * 0.0024;
+      walkState.pitch = Math.max(-0.75, Math.min(0.75, walkState.pitch - (e.movementY || 0) * 0.0022));
+      applyWalkOrientation();
+      return;
+    }
+    if (!walkState.dragging || e.pointerId !== walkState.pointerId) return;
+    const dx = e.clientX - walkState.lastX;
+    const dy = e.clientY - walkState.lastY;
+    walkState.lastX = e.clientX;
+    walkState.lastY = e.clientY;
+    walkState.yaw -= dx * 0.0042;
+    walkState.pitch = Math.max(-0.75, Math.min(0.75, walkState.pitch - dy * 0.0036));
+    applyWalkOrientation();
+  }, listenOpts);
+  const endLookDrag = (e) => {
+    if (e.pointerId === walkState.pointerId) {
+      walkState.dragging = false;
+      walkState.pointerId = null;
+    }
+  };
+  window.addEventListener('pointerup', endLookDrag, listenOpts);
+  window.addEventListener('pointercancel', endLookDrag, listenOpts);
+
+  function applyWalkOrientation() {
+    const euler = new THREE.Euler(walkState.pitch, walkState.yaw, 0, 'YXZ');
+    camera.quaternion.setFromEuler(euler);
+  }
+
+  function setFocusLocked(locked) {
+    orbit.zoomToCursor = !locked;
+  }
+
+  function lookAtPoint(x, y, z) {
+    const dx = x - camera.position.x;
+    const dy = y - camera.position.y;
+    const dz = z - camera.position.z;
+    const horiz = Math.hypot(dx, dz) || 1;
+    walkState.yaw = Math.atan2(-dx, -dz);
+    walkState.pitch = Math.max(-0.72, Math.min(0.65, Math.atan2(dy, horiz)));
+    applyWalkOrientation();
+  }
+
+  function flyTo(positionArr, targetArr, durationMs = 950, focusLocked = false) {
+    if (mode !== 'orbit') setMode('orbit');
+    setFocusLocked(focusLocked);
+    flyState = {
+      startTime: performance.now(),
+      duration: durationMs,
+      fromPos: camera.position.clone(),
+      toPos: new THREE.Vector3(positionArr[0], positionArr[1], positionArr[2]),
+      fromTarget: orbit.target.clone(),
+      toTarget: new THREE.Vector3(targetArr[0], targetArr[1], targetArr[2]),
+    };
+  }
+
+  function focusOnMeta(meta, keepWalkMode = false) {
+    if (mode === 'walk' && keepWalkMode) {
+      lookAtPoint(meta.center.x, meta.center.y, meta.center.z);
+      return;
+    }
+    if (meta.kind === 'cat' || meta.kind === 'pedestrian') {
+      const dist = meta.kind === 'cat' ? 3.8 : 10.5;
+      const height = meta.kind === 'cat' ? 1.85 : 5.2;
+      const target = [meta.center.x, meta.kind === 'cat' ? (meta.center.y ?? 0.28) : 1.1, meta.center.z];
+      const yaw = meta.kind === 'cat' ? (meta.frontYaw ?? 0.55) + 0.35 : 0.65;
+      const pos = meta.kind === 'cat'
+        ? [meta.center.x + Math.sin(yaw) * dist, height, meta.center.z + Math.cos(yaw) * dist]
+        : [meta.center.x + dist * 0.62, height, meta.center.z + dist * 0.78];
+      flyTo(pos, target, 800, true);
+      return;
+    }
+    if (meta.focusDist) {
+      const yaw = (meta.frontYaw ?? 0) + 0.24;
+      const dist = meta.focusDist;
+      const target = [meta.center.x, meta.center.y, meta.center.z];
+      const pos = [
+        meta.center.x + Math.sin(yaw) * dist,
+        meta.focusHeight ?? (meta.topY ? meta.topY * 0.6 + 1.6 : 4.2),
+        meta.center.z + Math.cos(yaw) * dist,
+      ];
+      flyTo(pos, target, 800, true);
+      return;
+    }
+    const dist = Math.max(48, Math.min(145, (meta.span || 50) * 1.65));
+    const target = [meta.center.x, Math.min(meta.center.y, 12), meta.center.z];
+    const pos = [
+      meta.center.x + dist * 0.62,
+      Math.max(24, (meta.topY || 14) + dist * 0.52),
+      meta.center.z + dist * 0.78,
+    ];
+    flyTo(pos, target, 900, true);
+  }
+
+  function findSafeWalkSpotAround(cx, cz, baseDist, preferredYaw = 0, enforceBoundary = false) {
+    const yawOffsets = [0, 0.45, -0.45, 0.9, -0.9, 1.45, -1.45, 2.2, -2.2, Math.PI];
+    const distScales = baseDist < 5
+      ? [baseDist, baseDist + 1.2, Math.max(1.6, baseDist - 0.7), baseDist + 2.8]
+      : [baseDist, baseDist + 2.5, Math.max(4.5, baseDist - 1.5), baseDist + 6.0];
+    for (const r of distScales) {
+      for (const aOff of yawOffsets) {
+        const yaw = preferredYaw + aOff;
+        const sx = cx + Math.sin(yaw) * r;
+        const sz = cz + Math.cos(yaw) * r;
+        if (!walkValidator || walkValidator(sx, sz, 1.1, enforceBoundary)) {
+          return [sx, sz];
+        }
+      }
+    }
+    return findSafeGroundSpot(cx, cz + baseDist, enforceBoundary);
+  }
+
+  function walkNear(meta) {
+    setMode('walk');
+    const baseDist = meta.kind === 'cat'
+      ? 2.6
+      : meta.kind === 'animal'
+        ? 3.4
+        : meta.kind === 'pedestrian'
+          ? 5.2
+          : meta.focusDist
+            ? 6.2
+            : Math.max(26, (meta.span || 40) * 0.65);
+    const [sx, sz] = findSafeWalkSpotAround(
+      meta.center.x,
+      meta.center.z,
+      baseDist,
+      meta.frontYaw ?? 0,
+      false
+    );
+    const eyeY = getEyeY(sx, sz);
+    camera.position.set(sx, eyeY, sz);
+    const dx = meta.center.x - sx;
+    const dz = meta.center.z - sz;
+    walkState.yaw = Math.atan2(-dx, -dz);
+    const targetY = meta.kind === 'cat'
+      ? (meta.center.y ?? 0.26)
+      : meta.kind === 'animal'
+        ? (meta.center.y ?? 0.45)
+        : meta.kind === 'pedestrian'
+          ? (meta.center.y ?? 1.25)
+          : null;
+    if (targetY !== null) {
+      const horiz = Math.hypot(dx, dz) || 1;
+      walkState.pitch = Math.max(-0.75, Math.min(0.65, Math.atan2(targetY - eyeY, horiz)));
+    } else {
+      walkState.pitch = meta.focusDist ? 0.10 : 0.06;
+    }
+    applyWalkOrientation();
+  }
+
+  function findSafeGroundSpot(tx, tz, enforceBoundary = true) {
+    if (!walkValidator || walkValidator(tx, tz, 1.0, enforceBoundary)) return [tx, tz];
+    for (const rad of [4, 8, 14, 22]) {
+      for (let i = 0; i < 16; i += 1) {
+        const a = (i / 16) * Math.PI * 2;
+        const cx = tx + Math.cos(a) * rad;
+        const cz = tz + Math.sin(a) * rad;
+        if (walkValidator(cx, cz, 1.0, enforceBoundary)) return [cx, cz];
+      }
+    }
+    return [...defaultSpawn];
+  }
+
+  function teleportTo(x, z) {
+    setMode('walk');
+    const [sx, sz] = findSafeGroundSpot(x, z, false);
+    camera.position.set(sx, getEyeY(sx, sz), sz);
+    applyWalkOrientation();
+  }
+
+  function setMode(nextMode) {
+    if (nextMode === mode) return mode;
+    cancelFly();
+    const prevMode = mode;
+    mode = nextMode;
+    walkPaused = false;
+    walkState.dragging = false;
+    walkState.pointerId = null;
+    fpsSpeedMult = 1.0;
+    // 战斗模式（午夜 / 凌晨）缩小近裁剪面防止枪托裁切，退出时恢复
+    const targetNear = isCombatMode(mode) ? 0.14 : 0.5;
+    if (camera.near !== targetNear) {
+      camera.near = targetNear;
+      camera.updateProjectionMatrix();
+    }
+    if (!isCombatMode(mode) && document.pointerLockElement === dom) {
+      document.exitPointerLock?.();
+    }
+    if (isFirstPersonMode(mode)) {
+      orbit.enabled = false;
+      const enforceBnd = isCombatMode(mode);
+      if (prevMode === 'orbit') {
+        const tx = orbit.target.x;
+        const tz = orbit.target.z;
+        const inBounds =
+          tx >= walkArea.minX - 20 && tx <= walkArea.maxX + 20 &&
+          tz >= walkArea.minZ - 20 && tz <= walkArea.maxZ + 20;
+        const rawX = inBounds ? tx : defaultSpawn[0];
+        const rawZ = inBounds ? Math.min(walkArea.maxZ - 14, tz + 26) : defaultSpawn[1];
+        const [startX, startZ] = findSafeGroundSpot(rawX, rawZ, enforceBnd);
+        camera.position.set(startX, getEyeY(startX, startZ), startZ);
+        const dx = (inBounds ? tx : bounds.cx) - startX;
+        const dz = (inBounds ? tz : bounds.cz) - startZ;
+        walkState.yaw = Math.atan2(-dx, -dz);
+        walkState.pitch = isCombatMode(mode) ? 0.0 : 0.04;
+        applyWalkOrientation();
+      } else if (enforceBnd && walkValidator && !walkValidator(camera.position.x, camera.position.z, 0.85, true)) {
+        const [sx, sz] = findSafeGroundSpot(camera.position.x, camera.position.z, true);
+        camera.position.set(sx, getEyeY(sx, sz), sz);
+      }
+    } else {
+      orbit.enabled = true;
+      const forward = new THREE.Vector3(0, 0, -1).applyQuaternion(camera.quaternion);
+      orbit.target.set(
+        camera.position.x + forward.x * 45,
+        0,
+        camera.position.z + forward.z * 45
+      );
+      camera.position.set(
+        camera.position.x - forward.x * 38,
+        Math.max(42, camera.position.y + 40),
+        camera.position.z - forward.z * 38
+      );
+      orbit.update();
+    }
+    return mode;
+  }
+
+  function zoomBy(factor) {
+    if (mode === 'walk') {
+      const forward = new THREE.Vector3(0, 0, -1).applyQuaternion(camera.quaternion);
+      forward.y = 0;
+      forward.normalize();
+      camera.position.addScaledVector(forward, factor < 1 ? 18 : -18);
+      return;
+    }
+    cancelFly();
+    const offset = camera.position.clone().sub(orbit.target);
+    const nextDist = Math.max(orbit.minDistance, Math.min(orbit.maxDistance, offset.length() * factor));
+    offset.setLength(nextDist);
+    camera.position.copy(orbit.target).add(offset);
+    orbit.update();
+  }
+
+  function resetView() {
+    flyTo(
+      [initialView.position.x, initialView.position.y, initialView.position.z],
+      [initialView.target.x, initialView.target.y, initialView.target.z],
+      850
+    );
+  }
+
+  function getCompassHeadingDeg() {
+    const dir = new THREE.Vector3();
+    camera.getWorldDirection(dir);
+    // -Z 为正北，+X 为正东；返回顺时针偏离正北的角度
+    return (Math.atan2(dir.x, -dir.z) * 180) / Math.PI;
+  }
+
+  function update(dt) {
+    const clampedDt = Math.min(dt || 0.016, 0.08);
+    if (flyState) {
+      const t = Math.min(1, (performance.now() - flyState.startTime) / flyState.duration);
+      const ease = 1 - Math.pow(1 - t, 3);
+      camera.position.lerpVectors(flyState.fromPos, flyState.toPos, ease);
+      orbit.target.lerpVectors(flyState.fromTarget, flyState.toTarget, ease);
+      if (t >= 1) flyState = null;
+      orbit.update();
+      return;
+    }
+
+    movingNow = false;
+    if (isFirstPersonMode(mode)) {
+      if (walkPaused) return;
+      const hasTouch = Math.hypot(touchMove.x, touchMove.z) > 0.05;
+      const sprint = walkState.keys.has('ShiftLeft') || walkState.keys.has('ShiftRight') || (hasTouch && touchMove.sprint);
+      const baseSpeed = isCombatMode(mode)
+        ? (sprint ? 9.8 : 6.4) * fpsSpeedMult * walkSpeedMult
+        : (sprint ? 36 : 16) * walkSpeedMult;
+      const speed = baseSpeed;
+      const forward = new THREE.Vector3(-Math.sin(walkState.yaw), 0, -Math.cos(walkState.yaw));
+      const right = new THREE.Vector3(Math.cos(walkState.yaw), 0, -Math.sin(walkState.yaw));
+      const move = new THREE.Vector3();
+      if (walkState.keys.has('KeyW') || walkState.keys.has('ArrowUp')) move.add(forward);
+      if (walkState.keys.has('KeyS') || walkState.keys.has('ArrowDown')) move.sub(forward);
+      if (walkState.keys.has('KeyD') || walkState.keys.has('ArrowRight')) move.add(right);
+      if (walkState.keys.has('KeyA') || walkState.keys.has('ArrowLeft')) move.sub(right);
+      let mag = 1.0;
+      if (hasTouch) {
+        const keyActive = move.lengthSq() > 0;
+        move.addScaledVector(right, touchMove.x);
+        move.addScaledVector(forward, -touchMove.z);
+        if (!keyActive) mag = Math.min(1, Math.hypot(touchMove.x, touchMove.z));
+      }
+      if (move.lengthSq() > 0) {
+        movingNow = true;
+        move.normalize().multiplyScalar(speed * mag * clampedDt);
+        const nx = camera.position.x + move.x;
+        const nz = camera.position.z + move.z;
+        const enforceBnd = isCombatMode(mode);
+        const clampWalkPos = (px, pz) => [
+          Math.max(walkArea.minX - 60, Math.min(walkArea.maxX + 60, px)),
+          Math.max(walkArea.minZ - 60, Math.min(walkArea.maxZ + 60, pz)),
+        ];
+        if (walkValidator) {
+          const curOk = walkValidator(camera.position.x, camera.position.z, 0.85, enforceBnd);
+          if (!curOk) {
+            const [cx, cz] = clampWalkPos(nx, nz);
+            camera.position.x = cx;
+            camera.position.z = cz;
+          } else if (walkValidator(nx, nz, 0.85, enforceBnd)) {
+            const [cx, cz] = clampWalkPos(nx, nz);
+            camera.position.x = cx;
+            camera.position.z = cz;
+          } else if (walkValidator(nx, camera.position.z, 0.85, enforceBnd)) {
+            const [cx] = clampWalkPos(nx, camera.position.z);
+            camera.position.x = cx;
+          } else if (walkValidator(camera.position.x, nz, 0.85, enforceBnd)) {
+            const [, cz] = clampWalkPos(camera.position.x, nz);
+            camera.position.z = cz;
+          }
+        } else {
+          const [cx, cz] = clampWalkPos(nx, nz);
+          camera.position.x = cx;
+          camera.position.z = cz;
+        }
+      }
+      const targetEyeY = getEyeY(camera.position.x, camera.position.z);
+      camera.position.y += (targetEyeY - camera.position.y) * Math.min(1, clampedDt * 12);
+    } else {
+      // 鸟瞰模式下也支持 WASD 顺滑平移
+      if (!walkPaused && walkState.keys.size > 0) {
+        const dir = new THREE.Vector3();
+        camera.getWorldDirection(dir);
+        dir.y = 0;
+        if (dir.lengthSq() > 1e-4) dir.normalize();
+        const right = new THREE.Vector3().crossVectors(dir, new THREE.Vector3(0, 1, 0)).normalize();
+        const panSpeed = Math.max(30, camera.position.y * 0.45) * clampedDt;
+        const delta = new THREE.Vector3();
+        if (walkState.keys.has('KeyW') || walkState.keys.has('ArrowUp')) delta.add(dir);
+        if (walkState.keys.has('KeyS') || walkState.keys.has('ArrowDown')) delta.sub(dir);
+        if (walkState.keys.has('KeyD') || walkState.keys.has('ArrowRight')) delta.add(right);
+        if (walkState.keys.has('KeyA') || walkState.keys.has('ArrowLeft')) delta.sub(right);
+        if (delta.lengthSq() > 0) {
+          delta.normalize().multiplyScalar(panSpeed);
+          camera.position.add(delta);
+          orbit.target.add(delta);
+        }
+      }
+      orbit.update();
+      // 约束地图平移范围，防止拖离校园区域
+      const minX = bounds.minX - 240;
+      const maxX = bounds.maxX + 240;
+      const minZ = bounds.minZ - 200;
+      const maxZ = bounds.maxZ + 200;
+      const clampedX = Math.max(minX, Math.min(maxX, orbit.target.x));
+      const clampedZ = Math.max(minZ, Math.min(maxZ, orbit.target.z));
+      if (clampedX !== orbit.target.x || clampedZ !== orbit.target.z) {
+        camera.position.x += clampedX - orbit.target.x;
+        camera.position.z += clampedZ - orbit.target.z;
+        orbit.target.x = clampedX;
+        orbit.target.z = clampedZ;
+      }
+    }
+  }
+
+  return {
+    orbit,
+    getMode: () => mode,
+    getYaw: () => walkState.yaw,
+    isMoving: () => movingNow,
+    getPlayerPos: () => (isFirstPersonMode(mode) ? { x: camera.position.x, z: camera.position.z } : null),
+    setWalkValidator,
+    setGroundHeightProvider,
+    setTouchMove,
+    setWalkPaused,
+    setFpsSpeedMultiplier,
+    setWalkSpeedMultiplier,
+    teleportTo,
+    dispose() {
+      orbit.dispose();
+    },
+    setMode,
+    setFocusLocked,
+    lookAtPoint,
+    flyTo,
+    focusOnMeta,
+    walkNear,
+    zoomBy,
+    resetView,
+    getCompassHeadingDeg,
+    update,
+  };
+}

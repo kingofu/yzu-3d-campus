@@ -1,0 +1,109 @@
+{
+  "defaultCampus": "shouxi",
+  "campuses": [
+    {
+      "id": "shouxi",
+      "name": "瘦西湖校区",
+      "officialCampusIds": [
+        "f35f45ec13204141acc2d0571072ff25",
+        "a2624f18ea1f4f4684379e2742735446"
+      ],
+      "status": "ready",
+      "dataUrl": "./campuses/shouxi/campus.json",
+      "map25dUrl": "./campuses/shouxi/assets/官方2.5D仿真三维底图_瘦西湖校区.jpg",
+      "handMapUrl": "./campuses/shouxi/assets/瘦西湖校区地图.jpg",
+      "subtitle": "文理师范 · 推窗见景",
+      "themeTag": "江南园林 × 御猫手账",
+      "yogurt": {
+        "name": "扬大原味酸奶",
+        "speedMult": 1.32,
+        "duration": 10
+      }
+    },
+    {
+      "id": "hehuachi",
+      "name": "荷花池校区",
+      "officialCampusIds": [
+        "a6809cbe7bc741d79bb80f9ce095c670"
+      ],
+      "status": "ready",
+      "dataUrl": "./campuses/hehuachi/campus.json",
+      "map25dUrl": "./campuses/hehuachi/assets/官方2.5D仿真三维底图_荷花池校区.jpg",
+      "subtitle": "行政中枢 · 荷风鼎韵",
+      "themeTag": "霸道校鹅 × 铜鼎祈福",
+      "yogurt": {
+        "name": "扬大茉莉花酸奶",
+        "speedMult": 1.35,
+        "duration": 10
+      }
+    },
+    {
+      "id": "jiangyangbei",
+      "name": "江阳路北校区",
+      "officialCampusIds": [
+        "e44b93a0c20446bfb7f094223e35293b"
+      ],
+      "status": "ready",
+      "dataUrl": "./campuses/jiangyangbei/campus.json",
+      "map25dUrl": "./campuses/jiangyangbei/assets/官方2.5D仿真三维底图_江阳路北校区.jpg",
+      "subtitle": "仁心医道 · 实验重镇",
+      "themeTag": "医学试胆 × 血清突围",
+      "yogurt": {
+        "name": "扬大黄桃酸奶",
+        "speedMult": 1.35,
+        "duration": 10
+      }
+    },
+    {
+      "id": "jiangyangnan",
+      "name": "江阳路南校区",
+      "officialCampusIds": [
+        "e99d775d39714e13bc6d863510e9deaf"
+      ],
+      "status": "ready",
+      "dataUrl": "./campuses/jiangyangnan/campus.json",
+      "map25dUrl": "./campuses/jiangyangnan/assets/官方2.5D仿真三维底图_江阳路南校区.jpg",
+      "subtitle": "大禹传人 · 水工百年",
+      "themeTag": "水文巡检 × 南北信使",
+      "yogurt": {
+        "name": "扬大黄桃酸奶",
+        "speedMult": 1.35,
+        "duration": 10
+      }
+    },
+    {
+      "id": "wenhuilu",
+      "name": "文汇路校区",
+      "officialCampusIds": [
+        "dc9a68e3a3b3458991b18dda5fd2b71f"
+      ],
+      "status": "ready",
+      "dataUrl": "./campuses/wenhuilu/campus.json",
+      "map25dUrl": "./campuses/wenhuilu/assets/官方2.5D仿真三维底图_文汇路校区.jpg",
+      "subtitle": "农牧兴学 · 乳业源头",
+      "themeTag": "动物医院 × 古树琴音",
+      "yogurt": {
+        "name": "扬大研发限定酸奶",
+        "speedMult": 1.38,
+        "duration": 11
+      }
+    },
+    {
+      "id": "yangzijin",
+      "name": "扬子津校区",
+      "officialCampusIds": [
+        "fc56a7cac3fa49ee94f85dc9344a9d4a"
+      ],
+      "status": "ready",
+      "dataUrl": "./campuses/yangzijin/campus.json",
+      "map25dUrl": "./campuses/yangzijin/assets/官方2.5D仿真三维底图_扬子津校区.jpg",
+      "subtitle": "现代新城 · 朗月昭文",
+      "themeTag": "黑天鹅霸总 × 东方米其林",
+      "yogurt": {
+        "name": "扬大爆珠酸奶",
+        "speedMult": 1.45,
+        "duration": 12
+      }
+    }
+  ]
+}

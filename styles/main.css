@@ -1,0 +1,2771 @@
+:root {
+  --画布底: #dce4df;
+  --纸白表面: rgba(249, 248, 244, 0.96);
+  --次表面: #f1efe8;
+  --悬停底: #eae7de;
+  --墨色: #182220;
+  --次墨: #52605b;
+  --淡墨: #838f8a;
+  --细线: rgba(24, 34, 32, 0.12);
+  --强边: rgba(24, 34, 32, 0.22);
+  --青瓷主色: #1f5e53;
+  --青瓷深色: #15453c;
+  --青瓷淡底: rgba(31, 94, 83, 0.08);
+  --朱砂印色: #a84232;
+  --朱砂淡底: rgba(168, 66, 50, 0.08);
+  --圆角: 4px;
+  --微圆角: 2px;
+  --轻影: 0 2px 10px rgba(18, 26, 24, 0.07);
+  --无衬线: "PingFang SC", "Microsoft YaHei", "Hiragino Sans GB", sans-serif;
+  --衬线体: "Noto Serif SC", "Source Han Serif CN", "STSong", "SimSun", Georgia, serif;
+  --等宽体: ui-monospace, "Cascadia Mono", "Consolas", monospace;
+}
+
+* {
+  box-sizing: border-box;
+}
+
+html,
+body {
+  width: 100%;
+  height: 100%;
+  margin: 0;
+  overflow: hidden;
+}
+
+body {
+  color: var(--墨色);
+  background: var(--画布底);
+  font-family: var(--无衬线);
+  font-size: 13px;
+  user-select: none;
+  -webkit-font-smoothing: antialiased;
+}
+
+button,
+select,
+input {
+  font: inherit;
+  color: inherit;
+}
+
+.等宽数字 {
+  font-family: var(--等宽体);
+  font-variant-numeric: tabular-nums;
+}
+
+#场景容器 {
+  position: fixed;
+  inset: 0;
+}
+
+#场景容器 canvas {
+  display: block;
+  width: 100%;
+  height: 100%;
+  cursor: grab;
+}
+
+#场景容器 canvas:active {
+  cursor: grabbing;
+}
+
+.悬停提示 {
+  position: fixed;
+  z-index: 22;
+  pointer-events: none;
+  padding: 4px 9px;
+  border-radius: var(--微圆角);
+  background: rgba(24, 34, 32, 0.92);
+  color: #f4f2eb;
+  font-size: 12px;
+  font-weight: 600;
+  border: 1px solid rgba(244, 242, 235, 0.22);
+  box-shadow: 0 3px 10px rgba(15, 22, 20, 0.2);
+  white-space: nowrap;
+  transform: translate(14px, -28px);
+}
+
+.纸质面板 {
+  background: var(--纸白表面);
+  border: 1px solid var(--强边);
+  border-radius: var(--圆角);
+  box-shadow: var(--轻影);
+}
+
+/* ========== 左侧一体化停靠导览栏 ========== */
+.导航抽屉 {
+  position: fixed;
+  top: 12px;
+  left: 12px;
+  bottom: 12px;
+  width: 288px;
+  z-index: 15;
+  display: flex;
+  flex-direction: column;
+  transition: transform 0.2s cubic-bezier(0.22, 1, 0.36, 1), opacity 0.18s ease;
+}
+
+.导航抽屉.已收起 {
+  transform: translateX(-308px);
+  opacity: 0;
+  pointer-events: none;
+}
+
+.品牌顶栏 {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 11px 14px;
+  border-bottom: 1px solid var(--细线);
+}
+
+.品牌左组 {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  min-width: 0;
+  flex-shrink: 0;
+}
+
+.校徽印章 {
+  width: 28px;
+  height: 28px;
+  flex-shrink: 0;
+  color: var(--朱砂印色);
+}
+
+.品牌文字组 {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  white-space: nowrap;
+}
+
+.品牌顶栏 h1 {
+  margin: 0;
+  font-family: var(--衬线体);
+  font-size: 16px;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  line-height: 1.2;
+  color: var(--墨色);
+}
+
+.品牌副题 {
+  font-size: 10px;
+  letter-spacing: 0.06em;
+  color: var(--淡墨);
+}
+
+.校区切换 {
+  height: 28px;
+  line-height: 26px;
+  border: 1px solid var(--强边);
+  border-radius: var(--微圆角);
+  background: #ffffff;
+  padding: 0 6px;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--青瓷深色);
+  cursor: pointer;
+  white-space: nowrap;
+  flex-shrink: 0;
+  outline: none;
+}
+
+.校区切换:hover {
+  border-color: var(--青瓷主色);
+}
+
+.搜索区 {
+  padding: 10px 14px 8px;
+  border-bottom: 1px solid var(--细线);
+}
+
+.搜索框 {
+  width: 100%;
+  padding: 6px 9px;
+  border-radius: var(--微圆角);
+  border: 1px solid var(--强边);
+  background: #ffffff;
+  font-size: 12.5px;
+  color: var(--墨色);
+  outline: none;
+}
+
+.搜索框::placeholder {
+  color: var(--淡墨);
+}
+
+.搜索框:focus {
+  border-color: var(--青瓷主色);
+}
+
+/* 下划线文字分类页签 */
+.分类筛选 {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 2px 10px;
+  padding: 7px 14px 5px;
+  border-bottom: 1px solid var(--细线);
+  background: var(--次表面);
+}
+
+.分类标签 {
+  position: relative;
+  appearance: none;
+  border: none;
+  border-radius: 0;
+  background: transparent;
+  padding: 3px 0 5px;
+  font-size: 12px;
+  color: var(--次墨);
+  cursor: pointer;
+  white-space: nowrap;
+}
+
+.分类标签:hover {
+  color: var(--墨色);
+}
+
+.分类标签.激活 {
+  color: var(--青瓷深色);
+  font-weight: 700;
+}
+
+.分类标签.激活::after {
+  content: "";
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  height: 2px;
+  background: var(--青瓷主色);
+}
+
+.名录信息行 {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  padding: 6px 14px;
+  font-size: 11px;
+  color: var(--淡墨);
+  border-bottom: 1px solid var(--细线);
+}
+
+.地物列表 {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  overflow-y: auto;
+  flex: 1;
+}
+
+.地物项 {
+  width: 100%;
+  appearance: none;
+  border: none;
+  border-bottom: 1px solid rgba(24, 34, 32, 0.06);
+  border-left: 2px solid transparent;
+  border-radius: 0;
+  background: transparent;
+  padding: 8px 12px;
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  text-align: left;
+  font-size: 12.5px;
+  cursor: pointer;
+  transition: background 0.12s ease, border-left-color 0.12s ease;
+}
+
+.地物项:hover {
+  background: var(--悬停底);
+  border-left-color: rgba(31, 94, 83, 0.45);
+}
+
+.地物项.已选 {
+  background: var(--青瓷淡底);
+  border-left-color: var(--青瓷主色);
+}
+
+.地物项 i {
+  width: 6px;
+  height: 6px;
+  border-radius: 1px;
+  flex-shrink: 0;
+}
+
+.地物项 span {
+  flex: 1;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--墨色);
+}
+
+.地物项.已选 span {
+  font-weight: 600;
+  color: var(--青瓷深色);
+}
+
+.地物项 small {
+  color: var(--淡墨);
+  font-size: 11px;
+  flex-shrink: 0;
+}
+
+/* ========== 右上统一极简工具条 ========== */
+.工具栏 {
+  position: fixed;
+  top: 12px;
+  right: 12px;
+  z-index: 16;
+  display: flex;
+  align-items: stretch;
+  height: 36px;
+  overflow: hidden;
+  max-width: calc(100vw - 320px);
+}
+
+.工具段 {
+  appearance: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 0 11px;
+  border: none;
+  border-right: 1px solid var(--细线);
+  border-radius: 0;
+  background: transparent;
+  font-size: 12.5px;
+  color: var(--墨色);
+  cursor: pointer;
+  white-space: nowrap;
+  transition: background 0.12s ease, color 0.12s ease;
+}
+
+.工具段:last-child {
+  border-right: none;
+}
+
+.工具段:hover {
+  background: var(--悬停底);
+}
+
+.工具段.激活 {
+  background: var(--青瓷主色);
+  color: #ffffff;
+}
+
+.工具段.静态统计 {
+  cursor: default;
+  color: var(--次墨);
+}
+
+.工具段.静态统计:hover {
+  background: transparent;
+}
+
+.工具段 strong {
+  font-family: var(--等宽体);
+  font-variant-numeric: tabular-nums;
+  font-size: 12px;
+  font-weight: 700;
+  color: var(--墨色);
+}
+
+.工具段.激活 strong {
+  color: #ffffff;
+}
+
+.猫粮徽章::before,
+.酸奶按钮::before {
+  content: "";
+  width: 6px;
+  height: 6px;
+  border-radius: 1px;
+  flex-shrink: 0;
+}
+
+.猫粮徽章::before {
+  background: #b56527;
+}
+
+.酸奶按钮::before {
+  background: var(--青瓷主色);
+}
+
+.酸奶按钮.加速中 {
+  background: var(--青瓷淡底);
+  color: var(--青瓷深色);
+  font-weight: 600;
+}
+
+.全局提示 {
+  position: fixed;
+  top: 58px;
+  left: calc(50% + 144px);
+  transform: translateX(-50%);
+  padding: 7px 14px;
+  border-radius: var(--圆角);
+  border-left: 3px solid var(--青瓷主色);
+  font-size: 12.5px;
+  font-weight: 600;
+  color: var(--青瓷深色);
+  z-index: 25;
+  pointer-events: none;
+  white-space: nowrap;
+  transition: left 0.2s ease;
+}
+
+body.导览已收起 .全局提示 {
+  left: 50%;
+}
+
+.委托导引条 {
+  appearance: none;
+  position: fixed;
+  top: 58px;
+  left: calc(50% + 144px);
+  transform: translateX(-50%);
+  z-index: 15;
+  padding: 5px 12px;
+  border-radius: 16px;
+  border: 1px solid var(--强边);
+  border-left: 3px solid #d4822a;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--墨色);
+  cursor: pointer;
+  white-space: nowrap;
+  max-width: calc(100vw - 340px);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  transition: left 0.2s ease, background 0.14s ease;
+}
+
+.委托导引条:hover {
+  background: var(--悬停底);
+}
+
+body.导览已收起 .委托导引条 {
+  left: 50%;
+}
+
+.近身互动提示 {
+  appearance: none;
+  position: fixed;
+  left: calc(50% + 144px);
+  bottom: 58px;
+  transform: translateX(-50%);
+  z-index: 17;
+  padding: 6px 14px;
+  border-radius: 18px;
+  border: 1px solid var(--青瓷主色);
+  background: rgba(249, 248, 244, 0.94);
+  font-size: 12.5px;
+  font-weight: 700;
+  color: var(--青瓷深色);
+  cursor: pointer;
+  white-space: nowrap;
+  box-shadow: 0 3px 12px rgba(20, 32, 28, 0.14);
+  transition: left 0.2s ease, transform 0.12s ease;
+}
+
+.近身互动提示:hover {
+  background: var(--青瓷淡底);
+}
+
+body.导览已收起 .近身互动提示 {
+  left: 50%;
+}
+
+/* ========== 右侧详情卡（编辑排版风） ========== */
+.详情卡片 {
+  position: fixed;
+  top: 58px;
+  right: 12px;
+  width: 312px;
+  max-height: calc(100vh - 122px);
+  overflow-y: auto;
+  z-index: 15;
+}
+
+.详情顶栏 {
+  padding: 12px 14px 10px;
+  border-bottom: 1px solid var(--细线);
+}
+
+.详情眉题行 {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 4px;
+}
+
+.详情分类 {
+  font-size: 11px;
+  letter-spacing: 0.06em;
+  font-weight: 600;
+  color: var(--青瓷深色);
+  background: transparent;
+  padding: 0;
+}
+
+.关闭小钮 {
+  appearance: none;
+  border: none;
+  background: transparent;
+  width: 22px;
+  height: 22px;
+  display: grid;
+  place-items: center;
+  font-size: 16px;
+  line-height: 1;
+  color: var(--淡墨);
+  cursor: pointer;
+  border-radius: var(--微圆角);
+}
+
+.关闭小钮:hover {
+  background: var(--悬停底);
+  color: var(--墨色);
+}
+
+.详情卡片 h2 {
+  margin: 0;
+  font-family: var(--衬线体);
+  font-size: 19px;
+  font-weight: 700;
+  line-height: 1.3;
+  color: var(--墨色);
+}
+
+.详情主体 {
+  padding: 12px 14px 14px;
+}
+
+.详情实景图 {
+  display: block;
+  width: 100%;
+  height: 146px;
+  object-fit: cover;
+  border-radius: var(--微圆角);
+  margin-bottom: 10px;
+  border: 1px solid var(--细线);
+  background: #e4eae6;
+}
+
+.详情简介 {
+  margin: 0 0 11px;
+  font-size: 12.5px;
+  line-height: 1.7;
+  color: var(--次墨);
+}
+
+.详情参数 {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 8px 0;
+  border-top: 1px solid var(--细线);
+  border-bottom: 1px solid var(--细线);
+  font-size: 12px;
+  color: var(--次墨);
+  margin-bottom: 11px;
+}
+
+.互动反馈 {
+  margin: 0 0 10px;
+  padding: 7px 10px;
+  border-radius: var(--微圆角);
+  background: var(--青瓷淡底);
+  border-left: 2px solid var(--青瓷主色);
+  font-size: 12px;
+  line-height: 1.55;
+  color: var(--墨色);
+}
+
+.互动动作区 {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-bottom: 8px;
+}
+
+.互动动作区 button {
+  flex: 1 1 120px;
+  appearance: none;
+  border: 1px solid var(--强边);
+  border-radius: var(--微圆角);
+  padding: 7px 10px;
+  background: #ffffff;
+  font-size: 12.5px;
+  cursor: pointer;
+}
+
+.互动动作区 button:hover {
+  background: var(--悬停底);
+  border-color: var(--青瓷主色);
+}
+
+.互动动作区 button.互动主钮 {
+  background: var(--朱砂印色);
+  border-color: var(--朱砂印色);
+  color: #ffffff;
+  font-weight: 600;
+}
+
+.互动动作区 button.互动主钮:hover {
+  background: #8b3527;
+  border-color: #8b3527;
+}
+
+.校宠手记盒 {
+  flex: 1 1 100%;
+  margin-top: 4px;
+  padding: 8px 9px;
+  border-radius: var(--微圆角);
+  border: 1px solid var(--细线);
+  background: var(--次表面);
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+}
+
+.校宠手记头 {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  font-size: 11.5px;
+  font-weight: 700;
+  color: var(--青瓷深色);
+}
+
+.宠物手记列表 {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  margin-top: 2px;
+}
+
+.宠物手记条 {
+  font-size: 11px;
+  line-height: 1.48;
+  color: var(--淡墨);
+  padding: 4px 6px;
+  border-radius: var(--微圆角);
+  background: rgba(255, 255, 255, 0.52);
+  border-left: 2px solid var(--强边);
+}
+
+.宠物手记条.已解锁 {
+  color: var(--墨色);
+  background: var(--青瓷淡底);
+  border-left-color: var(--青瓷主色);
+}
+
+.性格微标 {
+  font-size: 10.5px;
+  font-weight: 500;
+  color: var(--青瓷深色);
+  background: var(--青瓷淡底);
+  border: 1px solid rgba(31, 94, 83, 0.25);
+  border-radius: var(--微圆角);
+  padding: 0 5px;
+  margin-left: 4px;
+}
+
+.详情动作 {
+  display: flex;
+  gap: 8px;
+}
+
+.详情动作 button,
+.主按钮 {
+  flex: 1;
+  appearance: none;
+  border: 1px solid var(--青瓷主色);
+  border-radius: var(--微圆角);
+  background: var(--青瓷主色);
+  color: #ffffff;
+  padding: 8px 12px;
+  font-size: 12.5px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: background 0.14s ease;
+}
+
+.详情动作 button:hover,
+.主按钮:hover {
+  background: var(--青瓷深色);
+}
+
+/* ========== 探索手账浮层（目录横线排版 + 印章微标） ========== */
+.浮层面板 {
+  position: fixed;
+  top: 58px;
+  right: 12px;
+  width: min(372px, calc(100vw - 24px));
+  max-height: calc(100vh - 130px);
+  z-index: 16;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+}
+
+.面板标题 {
+  flex-shrink: 0;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 12px 14px 10px;
+  border-bottom: 1px solid var(--细线);
+  font-size: 15px;
+  font-family: var(--衬线体);
+}
+
+.计数角标 {
+  font-family: var(--等宽体);
+  font-variant-numeric: tabular-nums;
+  font-size: 11.5px;
+  font-weight: 600;
+  color: var(--青瓷深色);
+  margin-left: 6px;
+}
+
+.手账页签 {
+  display: flex;
+  border-bottom: 1px solid var(--细线);
+  background: var(--次表面);
+  padding: 0 14px;
+  gap: 14px;
+}
+
+.手账页签 button {
+  position: relative;
+  appearance: none;
+  border: none;
+  background: transparent;
+  padding: 8px 0;
+  font-size: 12px;
+  color: var(--次墨);
+  cursor: pointer;
+  flex: 0 0 auto;
+}
+
+.手账页签 button:hover {
+  color: var(--墨色);
+}
+
+.手账页签 button.激活 {
+  color: var(--青瓷深色);
+  font-weight: 700;
+}
+
+.手账页签 button.激活::after {
+  content: "";
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  height: 2px;
+  background: var(--青瓷主色);
+}
+
+.手账内容 {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow-y: auto;
+  padding: 4px 14px 12px;
+}
+
+.手账条目 {
+  padding: 10px 0;
+  border-bottom: 1px solid var(--细线);
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.手账条目:last-child {
+  border-bottom: none;
+}
+
+.手账条目标题行 {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  font-size: 13px;
+}
+
+.手账状态标签 {
+  font-size: 10.5px;
+  padding: 1px 6px;
+  border-radius: var(--微圆角);
+  border: 1px solid var(--强边);
+  color: var(--淡墨);
+  white-space: nowrap;
+  letter-spacing: 0.03em;
+}
+
+.手账状态标签.完成 {
+  border-color: var(--青瓷主色);
+  background: var(--青瓷淡底);
+  color: var(--青瓷深色);
+  font-weight: 600;
+}
+
+.手账状态标签.进行 {
+  border-color: var(--朱砂印色);
+  background: var(--朱砂淡底);
+  color: var(--朱砂印色);
+  font-weight: 600;
+}
+
+.手账条目描述 {
+  font-size: 12px;
+  color: var(--次墨);
+  line-height: 1.55;
+}
+
+.手账分组头 {
+  padding: 8px 0 4px;
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  color: var(--青瓷深色);
+  border-bottom: 1px dashed var(--强边);
+}
+
+.榜单行 {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.榜单名次 {
+  width: 30px;
+  flex: none;
+  font-family: var(--等宽体);
+  color: var(--淡墨);
+}
+
+.榜单昵称 {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.榜单分数 {
+  font-family: var(--等宽体);
+  font-weight: 600;
+  color: var(--青瓷主色);
+}
+
+.榜单我的名次 {
+  color: var(--朱砂印色);
+  font-weight: 600;
+}
+
+.护照徽章带 {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 5px;
+  margin-top: 6px;
+}
+
+.护照徽章 {
+  font-size: 11px;
+  padding: 2px 7px;
+  border-radius: var(--微圆角);
+  border: 1px solid var(--细线);
+  background: var(--次表面);
+  color: var(--淡墨);
+}
+
+.护照徽章.已得 {
+  border-color: var(--青瓷主色);
+  background: var(--青瓷淡底);
+  color: var(--青瓷深色);
+  font-weight: 600;
+}
+
+.底图面板 {
+  width: min(560px, calc(100vw - 24px));
+}
+
+.底图画布区 {
+  padding: 10px 12px 12px;
+  overflow: auto;
+  max-height: calc(100vh - 210px);
+}
+
+.底图预览图 {
+  display: block;
+  width: 100%;
+  height: auto;
+  border-radius: var(--微圆角);
+  border: 1px solid var(--细线);
+  background: #e7ece9;
+}
+
+.明信片底栏 {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 10px 12px 12px;
+  border-top: 1px solid var(--细线);
+}
+
+.明信片说明 {
+  font-size: 12px;
+  color: var(--次墨);
+}
+
+.明信片保存钮 {
+  flex: 0 0 auto;
+  text-align: center;
+  text-decoration: none;
+}
+
+.触控互动钮 {
+  background: rgba(31, 94, 83, 0.9);
+  border-color: #a8e4d5;
+}
+
+.触控操作层 {
+  position: fixed;
+  inset: 0;
+  pointer-events: none;
+  z-index: 18;
+}
+
+.虚拟摇杆 {
+  position: fixed;
+  left: 20px;
+  bottom: 72px;
+  width: 108px;
+  height: 108px;
+  border-radius: 50%;
+  background: rgba(24, 34, 32, 0.28);
+  border: 1.5px solid rgba(255, 255, 255, 0.38);
+  backdrop-filter: blur(4px);
+  pointer-events: auto;
+  touch-action: none;
+  display: grid;
+  place-items: center;
+}
+
+.摇杆旋钮 {
+  width: 44px;
+  height: 44px;
+  border-radius: 50%;
+  background: rgba(249, 248, 244, 0.9);
+  border: 1.5px solid var(--青瓷主色);
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.25);
+  pointer-events: none;
+}
+
+.触控动作栏 {
+  position: fixed;
+  right: 16px;
+  bottom: 108px;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 8px;
+  pointer-events: auto;
+  touch-action: none;
+}
+
+.FPS触控动作 {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.触控钮 {
+  appearance: none;
+  min-width: 52px;
+  height: 42px;
+  padding: 0 12px;
+  border-radius: 21px;
+  border: 1px solid rgba(255, 255, 255, 0.35);
+  background: rgba(24, 34, 32, 0.72);
+  color: #f4f7f5;
+  font-size: 12.5px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.触控钮.激活 {
+  background: var(--青瓷主色);
+  border-color: #9de2d4;
+}
+
+.触控开火钮 {
+  width: 62px;
+  height: 62px;
+  border-radius: 50%;
+  background: rgba(168, 66, 50, 0.88);
+  border-color: rgba(255, 224, 210, 0.5);
+}
+
+.手账定位钮 {
+  align-self: flex-start;
+  appearance: none;
+  border: none;
+  background: transparent;
+  padding: 2px 0 0;
+  font-size: 11.5px;
+  font-weight: 600;
+  color: var(--青瓷主色);
+  cursor: pointer;
+}
+
+.手账定位钮:hover {
+  text-decoration: underline;
+}
+
+/* ========== 底部紧凑控制坞 & 右下罗盘 ========== */
+.底部控制坞 {
+  position: fixed;
+  bottom: 12px;
+  left: calc(50% + 144px);
+  transform: translateX(-50%);
+  z-index: 15;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  height: 38px;
+  padding: 0 6px;
+  white-space: nowrap;
+  transition: left 0.2s ease;
+}
+
+body.导览已收起 .底部控制坞 {
+  left: 50%;
+}
+
+.机位下拉 {
+  height: 28px;
+  line-height: 28px;
+  border: 1px solid transparent;
+  border-radius: 3px;
+  background: transparent;
+  padding: 0 6px;
+  font-size: 12.5px;
+  font-weight: 600;
+  color: var(--墨色);
+  cursor: pointer;
+  white-space: nowrap;
+  outline: none;
+}
+
+.机位下拉:hover,
+.机位下拉:focus-visible {
+  background: var(--次表面);
+  border-color: var(--细线);
+}
+
+.分段按钮组 {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  padding: 2px;
+  background: var(--次表面);
+  border: 1px solid var(--细线);
+  border-radius: 3px;
+  white-space: nowrap;
+}
+
+.手账页签.分段按钮组 {
+  flex: 0 0 auto;
+  gap: 10px;
+  padding: 0 12px;
+  border: none;
+  border-bottom: 1px solid var(--细线);
+  border-radius: 0;
+  overflow-x: auto;
+  overflow-y: hidden;
+}
+
+.底部控制坞 .分段按钮组 button {
+  appearance: none;
+  border: none;
+  border-radius: var(--微圆角);
+  background: transparent;
+  height: 24px;
+  line-height: 24px;
+  padding: 0 10px;
+  font-size: 12px;
+  color: var(--次墨);
+  cursor: pointer;
+  white-space: nowrap;
+  transition: background 0.12s ease, color 0.12s ease;
+}
+
+.底部控制坞 .分段按钮组 button:hover {
+  color: var(--墨色);
+  background: rgba(24, 34, 32, 0.05);
+}
+
+.底部控制坞 .分段按钮组 button.激活 {
+  background: var(--青瓷主色);
+  color: #ffffff;
+  font-weight: 500;
+}
+
+.底部控制坞 #光照切换 button.激活 {
+  background: #ffffff;
+  color: var(--青瓷深色);
+  font-weight: 600;
+  box-shadow: 0 1px 2px rgba(24, 34, 32, 0.1);
+}
+
+.底部控制坞 #光照切换 #末日模式.激活 {
+  background: #1c2220;
+  color: #e8b36b;
+  box-shadow: none;
+}
+
+.右下控制区 {
+  position: fixed;
+  right: 12px;
+  bottom: 12px;
+  z-index: 15;
+  display: flex;
+  align-items: stretch;
+  height: 38px;
+  overflow: hidden;
+}
+
+.罗盘盒 {
+  position: relative;
+  width: 36px;
+  display: grid;
+  place-items: center;
+  border-right: 1px solid var(--细线);
+}
+
+.北标 {
+  position: absolute;
+  top: 2px;
+  font-size: 8.5px;
+  font-weight: 700;
+  color: var(--朱砂印色);
+}
+
+.罗盘指针 {
+  width: 2.5px;
+  height: 16px;
+  margin-top: 4px;
+  border-radius: 1px;
+  background: linear-gradient(to bottom, var(--朱砂印色) 50%, var(--淡墨) 50%);
+  transform-origin: center;
+}
+
+.回全景钮 {
+  appearance: none;
+  border: none;
+  background: transparent;
+  padding: 0 11px;
+  font-size: 12px;
+  color: var(--次墨);
+  cursor: pointer;
+  white-space: nowrap;
+}
+
+.回全景钮:hover {
+  background: var(--悬停底);
+  color: var(--墨色);
+}
+
+/* ========== 午夜战术线框 FPS HUD ========== */
+.FPS界面 {
+  position: fixed;
+  inset: 0;
+  z-index: 18;
+  pointer-events: none;
+  color: #e6ebe8;
+}
+
+.战术面板 {
+  position: fixed;
+  background: rgba(18, 22, 21, 0.92);
+  border: 1px solid rgba(230, 235, 232, 0.18);
+  border-radius: 3px;
+}
+
+.受击红幕 {
+  position: fixed;
+  inset: 0;
+  background: radial-gradient(circle, transparent 48%, rgba(185, 36, 28, 0.68) 100%);
+  opacity: 0;
+  transition: opacity 0.08s linear;
+}
+
+.FPS飘字层 {
+  position: fixed;
+  inset: 0;
+  overflow: hidden;
+  pointer-events: none;
+}
+
+.FPS飘字 {
+  position: fixed;
+  left: 0;
+  top: 0;
+  font-family: var(--等宽体);
+  font-size: 14px;
+  font-weight: 800;
+  color: #e8c987;
+  text-shadow: 0 2px 5px rgba(0, 0, 0, 0.92);
+  white-space: nowrap;
+  will-change: transform, opacity;
+}
+
+.FPS飘字.暴击 {
+  font-size: 17px;
+  color: #ff6b57;
+}
+
+.FPS退出提示 {
+  top: 12px;
+  left: 12px;
+  padding: 6px 10px;
+  font-size: 11.5px;
+  line-height: 1.3;
+  color: rgba(230, 235, 232, 0.78);
+  white-space: nowrap;
+}
+
+.FPS战况栏 {
+  top: 58px;
+  left: 50%;
+  transform: translateX(-50%);
+  display: flex;
+  align-items: stretch;
+  height: 32px;
+  overflow: hidden;
+}
+
+.FPS战况栏 span {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 0 11px;
+  border-right: 1px solid rgba(230, 235, 232, 0.12);
+  font-size: 12px;
+  color: rgba(230, 235, 232, 0.72);
+  white-space: nowrap;
+}
+
+.FPS战况栏 span:last-child {
+  border-right: none;
+}
+
+.FPS战况栏 strong {
+  font-family: var(--等宽体);
+  font-variant-numeric: tabular-nums;
+  color: #e8b36b;
+}
+
+.FPS任务条 {
+  top: 96px;
+  left: 50%;
+  transform: translateX(-50%);
+  width: min(360px, calc(100vw - 40px));
+  padding: 8px 12px;
+}
+
+.FPS任务顶行 {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  font-size: 12px;
+  margin-bottom: 6px;
+}
+
+.FPS任务顶行 strong {
+  color: #e8b36b;
+}
+
+.FPS任务顶行 span {
+  font-family: var(--等宽体);
+  font-variant-numeric: tabular-nums;
+  color: rgba(230, 235, 232, 0.85);
+}
+
+.FPS任务进度轨 {
+  width: 100%;
+  height: 3px;
+  background: rgba(230, 235, 232, 0.14);
+  overflow: hidden;
+  margin-bottom: 5px;
+}
+
+.FPS任务进度填 {
+  width: 0%;
+  height: 100%;
+  background: #d9823b;
+  transition: width 0.12s linear;
+}
+
+.FPS任务说明 {
+  font-size: 11px;
+  color: rgba(230, 235, 232, 0.68);
+}
+
+.FPS战报横幅 {
+  position: fixed;
+  top: 168px;
+  left: 50%;
+  transform: translateX(-50%);
+  padding: 6px 14px;
+  border-radius: 3px;
+  background: rgba(140, 42, 32, 0.92);
+  border: 1px solid rgba(232, 179, 107, 0.5);
+  color: #f6efe4;
+  font-size: 12.5px;
+  font-weight: 700;
+}
+
+.FPS首领栏 {
+  top: 204px;
+  left: 50%;
+  transform: translateX(-50%);
+  width: min(320px, calc(100vw - 40px));
+  padding: 7px 11px;
+  border-color: rgba(239, 68, 68, 0.55);
+}
+
+.FPS首领头 {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  font-size: 11.5px;
+  margin-bottom: 5px;
+}
+
+.FPS首领头 strong {
+  color: #fca5a5;
+}
+
+.FPS首领头 span {
+  font-family: var(--等宽体);
+  font-variant-numeric: tabular-nums;
+  color: rgba(254, 226, 226, 0.88);
+}
+
+.FPS首领轨 {
+  width: 100%;
+  height: 5px;
+  background: rgba(239, 68, 68, 0.18);
+  overflow: hidden;
+}
+
+.FPS首领血填 {
+  width: 100%;
+  height: 100%;
+  background: #ef4444;
+  transition: width 0.12s linear;
+}
+
+.FPS雷达盒 {
+  top: 58px;
+  right: 12px;
+  padding: 8px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 5px;
+}
+
+#FPS雷达 {
+  display: block;
+  border-radius: 50%;
+}
+
+.FPS雷达图例 {
+  font-size: 10px;
+  color: rgba(230, 235, 232, 0.6);
+  white-space: nowrap;
+}
+
+.FPS准星 {
+  position: fixed;
+  top: 50%;
+  left: 50%;
+  width: 60px;
+  height: 60px;
+  transform: translate(-50%, -50%);
+  --spread: 10px;
+}
+
+.准星上,
+.准星下,
+.准星左,
+.准星右 {
+  position: absolute;
+  background: rgba(230, 240, 235, 0.88);
+  box-shadow: 0 0 3px rgba(0, 0, 0, 0.85);
+}
+
+.准星上,
+.准星下 {
+  left: 29px;
+  width: 1.5px;
+  height: 7px;
+}
+
+.准星上 {
+  top: calc(30px - var(--spread) - 7px);
+}
+
+.准星下 {
+  top: calc(30px + var(--spread));
+}
+
+.准星左,
+.准星右 {
+  top: 29px;
+  width: 7px;
+  height: 1.5px;
+}
+
+.准星左 {
+  left: calc(30px - var(--spread) - 7px);
+}
+
+.准星右 {
+  left: calc(30px + var(--spread));
+}
+
+.命中准星 {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  font-size: 22px;
+  font-weight: 800;
+  line-height: 1;
+  color: #ffffff;
+}
+
+.命中准星.暴击 {
+  color: #ff5b4a;
+  transform: scale(1.22);
+}
+
+.FPS状态左下 {
+  left: 12px;
+  bottom: 12px;
+  width: 224px;
+  padding: 9px 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+}
+
+.FPS血条盒 {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  font-size: 12px;
+}
+
+.FPS血条头 {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+}
+
+.FPS血条头 strong {
+  font-family: var(--等宽体);
+  font-variant-numeric: tabular-nums;
+}
+
+.FPS血条轨 {
+  width: 100%;
+  height: 4px;
+  background: rgba(230, 235, 232, 0.16);
+  overflow: hidden;
+}
+
+.FPS血条填 {
+  width: 100%;
+  height: 100%;
+  background: #6da88d;
+  transition: width 0.12s ease;
+}
+
+.FPS护盾条填 {
+  width: 0%;
+  height: 100%;
+  background: #38bdf8;
+  transition: width 0.12s ease;
+}
+
+.战术道具槽 {
+  color: #7dd3fc;
+}
+
+.背包槽钮 {
+  color: #86efac;
+}
+
+.凌晨读条盒 {
+  position: fixed;
+  left: 50%;
+  bottom: 122px;
+  transform: translateX(-50%);
+  width: min(300px, calc(100vw - 40px));
+  padding: 8px 12px;
+  border-color: rgba(56, 189, 248, 0.55);
+}
+
+.凌晨整备盒,
+.凌晨背包盒 {
+  width: min(760px, calc(100vw - 24px));
+  max-height: 84vh;
+  overflow-y: auto;
+  text-align: left;
+  padding: 16px 18px;
+}
+
+.战术背包头 {
+  padding: 0 0 10px;
+  border-bottom: 1px solid rgba(230, 235, 232, 0.16);
+  margin-bottom: 8px;
+  color: #e8b36b;
+}
+
+.战术背包头 .计数角标 {
+  color: #86efac;
+}
+
+.凌晨整备副题 {
+  margin: 0 0 10px;
+  font-size: 12px;
+  color: rgba(230, 235, 232, 0.72);
+}
+
+.凌晨章节表 {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+  margin-bottom: 12px;
+}
+
+.凌晨章节卡 {
+  appearance: none;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 10px 12px;
+  border-radius: 3px;
+  border: 1px solid rgba(230, 235, 232, 0.18);
+  background: rgba(24, 30, 29, 0.92);
+  color: #e6ebe8;
+  text-align: left;
+  cursor: pointer;
+}
+
+.凌晨章节卡.激活 {
+  border-color: #e8b36b;
+  background: rgba(45, 52, 46, 0.96);
+}
+
+.凌晨章节卡 strong {
+  color: #e8b36b;
+  font-size: 13px;
+}
+
+.凌晨章节卡 span {
+  font-size: 11.5px;
+  line-height: 1.45;
+  color: rgba(230, 235, 232, 0.75);
+}
+
+.凌晨军械库 {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+  margin-bottom: 14px;
+}
+
+.军械卡 {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 8px 10px;
+  border-radius: 3px;
+  border: 1px solid rgba(230, 235, 232, 0.14);
+  background: rgba(22, 26, 26, 0.85);
+}
+
+.军械卡信息 {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.军械卡信息 strong {
+  font-size: 12.5px;
+  color: #93c5fd;
+}
+
+.军械卡信息 span {
+  font-size: 11px;
+  color: rgba(230, 235, 232, 0.68);
+}
+
+.军械卡钮 {
+  appearance: none;
+  flex-shrink: 0;
+  padding: 5px 10px;
+  border-radius: 3px;
+  border: 1px solid rgba(134, 239, 172, 0.45);
+  background: rgba(30, 62, 50, 0.65);
+  color: #bbf7d0;
+  font-size: 11.5px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.军械卡钮.已装 {
+  background: #e8b36b;
+  border-color: #e8b36b;
+  color: #182220;
+}
+
+.凌晨背包网格 {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  margin-bottom: 12px;
+}
+
+.背包分区头 {
+  font-size: 12px;
+  font-weight: 700;
+  color: #e8b36b;
+  margin-bottom: 4px;
+}
+
+.背包物品表 {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 6px;
+}
+
+.背包物品卡 {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  padding: 7px 9px;
+  border-radius: 3px;
+  border: 1px solid rgba(230, 235, 232, 0.16);
+  background: rgba(26, 32, 31, 0.9);
+  font-size: 11.5px;
+}
+
+.背包物品卡.red { border-left: 3px solid #ef4444; }
+.背包物品卡.blue { border-left: 3px solid #38bdf8; }
+.背包物品卡.green { border-left: 3px solid #22c55e; }
+.背包物品卡.key { border-left: 3px solid #a855f7; }
+.背包物品卡.yogurt { border-left: 3px solid #f59e0b; }
+
+.背包物品操作 {
+  display: flex;
+  gap: 4px;
+  flex-shrink: 0;
+}
+
+.背包物品操作 button {
+  appearance: none;
+  padding: 3px 6px;
+  border-radius: 2px;
+  border: 1px solid rgba(230, 235, 232, 0.28);
+  background: rgba(45, 55, 53, 0.8);
+  color: #e6ebe8;
+  font-size: 11px;
+  cursor: pointer;
+}
+
+.底部控制坞 #光照切换 #凌晨模式.激活 {
+  background: #142238;
+  color: #7dd3fc;
+  box-shadow: none;
+}
+
+@media (max-width: 640px) {
+  .凌晨章节表,
+  .凌晨军械库,
+  .背包物品表 {
+    grid-template-columns: 1fr;
+  }
+}
+
+.FPS增益栏 {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+}
+
+.FPS增益徽章 {
+  padding: 2px 6px;
+  border-radius: 2px;
+  font-size: 10.5px;
+  font-weight: 600;
+  background: rgba(138, 180, 166, 0.14);
+  border: 1px solid rgba(138, 180, 166, 0.35);
+  color: #a6d1c3;
+}
+
+.FPS武器坞 {
+  position: fixed;
+  right: 12px;
+  bottom: 58px;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 6px;
+  pointer-events: auto;
+}
+
+.FPS武器栏 {
+  position: static;
+  display: flex;
+  overflow: hidden;
+}
+
+.武器槽 {
+  appearance: none;
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  padding: 5px 10px;
+  border: none;
+  border-right: 1px solid rgba(230, 235, 232, 0.14);
+  background: transparent;
+  color: rgba(230, 235, 232, 0.7);
+  font-size: 12px;
+  cursor: pointer;
+}
+
+.武器槽:last-child {
+  border-right: none;
+}
+
+.武器槽 small {
+  font-family: var(--等宽体);
+  font-size: 10.5px;
+  opacity: 0.72;
+}
+
+.武器槽.激活 {
+  background: rgba(232, 179, 107, 0.18);
+  color: #e8b36b;
+  font-weight: 700;
+}
+
+.FPS弹药 {
+  position: static;
+  padding: 4px 10px;
+  font-size: 13px;
+  font-family: var(--等宽体);
+  font-variant-numeric: tabular-nums;
+}
+
+.FPS弹药 strong {
+  color: #e8b36b;
+}
+
+.FPS弹药 small {
+  color: rgba(230, 235, 232, 0.65);
+  font-size: 11px;
+  margin-left: 6px;
+}
+
+.FPS操作提示 {
+  position: fixed;
+  left: 50%;
+  bottom: 58px;
+  transform: translateX(-50%);
+  padding: 4px 10px;
+  border-radius: 3px;
+  background: rgba(18, 22, 21, 0.8);
+  border: 1px solid rgba(230, 235, 232, 0.14);
+  color: rgba(230, 235, 232, 0.78);
+  font-size: 11.5px;
+  white-space: nowrap;
+  max-width: calc(100vw - 28px);
+}
+
+.末日阵亡遮罩 {
+  position: fixed;
+  inset: 0;
+  background: rgba(10, 12, 12, 0.72);
+  display: grid;
+  place-items: center;
+  pointer-events: auto;
+  z-index: 25;
+}
+
+.强化面板 {
+  position: relative;
+  width: min(680px, calc(100vw - 32px));
+  padding: 20px 22px;
+  color: #e6ebe8;
+  text-align: center;
+}
+
+.强化面板 h2 {
+  margin: 0 0 6px;
+  font-family: var(--衬线体);
+  font-size: 18px;
+  color: #e8b36b;
+}
+
+.强化面板 p {
+  margin: 0 0 16px;
+  font-size: 12.5px;
+  color: rgba(230, 235, 232, 0.72);
+}
+
+.强化选项表 {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 10px;
+}
+
+.强化卡片 {
+  appearance: none;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 8px;
+  padding: 13px;
+  border-radius: 3px;
+  border: 1px solid rgba(230, 235, 232, 0.2);
+  background: rgba(28, 33, 32, 0.92);
+  color: #e6ebe8;
+  text-align: left;
+  cursor: pointer;
+  transition: border-color 0.14s ease, background 0.14s ease;
+}
+
+.强化卡片:hover {
+  border-color: #e8b36b;
+  background: rgba(38, 45, 43, 0.96);
+}
+
+.强化卡顶 {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  width: 100%;
+  font-size: 11px;
+  color: rgba(230, 235, 232, 0.6);
+}
+
+.强化卡徽章 {
+  padding: 1px 6px;
+  border-radius: 2px;
+  border: 1px solid rgba(138, 180, 166, 0.45);
+  color: #8ab4a6;
+  font-weight: 600;
+}
+
+.强化卡片 strong {
+  font-size: 14px;
+  color: #e8b36b;
+}
+
+.强化卡片 span.强化描述 {
+  font-size: 12px;
+  line-height: 1.5;
+  color: rgba(230, 235, 232, 0.8);
+}
+
+.末日阵亡盒 {
+  position: relative;
+  width: 340px;
+  padding: 20px;
+  text-align: center;
+  border-color: rgba(196, 75, 62, 0.55);
+  color: #f0e6e4;
+}
+
+.末日阵亡盒 h2 {
+  margin: 0 0 8px;
+  font-family: var(--衬线体);
+  color: #e26d5f;
+}
+
+.末日胜利盒 {
+  border-color: rgba(109, 168, 141, 0.55);
+}
+
+.末日胜利盒 h2 {
+  color: #86c7a8;
+}
+
+.末日阵亡盒 p {
+  margin: 0 0 16px;
+  font-size: 13px;
+  line-height: 1.65;
+  color: rgba(240, 230, 228, 0.82);
+}
+
+.末日阵亡盒 .详情动作 button:last-child {
+  background: transparent;
+  border-color: rgba(230, 235, 232, 0.25);
+  color: #e6ebe8;
+}
+
+[hidden] {
+  display: none !important;
+}
+
+@media (max-width: 1120px) {
+  .FPS操作提示 {
+    bottom: 108px;
+    white-space: normal;
+    text-align: center;
+  }
+}
+
+@media (max-width: 1240px) {
+  .导航抽屉 {
+    width: 260px;
+  }
+  .工具栏 {
+    max-width: calc(100vw - 284px);
+    overflow-x: auto;
+    scrollbar-width: none;
+  }
+  .详情卡片 {
+    max-height: calc(100vh - 168px);
+  }
+  .底部控制坞 {
+    left: auto;
+    right: 12px;
+    transform: none;
+    max-width: calc(100vw - 284px);
+    overflow-x: auto;
+    scrollbar-width: none;
+  }
+  body.导览已收起 .底部控制坞 {
+    left: 50%;
+    right: auto;
+    transform: translateX(-50%);
+    max-width: calc(100vw - 24px);
+  }
+  .右下控制区 {
+    bottom: 58px;
+  }
+}
+
+@media (max-width: 960px) {
+  .导航抽屉 {
+    width: 244px;
+  }
+  .工具栏 {
+    max-width: calc(100vw - 268px);
+  }
+  .底部控制坞 {
+    max-width: calc(100vw - 268px);
+  }
+}
+
+@media (max-width: 640px) {
+  .导航抽屉 {
+    width: min(82vw, 286px);
+    top: 52px;
+    bottom: 54px;
+  }
+  .工具栏 {
+    left: 10px;
+    right: 10px;
+    height: 32px;
+    max-width: none;
+    overflow-x: auto;
+  }
+  .工具段 {
+    padding: 0 8px;
+    font-size: 11.5px;
+  }
+  .全局提示 {
+    top: 90px;
+    left: 50%;
+    max-width: calc(100vw - 24px);
+    white-space: normal;
+    text-align: center;
+  }
+  .委托导引条,
+  body.导览已收起 .委托导引条 {
+    top: 52px;
+    left: 10px;
+    transform: none;
+    height: 32px;
+    padding: 0 10px;
+    font-size: 11.5px;
+    line-height: 30px;
+    max-width: calc(100vw - 134px);
+  }
+  body:not(.导览已收起) .委托导引条 {
+    opacity: 0;
+    pointer-events: none;
+  }
+  .近身互动提示,
+  body.导览已收起 .近身互动提示 {
+    left: 50%;
+    max-width: calc(100vw - 24px);
+  }
+  .详情卡片,
+  .浮层面板 {
+    top: auto;
+    left: 10px;
+    right: 10px;
+    bottom: 52px;
+    width: auto;
+    max-height: 54vh;
+  }
+  .底部控制坞,
+  body.导览已收起 .底部控制坞 {
+    left: 8px;
+    right: 8px;
+    bottom: 8px;
+    height: 34px;
+    padding: 0 4px;
+    gap: 3px;
+    transform: none;
+    max-width: none;
+    justify-content: flex-start;
+  }
+  .底部控制坞 .分段按钮组 button {
+    padding: 0 5px;
+    font-size: 11px;
+  }
+  .机位下拉 {
+    font-size: 11px;
+    max-width: 72px;
+    padding: 0 4px;
+  }
+  .右下控制区 {
+    top: 52px;
+    bottom: auto;
+    right: 10px;
+    height: 32px;
+  }
+  body:not(.导览已收起) .右下控制区 {
+    opacity: 0;
+    pointer-events: none;
+  }
+  .强化选项表 {
+    grid-template-columns: 1fr;
+  }
+  body.战斗模式 .工具栏 {
+    display: none;
+  }
+  body.战斗模式 .FPS退出提示 {
+    top: 8px;
+    left: 8px;
+    padding: 4px 8px;
+    font-size: 11px;
+  }
+  body.战斗模式 .FPS战况栏 {
+    top: 38px;
+    left: 8px;
+    right: 8px;
+    transform: none;
+    width: auto;
+    height: 28px;
+  }
+  body.战斗模式 .FPS战况栏 span {
+    padding: 0 5px;
+    font-size: 10.5px;
+    gap: 3px;
+    flex: 1;
+    justify-content: center;
+  }
+  body.战斗模式 .FPS任务条 {
+    top: 72px;
+    left: 8px;
+    transform: none;
+    width: calc(100vw - 126px);
+    padding: 6px 8px;
+  }
+  body.战斗模式 .FPS任务顶行 {
+    font-size: 11px;
+    margin-bottom: 4px;
+    gap: 6px;
+  }
+  body.战斗模式 .FPS任务说明 {
+    font-size: 10px;
+    line-height: 1.3;
+  }
+  body.战斗模式 .FPS状态左下 {
+    top: 162px;
+    left: 8px;
+    bottom: auto;
+    width: calc(100vw - 126px);
+    padding: 6px 8px;
+    gap: 4px;
+  }
+  body.战斗模式 .FPS雷达盒 {
+    top: 72px;
+    right: 8px;
+    width: 104px;
+    padding: 5px;
+    gap: 3px;
+  }
+  body.战斗模式 #FPS雷达 {
+    width: 92px;
+    height: 92px;
+  }
+  body.战斗模式 .FPS雷达图例 {
+    font-size: 9px;
+    white-space: normal;
+    text-align: center;
+    line-height: 1.2;
+  }
+  body.战斗模式 .FPS战报横幅 {
+    top: 218px;
+    max-width: calc(100vw - 24px);
+    text-align: center;
+  }
+  body.战斗模式 .FPS首领栏 {
+    top: 254px;
+    left: 8px;
+    right: 8px;
+    transform: none;
+    width: auto;
+  }
+  body.战斗模式 .凌晨读条盒 {
+    bottom: 186px;
+    width: min(260px, calc(100vw - 24px));
+  }
+  .FPS操作提示 {
+    display: none;
+  }
+  .FPS武器坞 {
+    right: 8px;
+    bottom: 48px;
+    max-width: calc(100vw - 16px);
+    gap: 4px;
+  }
+  .FPS武器栏 {
+    flex-wrap: wrap;
+    justify-content: flex-end;
+  }
+  .武器槽 {
+    padding: 4px 7px;
+    font-size: 11px;
+  }
+  body.触控启用 .FPS武器栏 {
+    display: none;
+  }
+  .虚拟摇杆 {
+    left: 12px;
+    bottom: 86px;
+    width: 92px;
+    height: 92px;
+  }
+  .摇杆旋钮 {
+    width: 38px;
+    height: 38px;
+  }
+  .触控动作栏 {
+    right: 8px;
+    bottom: 86px;
+    gap: 6px;
+  }
+  .FPS触控动作 {
+    gap: 4px;
+  }
+  .触控钮 {
+    min-width: 42px;
+    height: 34px;
+    padding: 0 7px;
+    font-size: 11px;
+  }
+  .触控开火钮 {
+    width: 50px;
+    height: 50px;
+    font-size: 12px;
+    padding: 0;
+  }
+}
+
+/* ========== 明信片贴纸栏与学院主题轻互动弹窗 ========== */
+.手账双钮行 {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+
+.明信片贴纸栏 {
+  flex: 0 0 auto;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 7px 12px;
+  border-top: 1px solid var(--细线);
+  background: var(--次表面);
+  overflow-x: auto;
+  overflow-y: hidden;
+}
+
+.贴纸栏题标 {
+  font-size: 11.5px;
+  font-weight: 600;
+  color: var(--次墨);
+  white-space: nowrap;
+}
+
+.贴纸选钮 {
+  flex: 0 0 auto;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  appearance: none;
+  border: 1px solid var(--强边);
+  border-radius: var(--微圆角);
+  background: #ffffff;
+  padding: 3px 8px;
+  font-size: 11.5px;
+  cursor: pointer;
+}
+
+.贴纸选钮.激活 {
+  border-color: var(--青瓷主色);
+  background: var(--青瓷淡底);
+  color: var(--青瓷深色);
+  font-weight: 600;
+}
+
+.贴纸微图 {
+  width: 18px;
+  height: 18px;
+  object-fit: contain;
+  border-radius: 2px;
+}
+
+.小游戏遮罩 {
+  position: fixed;
+  inset: 0;
+  z-index: 26;
+  background: rgba(18, 26, 24, 0.42);
+  backdrop-filter: blur(3px);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 16px;
+}
+
+.小游戏遮罩[hidden] {
+  display: none;
+}
+
+.小游戏弹窗 {
+  width: min(500px, calc(100vw - 24px));
+  max-height: calc(100vh - 36px);
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+}
+
+.小游戏标题 {
+  margin: 2px 0 0;
+  font-size: 16px;
+  font-family: var(--衬线体);
+}
+
+.小游戏副题 {
+  flex-shrink: 0;
+  margin: 0;
+  padding: 8px 14px 4px;
+  font-size: 12px;
+  line-height: 1.5;
+  color: var(--次墨);
+}
+
+.小游戏舞台 {
+  flex: 1 1 auto;
+  min-height: 0;
+  padding: 10px 14px 14px;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.小游戏结算 {
+  flex-shrink: 0;
+  margin: 0 14px 14px;
+  padding: 9px 12px;
+  border-radius: var(--微圆角);
+  border-left: 3px solid var(--青瓷主色);
+  background: var(--青瓷淡底);
+  color: var(--青瓷深色);
+  font-size: 12.5px;
+  font-weight: 600;
+  line-height: 1.5;
+}
+
+.小游戏选项卡行 {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.小游戏标签钮,
+.小游戏次钮,
+.小游戏芯片钮 {
+  appearance: none;
+  border: 1px solid var(--强边);
+  border-radius: var(--微圆角);
+  background: #ffffff;
+  color: var(--墨色);
+  padding: 6px 10px;
+  font-size: 12px;
+  cursor: pointer;
+}
+
+.小游戏标签钮.激活,
+.小游戏芯片钮.激活,
+.小游戏次钮.激活 {
+  border-color: var(--青瓷主色);
+  background: var(--青瓷主色);
+  color: #ffffff;
+  font-weight: 600;
+}
+
+.小游戏芯片钮.宽卡片 {
+  width: 100%;
+  text-align: left;
+}
+
+.小游戏芯片钮.错选 {
+  border-color: var(--朱砂印色);
+  color: var(--朱砂印色);
+  opacity: 0.65;
+}
+
+.小游戏引导行 {
+  font-size: 12.5px;
+  font-weight: 600;
+  color: var(--青瓷深色);
+  padding: 6px 9px;
+  border-radius: var(--微圆角);
+  background: var(--次表面);
+}
+
+.小游戏提示字 {
+  font-size: 12px;
+  color: var(--次墨);
+  line-height: 1.5;
+}
+
+.小游戏大钮 {
+  width: 100%;
+  padding: 9px 12px;
+  font-size: 13px;
+}
+
+.小游戏底动作行 {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+}
+
+.小游戏底动作行 .互动主钮 {
+  flex: 1;
+}
+
+/* 钢琴 */
+.钢琴舞台 {
+  position: relative;
+  height: 146px;
+  border: 1px solid var(--强边);
+  border-radius: var(--圆角);
+  background: #1d2624;
+  padding: 6px;
+  overflow: hidden;
+}
+
+.钢琴白键行 {
+  display: flex;
+  gap: 3px;
+  height: 100%;
+}
+
+.钢琴白键 {
+  flex: 1;
+  border: 1px solid #c9cbc4;
+  border-radius: 0 0 4px 4px;
+  background: #fcfaf4;
+  display: flex;
+  flex-direction: column;
+  justify-content: flex-end;
+  align-items: center;
+  padding-bottom: 6px;
+  cursor: pointer;
+  transition: background 0.08s ease, transform 0.08s ease;
+}
+
+.钢琴白键 .音名 {
+  font-size: 11px;
+  font-weight: 700;
+  color: var(--墨色);
+}
+
+.钢琴白键 small {
+  font-size: 10px;
+  color: var(--淡墨);
+}
+
+.钢琴白键.目标音 {
+  background: #cdece3;
+  box-shadow: inset 0 0 0 2px var(--青瓷主色);
+}
+
+.钢琴白键.按下 {
+  background: #9ad8c6;
+  transform: translateY(2px);
+}
+
+.钢琴黑键层 {
+  position: absolute;
+  top: 6px;
+  left: 6px;
+  right: 6px;
+  height: 60%;
+  pointer-events: none;
+}
+
+.钢琴黑键 {
+  position: absolute;
+  width: 8.6%;
+  height: 100%;
+  pointer-events: auto;
+  border: 1px solid #0e1413;
+  border-radius: 0 0 3px 3px;
+  background: #232d2a;
+  color: #e4eae8;
+  font-size: 9.5px;
+  display: flex;
+  align-items: flex-end;
+  justify-content: center;
+  padding-bottom: 5px;
+  cursor: pointer;
+}
+
+.钢琴黑键.按下 {
+  background: var(--青瓷主色);
+}
+
+/* 节拍条 */
+.节拍轨 {
+  position: relative;
+  height: 28px;
+  border-radius: 14px;
+  border: 1px solid var(--强边);
+  background: var(--次表面);
+  overflow: hidden;
+}
+
+.节拍绿区 {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  background: rgba(31, 94, 83, 0.25);
+  border-left: 2px solid var(--青瓷主色);
+  border-right: 2px solid var(--青瓷主色);
+}
+
+.节拍光标 {
+  position: absolute;
+  top: 2px;
+  bottom: 2px;
+  width: 8px;
+  margin-left: -4px;
+  border-radius: 4px;
+  background: var(--朱砂印色);
+}
+
+/* 滴定与配方 */
+.滴定容器 {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 10px;
+  border-radius: var(--微圆角);
+  background: var(--次表面);
+  border: 1px solid var(--细线);
+}
+
+.滴定读数 {
+  font-family: var(--等宽体);
+  font-size: 13px;
+  font-weight: 700;
+  color: var(--青瓷深色);
+}
+
+.滴定液柱 {
+  position: relative;
+  height: 26px;
+  border-radius: 4px;
+  border: 1px solid var(--强边);
+  background: #ffffff;
+  overflow: hidden;
+}
+
+.滴定液面 {
+  height: 100%;
+  transition: width 0.16s ease, background 0.18s ease;
+}
+
+.滴定目标带 {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  border-left: 2px dashed var(--青瓷主色);
+  border-right: 2px dashed var(--青瓷主色);
+  background: rgba(31, 94, 83, 0.12);
+  pointer-events: none;
+}
+
+.小游戏控制列,
+.配方原料池 {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.配方槽盒 {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(110px, 1fr));
+  gap: 6px;
+}
+
+.配方槽格 {
+  border: 1px dashed var(--强边);
+  border-radius: var(--微圆角);
+  background: var(--次表面);
+  padding: 8px 6px;
+  font-size: 11.5px;
+  color: var(--淡墨);
+  cursor: pointer;
+}
+
+.配方槽格.已填 {
+  border-style: solid;
+  border-color: var(--青瓷主色);
+  background: var(--青瓷淡底);
+  color: var(--青瓷深色);
+  font-weight: 600;
+}
+
+.互动主钮.就绪高亮 {
+  box-shadow: 0 0 0 2px rgba(31, 94, 83, 0.35);
+}
+
+/* 连线棋盘与拼装 */
+.连线棋盘框 {
+  display: flex;
+  justify-content: center;
+  padding: 6px 0;
+}
+
+.连线棋盘 {
+  display: grid;
+  gap: 4px;
+  padding: 8px;
+  border-radius: var(--圆角);
+  background: #eae7dc;
+  border: 1px solid var(--强边);
+}
+
+.连线格 {
+  position: relative;
+  width: 58px;
+  height: 58px;
+  padding: 0;
+  border: 1px solid rgba(24, 34, 32, 0.16);
+  border-radius: 3px;
+  background: #fbfaf5;
+  cursor: pointer;
+}
+
+.连线格.障碍 {
+  background: #ddd8ce;
+  cursor: default;
+}
+
+.连线格.通路 {
+  background: #f2fbf7;
+  border-color: rgba(31, 94, 83, 0.45);
+}
+
+.棋盘角标 {
+  position: absolute;
+  top: 2px;
+  left: 2px;
+  padding: 0 3px;
+  font-size: 9.5px;
+  font-weight: 700;
+  border-radius: 2px;
+  color: #ffffff;
+  background: var(--青瓷主色);
+}
+
+.棋盘角标.出 {
+  left: auto;
+  right: 2px;
+  background: var(--朱砂印色);
+}
+
+.拼装槽列,
+.拼装备选列,
+.问答选项列,
+.问答卡盒 {
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+}
+
+.拼装槽钮 {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  text-align: left;
+  border: 1px dashed var(--强边);
+  border-radius: var(--微圆角);
+  background: var(--次表面);
+  padding: 7px 10px;
+  font-size: 12px;
+  cursor: pointer;
+}
+
+.拼装槽钮.已填 {
+  border-style: solid;
+  border-color: var(--青瓷主色);
+  background: #ffffff;
+}
+
+.拼装槽钮.错位 {
+  border-color: var(--朱砂印色);
+  background: var(--朱砂淡底);
+}
+
+.拼装槽钮.正确 {
+  border-color: var(--青瓷主色);
+  background: var(--青瓷淡底);
+}
+
+.槽序号 {
+  flex: 0 0 auto;
+  font-size: 11px;
+  font-weight: 700;
+  color: var(--青瓷深色);
+}
+
+/* 涂鸦板 / 标本 / 显微镜 / 问答 */
+.画板工具栏,
+.调焦控制行 {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.调焦控制行 input[type="range"] {
+  flex: 1;
+}
+
+.色卡钮 {
+  width: 24px;
+  height: 24px;
+  border-radius: 50%;
+  border: 2px solid #ffffff;
+  box-shadow: 0 0 0 1px var(--强边);
+  cursor: pointer;
+}
+
+.色卡钮.激活 {
+  box-shadow: 0 0 0 2px var(--青瓷主色);
+  transform: scale(1.1);
+}
+
+.涂鸦画布,
+.标本画布 {
+  align-self: center;
+  border: 1px solid var(--强边);
+  border-radius: var(--圆角);
+  touch-action: none;
+  cursor: crosshair;
+  background-image:
+    linear-gradient(45deg, #ecebe4 25%, transparent 25%),
+    linear-gradient(-45deg, #ecebe4 25%, transparent 25%),
+    linear-gradient(45deg, transparent 75%, #ecebe4 75%),
+    linear-gradient(-45deg, transparent 75%, #ecebe4 75%);
+  background-size: 16px 16px;
+  background-position: 0 0, 0 8px, 8px -8px, -8px 0;
+  background-color: #ffffff;
+}
+
+.标本画布 {
+  background: transparent;
+  cursor: pointer;
+}
+
+.显微镜画布 {
+  align-self: center;
+  border-radius: 50%;
+  border: 4px solid #2b3c38;
+  box-shadow: 0 0 0 2px var(--青瓷主色);
+  cursor: crosshair;
+}
+
+.贴纸名输入 {
+  width: 132px;
+  padding: 7px 8px;
+  border: 1px solid var(--强边);
+  border-radius: var(--微圆角);
+  background: #ffffff;
+  font-size: 12px;
+}
+
+.问答题目 {
+  font-size: 13.5px;
+  font-weight: 600;
+  line-height: 1.55;
+  color: var(--墨色);
+}
+
+@media (max-width: 640px) {
+  .手账页签.分段按钮组 {
+    gap: 8px;
+    padding: 0 10px;
+  }
+  .连线棋盘 {
+    transform: scale(0.92);
+  }
+}
