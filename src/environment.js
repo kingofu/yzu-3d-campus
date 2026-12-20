@@ -29,6 +29,17 @@ import {
 } from './textures.js';
 import { ringBounds, ringCenter } from './data.js';
 import { SCENIC_WALK_VIEWS } from './config.js';
+
+let cachedNeutralRoughnessMap = null;
+function getNeutralRoughnessMap() {
+  if (!cachedNeutralRoughnessMap) {
+    const tex = new THREE.DataTexture(new Uint8Array([255, 255, 255, 255]), 1, 1);
+    tex.needsUpdate = true;
+    tex.userData.shared = true;
+    cachedNeutralRoughnessMap = tex;
+  }
+  return cachedNeutralRoughnessMap;
+}
 import {
   buildAbstractSculptureMesh,
   buildAvenueMarker,
@@ -536,9 +547,11 @@ function addPlazasAndGreens(group, data, wettableList = null, envUniforms = null
     const padGeo = new THREE.PlaneGeometry(pw, pd);
     padGeo.rotateX(-Math.PI / 2);
     scalePlaneUV(padGeo, pw / 8, pd / 12);
+    const neutralRough = getNeutralRoughnessMap();
     const padMat = new THREE.MeshStandardMaterial({
       map: lotTex,
       bumpMap: lotBump,
+      roughnessMap: neutralRough,
       bumpScale: 0.04,
       color: '#dfe2e4',
       roughness: 0.88,
@@ -551,7 +564,7 @@ function addPlazasAndGreens(group, data, wettableList = null, envUniforms = null
         kind: 'road',
         dryColor: '#dfe2e4',
         dryBump: lotBump,
-        dryRough: null,
+        dryRough: neutralRough,
         dryBumpScale: 0.04,
         dryRoughness: 0.88,
       });
@@ -883,13 +896,14 @@ function addRoads(group, data, wettableList = null) {
 
   const asphaltBump = getRoadBumpMap('main');
   const footBump = getRoadBumpMap('footway');
+  const neutralRough = getNeutralRoughnessMap();
   const roadMats = {
-    city: new THREE.MeshStandardMaterial({ map: getRoadTexture('city'), bumpMap: asphaltBump, bumpScale: 0.045, roughness: 0.9, envMapIntensity: 0.55 }),
-    main: new THREE.MeshStandardMaterial({ map: getRoadTexture('main'), bumpMap: asphaltBump, bumpScale: 0.045, roughness: 0.9, envMapIntensity: 0.55 }),
-    secondary: new THREE.MeshStandardMaterial({ map: getRoadTexture('secondary'), bumpMap: asphaltBump, bumpScale: 0.045, roughness: 0.9, envMapIntensity: 0.55 }),
-    footway: new THREE.MeshStandardMaterial({ map: getRoadTexture('footway'), bumpMap: footBump, bumpScale: 0.04, roughness: 0.9, envMapIntensity: 0.55 }),
-    junction: new THREE.MeshStandardMaterial({ map: getRoadTexture('junction'), bumpMap: asphaltBump, bumpScale: 0.045, roughness: 0.9, envMapIntensity: 0.55 }),
-    city_junction: new THREE.MeshStandardMaterial({ map: getRoadTexture('city_junction'), bumpMap: asphaltBump, bumpScale: 0.045, roughness: 0.9, envMapIntensity: 0.55 }),
+    city: new THREE.MeshStandardMaterial({ map: getRoadTexture('city'), bumpMap: asphaltBump, roughnessMap: neutralRough, bumpScale: 0.045, roughness: 0.9, envMapIntensity: 0.55 }),
+    main: new THREE.MeshStandardMaterial({ map: getRoadTexture('main'), bumpMap: asphaltBump, roughnessMap: neutralRough, bumpScale: 0.045, roughness: 0.9, envMapIntensity: 0.55 }),
+    secondary: new THREE.MeshStandardMaterial({ map: getRoadTexture('secondary'), bumpMap: asphaltBump, roughnessMap: neutralRough, bumpScale: 0.045, roughness: 0.9, envMapIntensity: 0.55 }),
+    footway: new THREE.MeshStandardMaterial({ map: getRoadTexture('footway'), bumpMap: footBump, roughnessMap: neutralRough, bumpScale: 0.04, roughness: 0.9, envMapIntensity: 0.55 }),
+    junction: new THREE.MeshStandardMaterial({ map: getRoadTexture('junction'), bumpMap: asphaltBump, roughnessMap: neutralRough, bumpScale: 0.045, roughness: 0.9, envMapIntensity: 0.55 }),
+    city_junction: new THREE.MeshStandardMaterial({ map: getRoadTexture('city_junction'), bumpMap: asphaltBump, roughnessMap: neutralRough, bumpScale: 0.045, roughness: 0.9, envMapIntensity: 0.55 }),
   };
   if (wettableList) {
     for (const [k, mat] of Object.entries(roadMats)) {
@@ -897,7 +911,7 @@ function addRoads(group, data, wettableList = null) {
         mat,
         kind: k === 'footway' ? 'plaza' : 'road',
         dryBump: k === 'footway' ? footBump : asphaltBump,
-        dryRough: null,
+        dryRough: neutralRough,
         dryBumpScale: k === 'footway' ? 0.04 : 0.045,
         dryRoughness: 0.9,
       });
@@ -1333,10 +1347,12 @@ function addRoadWaterBridges(roadGroup, data, builtRoads, roadMats, wettableList
 
   const stoneTex = getStoneTexture();
   const stoneBump = getStoneBumpMap();
+  const bridgeNeutralRough = getNeutralRoughnessMap();
   const sidewalkMat = new THREE.MeshStandardMaterial({
     color: '#e2dcd0',
     map: stoneTex,
     bumpMap: stoneBump,
+    roughnessMap: bridgeNeutralRough,
     bumpScale: 0.025,
     roughness: 0.82,
     envMapIntensity: 0.55,
@@ -1382,7 +1398,7 @@ function addRoadWaterBridges(roadGroup, data, builtRoads, roadMats, wettableList
       mat: sidewalkMat,
       kind: 'plaza',
       dryBump: stoneBump,
-      dryRough: null,
+      dryRough: bridgeNeutralRough,
       dryBumpScale: 0.025,
       dryRoughness: 0.82,
       dryColor: '#e2dcd0',
@@ -5003,13 +5019,14 @@ function createNightLightPools(group, data, junctions = []) {
     poolGroup.add(haze);
   }
 
-  // 估算：动态复用 5 盏近场 PointLight 追踪玩家/镜头周边最近路口，兼顾真实湿面受光与帧率
+  // 估算：动态复用 5 盏近场 PointLight 追踪玩家/镜头周边最近路口，独立挂载于外层 group 且常驻 visible=true，
+  // 白天仅置 intensity=0 以固定 Three.js 的 NUM_POINT_LIGHTS，避免切换时段触发全场景着色器同步重编译
   const MAX_POOL_LIGHTS = 5;
   const pointLights = [];
   for (let i = 0; i < MAX_POOL_LIGHTS; i += 1) {
     const pl = new THREE.PointLight('#ffad5c', 0, 48, 1.55);
-    pl.visible = false;
-    poolGroup.add(pl);
+    pl.visible = true;
+    group.add(pl);
     pointLights.push(pl);
   }
 
@@ -5024,7 +5041,6 @@ function createNightLightPools(group, data, junctions = []) {
     poolGroup.visible = activeNight;
     if (!activeNight) {
       for (const pl of pointLights) {
-        pl.visible = false;
         pl.intensity = 0;
       }
       return;
@@ -5070,7 +5086,6 @@ function createNightLightPools(group, data, junctions = []) {
     const activeCount = quality === 'low' ? 0 : quality === 'medium' ? 2 : MAX_POOL_LIGHTS;
     if (activeCount === 0 || anchors.length === 0) {
       for (const pl of pointLights) {
-        pl.visible = false;
         pl.intensity = 0;
       }
       return;
@@ -5095,9 +5110,7 @@ function createNightLightPools(group, data, junctions = []) {
           : (pick.tone === 'cool' ? '#56cef5' : '#ffad58');
         pl.color.set(colHex);
         pl.intensity = baseLightIntensity;
-        pl.visible = true;
       } else {
-        pl.visible = false;
         pl.intensity = 0;
       }
     }

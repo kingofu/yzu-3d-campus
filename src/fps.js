@@ -161,6 +161,10 @@ export function createFPSMode({ scene, camera, campus, controls, data = {}, onRu
   gunPivot.add(rifleVm.group, shotgunVm.group, meleeVm.group);
   gunPivot.visible = false;
   camera.add(gunPivot);
+  // 枪口爆闪点光源独立常驻于 camera（始终 visible=true，仅切换 intensity），避免首次开枪或切武器改变 NUM_POINT_LIGHTS
+  const muzzleLight = new THREE.PointLight('#ffd26b', 0, 12, 2);
+  muzzleLight.position.set(0.21, -0.15, -1.02);
+  camera.add(muzzleLight);
   if (!camera.parent) scene.add(camera);
 
   const fxGroup = new THREE.Group();
@@ -277,7 +281,7 @@ export function createFPSMode({ scene, camera, campus, controls, data = {}, onRu
 
   const raycaster = new THREE.Raycaster();
   const mods = {
-    dmgMult: 1.0,
+    dmgMult: 1.2,
     fireRateMult: 1.0,
     reloadMult: 1.0,
     magBonusRifle: 0,
@@ -298,20 +302,20 @@ export function createFPSMode({ scene, camera, campus, controls, data = {}, onRu
   };
 
   const weapons = {
-    rifle: { ammo: 30, reserve: 150 },
-    shotgun: { ammo: 6, reserve: 30 },
+    rifle: { ammo: 30, reserve: 210 },
+    shotgun: { ammo: 6, reserve: 42 },
     melee: { ammo: 0, reserve: 0 },
   };
 
   const state = {
     active: false,
     paused: false,
-    hp: 100,
-    maxHp: 100,
-    shield: 0,
-    maxShield: 50,
-    tacticalCharges: 2,
-    tacticalMax: 2,
+    hp: 140,
+    maxHp: 140,
+    shield: 40,
+    maxShield: 80,
+    tacticalCharges: 3,
+    tacticalMax: 3,
     tacticalRecharge: 0,
     lastGrade: 'B',
     weaponId: 'rifle',
@@ -610,7 +614,7 @@ export function createFPSMode({ scene, camera, campus, controls, data = {}, onRu
 
   function resetStats() {
     Object.assign(mods, {
-      dmgMult: 1.0,
+      dmgMult: 1.2,
       fireRateMult: 1.0,
       reloadMult: 1.0,
       magBonusRifle: 0,
@@ -636,11 +640,12 @@ export function createFPSMode({ scene, camera, campus, controls, data = {}, onRu
     bossSpawnedInStage = false;
     lastBossWave = 0;
     state.lastGrade = 'B';
-    state.maxHp = 100;
-    state.hp = 100;
-    state.shield = 0;
-    state.maxShield = 50;
-    state.tacticalCharges = 2;
+    state.maxHp = 140;
+    state.hp = 140;
+    state.shield = 40;
+    state.maxShield = 80;
+    state.tacticalCharges = 3;
+    state.tacticalMax = 3;
     state.tacticalRecharge = 0;
     state.weaponId = 'rifle';
     refillAllWeapons();
@@ -662,7 +667,7 @@ export function createFPSMode({ scene, camera, campus, controls, data = {}, onRu
     state.hitmarkerCritical = false;
     state.damageFlash = 0;
     state.sinceDamage = 0;
-    state.spawnProtectTimer = 2.8;
+    state.spawnProtectTimer = 4.0;
     state.invulnTimer = 0;
     state.triggerHeld = false;
     state.pendingChoices = null;
@@ -670,7 +675,8 @@ export function createFPSMode({ scene, camera, campus, controls, data = {}, onRu
     state.activeUpgrades = [];
     state.floatingDamages = [];
     for (const vm of Object.values(viewmodels)) if (vm.flash) vm.flash.visible = false;
-    setBanner('末日模式已激活（2.8 秒出生保护）：消灭丧尸，沿地标光柱搜寻强化！', 3.4);
+    muzzleLight.intensity = 0;
+    setBanner('末日模式已激活（4 秒出生保护）：消灭丧尸，沿地标光柱搜寻强化！', 3.4);
 
     clearCrates();
     for (let i = 0; i < 3; i += 1) spawnCrateAtUnusedSpot();
@@ -724,6 +730,7 @@ export function createFPSMode({ scene, camera, campus, controls, data = {}, onRu
         vm.group.visible = false;
         if (vm.flash) vm.flash.visible = false;
       }
+      muzzleLight.intensity = 0;
       controls?.setWalkPaused(false);
       controls?.setFpsSpeedMultiplier(1.0);
     }
@@ -748,7 +755,9 @@ export function createFPSMode({ scene, camera, campus, controls, data = {}, onRu
   function takeDamage(amount) {
     if (!state.active || state.gameOver || state.victory || state.paused || state.pendingChoices) return;
     if (state.spawnProtectTimer > 0 || state.invulnTimer > 0) return;
-    let finalAmt = mods.poisonResistTimer > 0 ? Math.max(2, Math.round(amount * 0.55)) : amount;
+    let finalAmt = mods.poisonResistTimer > 0
+      ? Math.max(2, Math.round(amount * 0.45))
+      : Math.max(2, Math.round(amount * 0.72));
     if (state.shield > 0) {
       const absorbed = Math.min(state.shield, finalAmt);
       state.shield -= absorbed;
@@ -757,7 +766,7 @@ export function createFPSMode({ scene, camera, campus, controls, data = {}, onRu
     state.hp = Math.max(0, state.hp - finalAmt);
     state.damageFlash = 0.48;
     state.sinceDamage = 0;
-    state.invulnTimer = 0.35;
+    state.invulnTimer = 0.55;
     playHurtSound();
     if (state.hp <= 0) {
       state.gameOver = true;
@@ -1028,6 +1037,8 @@ export function createFPSMode({ scene, camera, campus, controls, data = {}, onRu
     if (vm.flash) {
       vm.flash.visible = true;
       vm.flash.rotation.z = Math.random() * Math.PI * 2;
+      muzzleLight.color.set(state.weaponId === 'shotgun' ? '#ffae52' : '#ffd26b');
+      muzzleLight.intensity = state.weaponId === 'shotgun' ? 8.0 : 5.5;
       state.flashTimer = 0.05;
     }
 
@@ -1095,6 +1106,7 @@ export function createFPSMode({ scene, camera, campus, controls, data = {}, onRu
       state.flashTimer -= stepDt;
       if (state.flashTimer <= 0) {
         for (const vm of Object.values(viewmodels)) if (vm.flash) vm.flash.visible = false;
+        muzzleLight.intensity = 0;
       }
     }
 
@@ -1111,8 +1123,8 @@ export function createFPSMode({ scene, camera, campus, controls, data = {}, onRu
     }
 
     state.sinceDamage += stepDt;
-    if (state.sinceDamage > 10.0 && state.hp < state.maxHp) {
-      state.hp = Math.min(state.maxHp, state.hp + 0.8 * stepDt);
+    if (state.sinceDamage > 6.0 && state.hp < state.maxHp) {
+      state.hp = Math.min(state.maxHp, state.hp + 2.5 * stepDt);
     }
 
     if (state.reloading) {
@@ -1141,8 +1153,8 @@ export function createFPSMode({ scene, camera, campus, controls, data = {}, onRu
       if (dist <= 2.65) {
         fxGroup.remove(crate.mesh.group);
         activeCrates.splice(i, 1);
-        crateRespawnQueue.push(22.0);
-        state.hp = Math.min(state.maxHp, state.hp + Math.round(22 * healFactor));
+        crateRespawnQueue.push(15.0);
+        state.hp = Math.min(state.maxHp, state.hp + Math.round(35 * healFactor));
         state.tacticalCharges = Math.min(state.tacticalMax, state.tacticalCharges + 1);
         refillAllWeapons();
         playChimeSound(false);
@@ -1258,11 +1270,14 @@ export function createFPSMode({ scene, camera, campus, controls, data = {}, onRu
           setBanner(d.msg || `${d.name}：已注射抗毒血清，恢复生命并减伤 15 秒！`, 3.2);
         } else if (d.type === 'canteen_boost') {
           state.hp = Math.min(state.maxHp, state.hp + Math.round(45 * healFactor));
+          if (specialMechs.has('canteen_boost')) {
+            state.shield = Math.min(state.maxShield, state.shield + 20);
+          }
           state.tacticalCharges = Math.min(state.tacticalMax, state.tacticalCharges + 1);
-          mods.boostSpeedTimer = 10;
+          mods.boostSpeedTimer = specialMechs.has('canteen_boost') ? 14 : 10;
           syncSpeed();
           refillAllWeapons();
-          setBanner(d.msg || `${d.name}能量补给：满弹回血并激活 10 秒移速增幅！`, 3.2);
+          setBanner(d.msg || `${d.name}能量补给：满弹回血并激活移速增幅！`, 3.2);
         }
       }
     }
@@ -1401,6 +1416,7 @@ export function createFPSMode({ scene, camera, campus, controls, data = {}, onRu
       clearTransientFx();
       scene.remove(fxGroup);
       disposeObject3D(fxGroup);
+      camera.remove(muzzleLight);
       camera.remove(gunPivot);
       disposeObject3D(gunPivot);
       sparkGeo.dispose();

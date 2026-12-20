@@ -394,10 +394,6 @@ function buildStarMuzzleFlash(colorHex = '#ffd26b', scale = 1.0) {
   const halo = new THREE.Mesh(new THREE.PlaneGeometry(0.32 * scale, 0.32 * scale), haloMat);
   grp.add(halo);
 
-  const flashLight = new THREE.PointLight(colorHex, 5.5 * scale, 12, 2);
-  flashLight.position.set(0, 0.02, -0.06);
-  grp.add(flashLight);
-
   grp.visible = false;
   return grp;
 }

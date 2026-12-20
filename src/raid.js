@@ -127,6 +127,10 @@ export function createDawnRaidMode({ scene, camera, campus, controls, data = {},
   gunPivot.add(rifleVm.group, shotgunVm.group, meleeVm.group);
   gunPivot.visible = false;
   camera.add(gunPivot);
+  // 枪口爆闪点光源独立常驻于 camera（始终 visible=true，仅切换 intensity），避免首次开枪或切武器改变 NUM_POINT_LIGHTS
+  const muzzleLight = new THREE.PointLight('#ffd26b', 0, 12, 2);
+  muzzleLight.position.set(0.21, -0.15, -1.02);
+  camera.add(muzzleLight);
   if (!camera.parent) scene.add(camera);
 
   const fxGroup = new THREE.Group();
@@ -469,7 +473,7 @@ export function createDawnRaidMode({ scene, camera, campus, controls, data = {},
     }
     state.hp = Math.max(0, state.hp - finalAmt);
     state.damageFlash = 0.45;
-    state.invulnTimer = 0.35;
+    state.invulnTimer = 0.45;
     playHurtSound();
     if (state.hp <= 0) {
       finalizeRaid(false, '生命归零撤离失败！仅保留裤袋安全格内物资。');
@@ -641,6 +645,8 @@ export function createDawnRaidMode({ scene, camera, campus, controls, data = {},
     if (vm.flash && !state.hasSuppressor) {
       vm.flash.visible = true;
       vm.flash.rotation.z = Math.random() * Math.PI * 2;
+      muzzleLight.color.set(state.weaponId === 'shotgun' ? '#ffae52' : '#ffd26b');
+      muzzleLight.intensity = state.weaponId === 'shotgun' ? 8.0 : 5.5;
       state.flashTimer = 0.05;
     }
     let anyHit = false;
@@ -744,6 +750,7 @@ export function createDawnRaidMode({ scene, camera, campus, controls, data = {},
     state.hitmarkerCritical = false;
     state.damageFlash = 0;
     for (const vm of Object.values(viewmodels)) if (vm.flash) vm.flash.visible = false;
+    muzzleLight.intensity = 0;
 
     clearTransientFx();
 
@@ -766,7 +773,7 @@ export function createDawnRaidMode({ scene, camera, campus, controls, data = {},
     syncViewmodelVisibility();
     syncPauseState();
     bindLifeCallbacks();
-    setBanner(`${chapterLabel} 已部署（2.8 秒出生保护）：搜刮物资箱并前往绿色撤离通道！`, 3.6);
+    setBanner(`${chapterLabel} 已部署（2.8 秒保护）：贵重物优先放入安全格，按 Q 饮用酸奶回血续航！`, 4.2);
   }
 
   function setActive(nextActive) {
@@ -779,7 +786,7 @@ export function createDawnRaidMode({ scene, camera, campus, controls, data = {},
       campus.life.setRaidMode?.(true, controls.getPlayerPos(), {
         stealth: true,
         detectRange: 23 * alertMult,
-        speedScale: 1.08,
+        speedScale: 0.95,
         activeLimit: activeZombieLimit,
       });
     } else {
@@ -803,6 +810,7 @@ export function createDawnRaidMode({ scene, camera, campus, controls, data = {},
         vm.group.visible = false;
         if (vm.flash) vm.flash.visible = false;
       }
+      muzzleLight.intensity = 0;
       campus.life.setRaidMode?.(false);
       controls?.setWalkPaused(false);
       controls?.setFpsSpeedMultiplier(1.0);
@@ -849,7 +857,10 @@ export function createDawnRaidMode({ scene, camera, campus, controls, data = {},
     if (state.hitmarkerTimer > 0) state.hitmarkerTimer -= stepDt;
     if (state.flashTimer > 0) {
       state.flashTimer -= stepDt;
-      if (state.flashTimer <= 0) for (const vm of Object.values(viewmodels)) if (vm.flash) vm.flash.visible = false;
+      if (state.flashTimer <= 0) {
+        for (const vm of Object.values(viewmodels)) if (vm.flash) vm.flash.visible = false;
+        muzzleLight.intensity = 0;
+      }
     }
     if (state.paused || state.finished) return;
 
@@ -1194,6 +1205,7 @@ export function createDawnRaidMode({ scene, camera, campus, controls, data = {},
       for (const c of containers) fxGroup.remove(c.mesh.group);
       scene.remove(fxGroup);
       disposeObject3D(fxGroup);
+      camera.remove(muzzleLight);
       camera.remove(gunPivot);
       disposeObject3D(gunPivot);
       sparkGeo.dispose();

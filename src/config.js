@@ -224,7 +224,6 @@ export const LIGHTING_PRESETS = {
     cloudShadowColor: '#8ba9cc',
     waterShallow: '#58c4ba',
     waterDeep: '#26789c',
-    tiltShift: 0.24,
   },
   morning: {
     label: '清朗晨光',
@@ -257,7 +256,6 @@ export const LIGHTING_PRESETS = {
     cloudShadowColor: '#9ab4cf',
     waterShallow: '#64ccc2',
     waterDeep: '#2e84a8',
-    tiltShift: 0.22,
   },
   dusk: {
     label: '暮色霞光',
@@ -290,7 +288,6 @@ export const LIGHTING_PRESETS = {
     cloudShadowColor: '#524468',
     waterShallow: '#427688',
     waterDeep: '#1c4260',
-    tiltShift: 0.22,
   },
   dawn: {
     label: '凌晨潜行',
@@ -324,7 +321,6 @@ export const LIGHTING_PRESETS = {
     cloudShadowColor: '#0b1420',
     waterShallow: '#132d3b',
     waterDeep: '#07131e',
-    tiltShift: 0.0,
   },
   apocalypse: {
     label: '末日废土',
@@ -358,7 +354,6 @@ export const LIGHTING_PRESETS = {
     cloudShadowColor: '#1d1414',
     waterShallow: '#2a2624',
     waterDeep: '#121010',
-    tiltShift: 0.0,
   },
 };
 

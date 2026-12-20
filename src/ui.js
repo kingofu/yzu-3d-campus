@@ -166,7 +166,6 @@ export function setupUI({
   const campusSelect = document.getElementById('校区切换');
   const floatingCampusSelect = document.getElementById('悬浮校区切换');
   const floatingOpenNavBtn = document.getElementById('悬浮展开导览');
-  const tiltShiftBtn = document.getElementById('切换移轴');
   const soundBtn = document.getElementById('切换音效');
   const cinemaBtn = document.getElementById('纯粹观景');
   const exitCinemaBtn = document.getElementById('退出观景');
@@ -2513,16 +2512,6 @@ export function setupUI({
     labelsBtn.classList.toggle('激活', labelsVisible);
     labelsBtn.textContent = labelsVisible ? '地标铭牌' : '铭牌已关';
   });
-
-  // --- 微缩移轴景深开关 ---
-  if (tiltShiftBtn && sceneApi.setTiltShiftEnabled) {
-    tiltShiftBtn.classList.toggle('激活', Boolean(sceneApi.getTiltShiftEnabled?.()));
-    on(tiltShiftBtn, 'click', () => {
-      const next = sceneApi.setTiltShiftEnabled(!sceneApi.getTiltShiftEnabled());
-      tiltShiftBtn.classList.toggle('激活', next);
-      showToast(next ? '已开启鸟瞰微缩移轴景深' : '已关闭移轴景深', 1500);
-    });
-  }
 
   // --- 程序化校园环境音开关 ---
   if (soundBtn && soundscape) {

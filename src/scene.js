@@ -230,6 +230,22 @@ export function createScene(container, campusCenter = { x: -48, z: 15 }, span = 
 
   const pmremGenerator = new THREE.PMREMGenerator(renderer);
   const envCache = new Map();
+  // 首屏稳定后按空闲帧分批预热常用时段 PMREM，消除首次点击霞光/午夜/凌晨的同步烘培卡顿
+  const prewarmQueue = ['dusk', 'apocalypse', 'dawn', 'morning'];
+  const scheduleIdle = typeof window.requestIdleCallback === 'function'
+    ? (fn) => window.requestIdleCallback(fn, { timeout: 1200 })
+    : (fn) => window.setTimeout(fn, 180);
+  function runNextEnvPrewarm() {
+    while (prewarmQueue.length > 0) {
+      const k = prewarmQueue.shift();
+      if (!envCache.has(k) && LIGHTING_PRESETS[k]) {
+        envCache.set(k, createSkyEnvMap(pmremGenerator, renderer, LIGHTING_PRESETS[k], k));
+        break;
+      }
+    }
+    if (prewarmQueue.length > 0) scheduleIdle(runNextEnvPrewarm);
+  }
+  window.setTimeout(() => scheduleIdle(runNextEnvPrewarm), 700);
   const postProcessor = createPostProcessor(renderer);
 
   const skyDome = createSkyDome();
@@ -277,8 +293,6 @@ export function createScene(container, campusCenter = { x: -48, z: 15 }, span = 
   let currentPreset = LIGHTING_PRESETS.afternoon;
   const shadowFocus = { active: false, x: 0, z: 0, half: shadowHalf };
   let qualityTier = 'high';
-  let tiltShiftEnabled = true;
-  let currentTiltShift = 0.0;
 
   function applyFogRange(isFirstPerson = shadowFocus.active) {
     const p = currentPreset || LIGHTING_PRESETS.afternoon;
@@ -434,41 +448,19 @@ export function createScene(container, campusCenter = { x: -48, z: 15 }, span = 
     scene.environment = envRt.texture;
     scene.environmentIntensity = p.envIntensity ?? 0.7;
 
-    const targetTilt = (tiltShiftEnabled && !shadowFocus.active && qualityTier !== 'low')
-      ? (p.tiltShift ?? 0)
-      : 0;
-    currentTiltShift = targetTilt;
     postProcessor.setParams({
       bloomStrength: p.bloomStrength ?? 0.18,
       bloomThreshold: p.bloomThreshold ?? 1.0,
       exposure: p.exposure ?? 1.04,
       vignette: p.vignette ?? 0.16,
-      tiltShift: targetTilt,
       gradeTint: p.gradeTint ?? '#ffffff',
     });
 
     for (const cb of listeners) cb(p, key);
   }
 
-  function updateAtmosphere(elapsed, isFirstPerson = false) {
+  function updateAtmosphere(elapsed) {
     skyDome.material.uniforms.uTime.value = elapsed;
-    const targetTilt = (tiltShiftEnabled && !isFirstPerson && qualityTier !== 'low')
-      ? (currentPreset?.tiltShift ?? 0)
-      : 0;
-    if (Math.abs(currentTiltShift - targetTilt) > 0.002) {
-      currentTiltShift += (targetTilt - currentTiltShift) * 0.08;
-      postProcessor.setTiltShift(currentTiltShift);
-    }
-  }
-
-  function setTiltShiftEnabled(flag) {
-    tiltShiftEnabled = Boolean(flag);
-    const targetTilt = (tiltShiftEnabled && !shadowFocus.active && qualityTier !== 'low')
-      ? (currentPreset?.tiltShift ?? 0)
-      : 0;
-    currentTiltShift = targetTilt;
-    postProcessor.setTiltShift(targetTilt);
-    return tiltShiftEnabled;
   }
 
   setTimeOfDay('afternoon');
@@ -500,8 +492,6 @@ export function createScene(container, campusCenter = { x: -48, z: 15 }, span = 
     getQuality: () => qualityTier,
     getCurrentPresetKey: () => currentPresetKey,
     getCurrentPreset: () => currentPreset,
-    setTiltShiftEnabled,
-    getTiltShiftEnabled: () => tiltShiftEnabled,
     updateAtmosphere,
     updateShadowFocus,
     renderFrame,

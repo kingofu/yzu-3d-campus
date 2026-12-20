@@ -2165,15 +2165,15 @@ export function createCampusLife(parentGroup, data, pickables, bounds = null, br
       bz = pick[1];
     }
     const m = bossPed.model;
-    bossPed.maxHp = Math.round(1050 + waveNum * 260);
+    bossPed.maxHp = Math.round(780 + waveNum * 180);
     bossPed.hp = bossPed.maxHp;
     bossPed.alive = true;
     bossPed.deadTimer = 0;
     bossPed.hitFlash = 0;
     bossPed.slowTimer = 0;
-    bossPed.attackCooldown = 0.8;
-    bossPed.slamCooldown = 3.6;
-    bossPed.zombieSpeed = Math.min(5.6, 4.15 + (waveNum - 1) * 0.22);
+    bossPed.attackCooldown = 1.1;
+    bossPed.slamCooldown = 4.6;
+    bossPed.zombieSpeed = Math.min(4.6, 3.45 + (waveNum - 1) * 0.16);
     m.root.position.set(bx, getGroundY(bx, bz), bz);
     m.root.rotation.set(0, rand() * Math.PI * 2, 0);
     m.body.scale.setScalar(m.origScale);
@@ -2228,48 +2228,52 @@ export function createCampusLife(parentGroup, data, pickables, bounds = null, br
     m.bruteArmor.visible = false;
     m.bomberSacs.visible = false;
 
-    const waveBoost = 1 + Math.min(1.4, (apocalypseWave - 1) * 0.18);
-    const waveSpeedMult = 1 + Math.min(0.28, (apocalypseWave - 1) * 0.045);
+    const isApocalypseOnly = !raidStealthMode;
+    const waveBoost = 1 + Math.min(isApocalypseOnly ? 1.0 : 1.4, (apocalypseWave - 1) * (isApocalypseOnly ? 0.12 : 0.18));
+    const waveSpeedMult = 1 + Math.min(isApocalypseOnly ? 0.2 : 0.28, (apocalypseWave - 1) * (isApocalypseOnly ? 0.032 : 0.045));
+    const hpScale = isApocalypseOnly ? 0.78 : 1.0;
+    const speedScale = isApocalypseOnly ? 0.82 : 1.0;
+    const intervalScale = isApocalypseOnly ? 1.25 : 1.0;
     if (variant === 'runner') {
       ped.variantLabel = '疾行感染者';
-      ped.maxHp = Math.round(85 * waveBoost);
-      ped.zombieSpeed = (6.65 + rand() * 1.35) * waveSpeedMult; // 估算：高速突袭变体，超过战斗步行速度
+      ped.maxHp = Math.round(85 * waveBoost * hpScale);
+      ped.zombieSpeed = (6.65 + rand() * 1.35) * waveSpeedMult * speedScale; // 估算：高速突袭变体，超过战斗步行速度
       ped.skinColor = '#a3bd4b';
       ped.knockMult = 1.05;
       ped.attackDamage = 12;
-      ped.attackInterval = 0.68;
+      ped.attackInterval = 0.68 * intervalScale;
       m.body.scale.set(0.90 * baseS, 0.96 * baseS, 0.90 * baseS);
       m.zEyeMat.color.set('#ffae2b');
     } else if (variant === 'brute') {
       ped.variantLabel = '重装巨汉';
-      ped.maxHp = Math.round(360 * waveBoost);
-      ped.zombieSpeed = (2.65 + rand() * 0.55) * waveSpeedMult; // 估算：重甲坦克变体
+      ped.maxHp = Math.round(360 * waveBoost * hpScale);
+      ped.zombieSpeed = (2.65 + rand() * 0.55) * waveSpeedMult * speedScale; // 估算：重甲坦克变体
       ped.skinColor = '#495d52';
       ped.knockMult = 0.22;
       ped.attackDamage = 30;
-      ped.attackInterval = 1.30;
+      ped.attackInterval = 1.30 * intervalScale;
       m.body.scale.set(1.38 * baseS, 1.32 * baseS, 1.38 * baseS);
       m.zEyeMat.color.set('#ff2b8a');
       m.bruteArmor.visible = true;
     } else if (variant === 'bomber') {
       ped.variantLabel = '毒爆体';
-      ped.maxHp = Math.round(110 * waveBoost);
-      ped.zombieSpeed = (4.10 + rand() * 0.80) * waveSpeedMult; // 估算：中高速逼近自爆
+      ped.maxHp = Math.round(110 * waveBoost * hpScale);
+      ped.zombieSpeed = (4.10 + rand() * 0.80) * waveSpeedMult * speedScale; // 估算：中高速逼近自爆
       ped.skinColor = '#557e3f';
       ped.knockMult = 0.85;
       ped.attackDamage = 22;
-      ped.attackInterval = 0.98;
+      ped.attackInterval = 0.98 * intervalScale;
       m.body.scale.set(1.08 * baseS, 1.02 * baseS, 1.08 * baseS);
       m.zEyeMat.color.set('#b6ff38');
       m.bomberSacs.visible = true;
     } else {
       ped.variantLabel = '普通感染者';
-      ped.maxHp = Math.round(115 * waveBoost);
-      ped.zombieSpeed = (3.25 + rand() * 1.15) * waveSpeedMult;
+      ped.maxHp = Math.round(115 * waveBoost * hpScale);
+      ped.zombieSpeed = (3.25 + rand() * 1.15) * waveSpeedMult * speedScale;
       ped.skinColor = '#6b8a57';
       ped.knockMult = 0.92;
       ped.attackDamage = 15;
-      ped.attackInterval = 1.05;
+      ped.attackInterval = 1.05 * intervalScale;
       m.body.scale.setScalar(baseS);
       m.zEyeMat.color.set('#ff3428');
     }
