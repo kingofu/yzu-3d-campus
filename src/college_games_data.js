@@ -348,7 +348,7 @@ export const COLLEGE_GAMES = [
     variant: 'grid',
     subType: 'water',
     matchBuildings: ['022水利行政楼', '050水文大厅', '021水工试验大厅', '泵站实验楼'],
-    reward: { catFood: 1, unlockEgg: 'egg_jyn_dayu', sticker: { id: 'stk_jyn_water', title: '大禹治水标尺章', badge: '🌊 水利引流' } },
+    reward: { catFood: 1, unlockEgg: 'egg_jyn_hydro', sticker: { id: 'stk_jyn_water', title: '大禹治水标尺章', badge: '🌊 水利引流' } },
     config: {
       rows: 3,
       cols: 4,
@@ -360,7 +360,7 @@ export const COLLEGE_GAMES = [
         { type: 'block' }, { type: 'straight', rot: 1 }, { type: 'tee', rot: 2 }, { type: 'corner', rot: 1 },
         { type: 'corner', rot: 2 }, { type: 'corner', rot: 2 }, { type: 'straight', rot: 0 }, { type: 'straight', rot: 0 },
       ],
-      hintText: '提示：从左上水平引向右上方拐弯，经中列直下再向右直通右下泵站。',
+      hintText: '提示：从左上(第1行第1列)水平引至第1行第2列拐角向下，经第2行第2列直管到第3行第2列拐角右转，再水平直通右下泵站。',
       successNote: '全渠蓄水畅通，流量稳稳达标！触发「大禹传人水文标尺」共鸣。',
     },
   },
@@ -579,7 +579,7 @@ export const COLLEGE_GAMES = [
       yogurt: 1,
       catFood: 1,
       unlockEgg: 'egg_yzj_michelin',
-      dishName: '金裹银扬州炒饭（烹饪秘方）',
+      dishName: '东方米其林',
       sticker: { id: 'stk_yzj_cook', title: '金裹银扬州炒饭', badge: '🍳 淮扬掌勺' },
     },
     config: {

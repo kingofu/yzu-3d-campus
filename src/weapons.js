@@ -1,6 +1,7 @@
 // 共享第一人称武器视图模型、战术信标/物资箱网格与噪声滤波 Web Audio 枪声音效合成。
 import * as THREE from 'three';
 import { getSoftGlowTexture } from './textures.js';
+import { getSharedSfxAudioContext } from './audio.js';
 
 export const WEAPON_DEFS = {
   rifle: {
@@ -453,7 +454,6 @@ export function buildRifleViewmodel() {
     color: '#6ec8d8',
     roughness: 0.04,
     metalness: 0.1,
-    transmission: 0.25,
     transparent: true,
     opacity: 0.34,
     envMapIntensity: 2.4,
@@ -831,19 +831,17 @@ export function createWeaponAudio() {
   let noiseBuffer = null;
 
   function ensureAudio() {
-    if (audioCtx) {
-      if (audioCtx.state === 'suspended') audioCtx.resume().catch(() => {});
-      return audioCtx;
-    }
-    const Ctor = window.AudioContext || window.webkitAudioContext;
-    if (!Ctor) return null;
-    audioCtx = new Ctor();
-    // 预生成 1.5 秒白噪声缓冲供枪声/爆炸/上膛滤波复用
-    const length = Math.floor(audioCtx.sampleRate * 1.5);
-    noiseBuffer = audioCtx.createBuffer(1, length, audioCtx.sampleRate);
-    const data = noiseBuffer.getChannelData(0);
-    for (let i = 0; i < length; i += 1) {
-      data[i] = Math.random() * 2 - 1;
+    const ctx = getSharedSfxAudioContext();
+    if (!ctx) return null;
+    if (audioCtx !== ctx || !noiseBuffer) {
+      audioCtx = ctx;
+      // 预生成 1.5 秒白噪声缓冲供枪声/爆炸/上膛滤波复用
+      const length = Math.floor(audioCtx.sampleRate * 1.5);
+      noiseBuffer = audioCtx.createBuffer(1, length, audioCtx.sampleRate);
+      const data = noiseBuffer.getChannelData(0);
+      for (let i = 0; i < length; i += 1) {
+        data[i] = Math.random() * 2 - 1;
+      }
     }
     return audioCtx;
   }

@@ -81,12 +81,18 @@ export function loadDawnStash() {
   try {
     const raw = window.localStorage.getItem(DAWN_STASH_STORAGE_KEY);
     const parsed = raw ? JSON.parse(raw) : {};
+    const safeParsed = parsed && typeof parsed === 'object' && !Array.isArray(parsed) ? parsed : {};
+    const safeRecords = safeParsed.records && typeof safeParsed.records === 'object' && !Array.isArray(safeParsed.records)
+      ? safeParsed.records
+      : {};
     return {
-      credits: typeof parsed.credits === 'number' ? parsed.credits : 650,
-      purchased: Array.isArray(parsed.purchased) ? parsed.purchased : [],
-      equipped: Array.isArray(parsed.equipped) ? parsed.equipped : [],
-      completedChapters: Array.isArray(parsed.completedChapters) ? parsed.completedChapters : [],
-      records: parsed.records || {},
+      credits: typeof safeParsed.credits === 'number' && Number.isFinite(safeParsed.credits) && safeParsed.credits >= 0
+        ? safeParsed.credits
+        : 650,
+      purchased: Array.isArray(safeParsed.purchased) ? safeParsed.purchased : [],
+      equipped: Array.isArray(safeParsed.equipped) ? safeParsed.equipped : [],
+      completedChapters: Array.isArray(safeParsed.completedChapters) ? safeParsed.completedChapters : [],
+      records: safeRecords,
     };
   } catch {
     return { credits: 650, purchased: [], equipped: [], completedChapters: [], records: {} };
@@ -195,9 +201,29 @@ export function createDawnRaidMode({ scene, camera, campus, controls, data = {},
   const sparks = [];
   const projectiles = [];
   const sparkGeo = new THREE.BoxGeometry(0.09, 0.09, 0.09);
+  sparkGeo.userData.shared = true;
   const projGeo = new THREE.SphereGeometry(0.18, 10, 10);
+  projGeo.userData.shared = true;
   const projMat = new THREE.MeshStandardMaterial({ color: '#38bdf8', emissive: '#0ea5e9', emissiveIntensity: 0.9, roughness: 0.25 });
+  projMat.userData.shared = true;
   const raycaster = new THREE.Raycaster();
+
+  function clearTransientFx() {
+    for (const t of tracers) {
+      fxGroup.remove(t.line);
+      if (!t.line.geometry.userData?.shared) t.line.geometry.dispose();
+      if (!t.line.material.userData?.shared) t.line.material.dispose();
+    }
+    tracers.length = 0;
+    for (const s of sparks) {
+      fxGroup.remove(s.mesh);
+      if (!s.mesh.geometry.userData?.shared) s.mesh.geometry.dispose();
+      if (!s.mesh.material.userData?.shared) s.mesh.material.dispose();
+    }
+    sparks.length = 0;
+    for (const p of projectiles) fxGroup.remove(p.mesh);
+    projectiles.length = 0;
+  }
 
   let uidCounter = 1;
   const makeLoot = (tpl) => ({ ...tpl, uid: `loot_${uidCounter++}` });
@@ -306,12 +332,13 @@ export function createDawnRaidMode({ scene, camera, campus, controls, data = {},
   }
 
   function switchWeapon(nextId) {
-    if (!state.active || state.finished || !WEAPON_DEFS[nextId]) return;
+    if (!state.active || state.finished || state.paused || !WEAPON_DEFS[nextId]) return;
     if (state.weaponId === nextId) return;
     state.weaponId = nextId;
     state.reloading = false;
     state.reloadTimer = 0;
     state.fireCooldown = 0.16;
+    state.meleeSwingTimer = 0;
     state.triggerHeld = false;
     syncViewmodelVisibility();
   }
@@ -450,6 +477,7 @@ export function createDawnRaidMode({ scene, camera, campus, controls, data = {},
   }
 
   function recordKill(isHead, variantLabel, fromMelee = false) {
+    if (!state.active || state.finished) return;
     state.kills += 1;
     if (isHead) state.headshots += 1;
     const heavyScavenge = fromMelee || variantLabel === '重装巨汉' || variantLabel === '变异重装督察';
@@ -458,7 +486,7 @@ export function createDawnRaidMode({ scene, camera, campus, controls, data = {},
       const keyTpl = LOOT_TABLE.blue.find((x) => x.tier === 'key');
       if (keyTpl && !hasKeycard()) {
         const res = packLootItem(makeLoot(keyTpl));
-        setBanner(`击败「${variantLabel}」缴获「校园通用门禁卡」（已放入${res === 'secure' ? '安全格' : '背包'}）！`, 3.2);
+        setBanner(`击败「${variantLabel}」缴获「校园通用门禁卡」（已放入${res === 'secure' ? '安全格' : res === 'backpack' ? '背包' : '暂存栏'}）！`, 3.2);
       }
     }
   }
@@ -474,6 +502,7 @@ export function createDawnRaidMode({ scene, camera, campus, controls, data = {},
       }
     });
     campus.life.setOnCatAttackZombie?.(({ catName, x, y, z, dmg, killed, variantLabel }) => {
+      if (!state.active || state.finished) return;
       pushFloatingDamage(x, y + 0.35, z, `${catName} -${dmg}`, killed ? 'crit' : 'body');
       if (killed) recordKill(false, variantLabel);
     });
@@ -572,6 +601,7 @@ export function createDawnRaidMode({ scene, camera, campus, controls, data = {},
       let hitAny = false;
       let hitCrit = false;
       for (const ped of campus.life.pedestrians.values()) {
+        if (state.finished) break;
         if (!ped.alive) continue;
         const pz = ped.model.root.position;
         const dx = pz.x - camera.position.x;
@@ -580,13 +610,22 @@ export function createDawnRaidMode({ scene, camera, campus, controls, data = {},
         if (dist > def.range) continue;
         const dot = dist < 0.8 ? 1 : (dx / dist) * forward.x + (dz / dist) * forward.z;
         if (dot < 0.42) continue;
-        const dmg = Math.abs(camera.rotation.x) < 0.16 && Math.random() < 0.35 ? def.dmgHead : def.dmgBody;
+
+        // 检查墙体遮挡，防止隔墙挥击命中
+        const toZombie = new THREE.Vector3(dx, -0.5, dz).normalize();
+        raycaster.set(camera.position, toZombie);
+        raycaster.far = dist;
+        const wallHits = raycaster.intersectObjects(obstacleMeshes, false);
+        if (wallHits.length > 0 && wallHits[0].distance < dist - 0.3) continue;
+
+        const isHead = Math.abs(camera.rotation.x) < 0.16 && Math.random() < 0.35;
+        const dmg = isHead ? def.dmgHead : def.dmgBody;
         const res = campus.life.damageZombie(ped.id, dmg, new THREE.Vector3(dx, 0, dz).normalize(), { knockDist: def.knock, playerPos: { x: camera.position.x, z: camera.position.z } });
         if (res.hit) {
           hitAny = true;
-          if (res.killed) hitCrit = true;
-          pushFloatingDamage(pz.x, pz.y + 1.65, pz.z, `-${dmg}`, res.killed ? 'crit' : 'body');
-          if (res.killed) recordKill(false, res.variantLabel, true);
+          if (isHead || res.killed) hitCrit = true;
+          pushFloatingDamage(pz.x, pz.y + 1.65, pz.z, isHead ? `重击 -${dmg}` : `-${dmg}`, isHead || res.killed ? 'crit' : 'body');
+          if (res.killed) recordKill(isHead, res.variantLabel, true);
         }
       }
       if (hitAny) {
@@ -608,6 +647,7 @@ export function createDawnRaidMode({ scene, camera, campus, controls, data = {},
     let anyCrit = false;
     const tracerColor = state.weaponId === 'shotgun' ? '#ffbb66' : '#ffe599';
     for (let i = 0; i < def.pellets; i += 1) {
+      if (state.finished) break;
       const r = fireSingleRay(def.spread, def.dmgBody, def.dmgHead, def.knock, def.range, tracerColor);
       if (r.hit) anyHit = true;
       if (r.crit) anyCrit = true;
@@ -639,17 +679,20 @@ export function createDawnRaidMode({ scene, camera, campus, controls, data = {},
     return true;
   }
 
-  function drinkYogurt(yogurtName = '深夜扬大酸奶') {
-    if (!state.active || state.finished) return;
+  function drinkYogurt(yogurtName = '深夜扬大酸奶', { fromBag = false } = {}) {
+    if (!state.active || state.finished || (state.paused && !fromBag)) return false;
     state.hp = Math.min(state.maxHp, state.hp + 34);
     state.shield = Math.min(state.maxShield, state.shield + 20);
     state.yogurtSurgeTimer = 10;
     weapons.rifle.ammo = WEAPON_DEFS.rifle.magBase;
     weapons.shotgun.ammo = WEAPON_DEFS.shotgun.magBase;
+    state.reloading = false;
+    state.reloadTimer = 0;
     addAmmo(45, 8);
     syncSpeed();
     setBanner(`饮用「${yogurtName}」：回血 +34、护盾 +20、补充弹药并 10 秒无视负重！`, 3.0);
     playChimeSound(false);
+    return true;
   }
 
   function resetStats() {
@@ -692,9 +735,17 @@ export function createDawnRaidMode({ scene, camera, campus, controls, data = {},
     state.activeBox = null;
     state.activeExtract = null;
     state.floatingDamages = [];
+    state.triggerHeld = false;
+    state.fireCooldown = 0;
+    state.meleeSwingTimer = 0;
+    state.flashTimer = 0;
+    state.recoil = 0;
+    state.hitmarkerTimer = 0;
+    state.hitmarkerCritical = false;
+    state.damageFlash = 0;
+    for (const vm of Object.values(viewmodels)) if (vm.flash) vm.flash.visible = false;
 
-    for (const p of projectiles) fxGroup.remove(p.mesh);
-    projectiles.length = 0;
+    clearTransientFx();
 
     for (const c of containers) {
       c.opened = false;
@@ -738,9 +789,15 @@ export function createDawnRaidMode({ scene, camera, campus, controls, data = {},
       for (const c of containers) c.mesh.group.visible = false;
       for (const z of curfewZones) z.beacon.group.visible = false;
       for (const ext of extracts) ext.beacon.group.visible = false;
-      for (const p of projectiles) fxGroup.remove(p.mesh);
-      projectiles.length = 0;
+      clearTransientFx();
       state.paused = false;
+      state.fireCooldown = 0;
+      state.meleeSwingTimer = 0;
+      state.flashTimer = 0;
+      state.recoil = 0;
+      state.hitmarkerTimer = 0;
+      state.hitmarkerCritical = false;
+      state.damageFlash = 0;
       state.floatingDamages = [];
       for (const vm of Object.values(viewmodels)) {
         vm.group.visible = false;
@@ -753,7 +810,7 @@ export function createDawnRaidMode({ scene, camera, campus, controls, data = {},
   }
 
   function update(dt, elapsed, isMoving = false) {
-    const stepDt = Math.min(dt || 0.016, 0.06);
+    const stepDt = Math.max(0, Math.min(Number.isFinite(dt) ? dt : 0.016, 0.06));
     for (let i = tracers.length - 1; i >= 0; i -= 1) {
       const t = tracers[i];
       t.age += stepDt;
@@ -823,7 +880,10 @@ export function createDawnRaidMode({ scene, camera, campus, controls, data = {},
         w.reserve -= load;
       }
     }
-    if (state.triggerHeld && WEAPON_DEFS[state.weaponId].auto && !state.reloading) fireOnce();
+    if (state.triggerHeld && WEAPON_DEFS[state.weaponId].auto && !state.reloading) {
+      fireOnce();
+      if (state.finished) return;
+    }
 
     // 第四章早八死线倒计时与末期铃声狂暴
     if (timeLimitSec !== null) {
@@ -852,23 +912,43 @@ export function createDawnRaidMode({ scene, camera, campus, controls, data = {},
     for (let i = projectiles.length - 1; i >= 0; i -= 1) {
       const p = projectiles[i];
       p.life -= stepDt;
+      const prevPos = p.mesh.position.clone();
       p.vy -= 18 * stepDt;
-      p.mesh.position.x += p.vx * stepDt;
-      p.mesh.position.y += p.vy * stepDt;
-      p.mesh.position.z += p.vz * stepDt;
+      const nextPos = prevPos.clone();
+      nextPos.x += p.vx * stepDt;
+      nextPos.y += p.vy * stepDt;
+      nextPos.z += p.vz * stepDt;
+      const seg = nextPos.clone().sub(prevPos);
+      const segLen = seg.length();
+      let hitWall = false;
+      if (segLen > 1e-4) {
+        raycaster.set(prevPos, seg.divideScalar(segLen));
+        raycaster.far = segLen;
+        const wallHits = raycaster.intersectObjects(obstacleMeshes, false);
+        if (wallHits.length > 0) {
+          p.mesh.position.copy(prevPos).addScaledVector(seg, Math.max(0, wallHits[0].distance - 0.05));
+          hitWall = true;
+        } else {
+          p.mesh.position.copy(nextPos);
+        }
+      } else {
+        p.mesh.position.copy(nextPos);
+      }
       const gy = campus.life.getGroundY(p.mesh.position.x, p.mesh.position.z);
-      if (p.life <= 0 || p.mesh.position.y <= gy + 0.16) {
+      if (hitWall || p.life <= 0 || p.mesh.position.y <= gy + 0.16) {
         const bx = p.mesh.position.x;
+        const by = Math.max(gy + 0.1, p.mesh.position.y);
         const bz = p.mesh.position.z;
         fxGroup.remove(p.mesh);
         projectiles.splice(i, 1);
         playBlastSound();
-        spawnSparks(new THREE.Vector3(bx, gy + 0.5, bz), '#38bdf8', 10);
+        spawnSparks(new THREE.Vector3(bx, by, bz), '#38bdf8', 10);
         const hits = campus.life.stunBlastAt?.(bx, bz, 9.5, 70, 7.5, 3.6) || [];
         for (const h of hits) {
           pushFloatingDamage(h.x, h.y + 0.3, h.z, `震爆 -${h.dmg}`, 'crit');
           if (h.killed) recordKill(false, h.variantLabel);
         }
+        if (state.finished) return;
       }
     }
 
@@ -943,9 +1023,10 @@ export function createDawnRaidMode({ scene, camera, campus, controls, data = {},
     for (const ext of extracts) {
       let unlocked = true;
       let lockedMsg = '';
-      if (ext.type === 'timed' && state.elapsedRunSec < (ext.unlockSec || 60)) {
+      const unlockSec = ext.unlockSec || 60;
+      if (ext.type === 'timed' && state.elapsedRunSec < unlockSec) {
         unlocked = false;
-        lockedMsg = `${ext.name} 将在 ${Math.ceil(ext.unlockSec - state.elapsedRunSec)} 秒后开启`;
+        lockedMsg = `${ext.name} 将在 ${Math.ceil(unlockSec - state.elapsedRunSec)} 秒后开启`;
       } else if (ext.type === 'keycard' && !hasCard) {
         unlocked = false;
         lockedMsg = `${ext.name} 需要「校园通用门禁卡」`;
@@ -1005,14 +1086,14 @@ export function createDawnRaidMode({ scene, camera, campus, controls, data = {},
   }
 
   function moveItem(fromZone, uid, toZone) {
+    if (!state.active || state.finished) return false;
+    if (fromZone !== 'backpack' && fromZone !== 'securePocket' && fromZone !== 'pendingLoot') return false;
+    if (toZone !== 'backpack' && toZone !== 'securePocket') return false;
     if (fromZone === toZone) return false;
+    const cap = toZone === 'securePocket' ? state.maxSafeSlots : state.maxBagSlots;
+    if (state[toZone].length >= cap) return false;
     const item = findListAndRemove(fromZone, uid);
     if (!item) return false;
-    const cap = toZone === 'securePocket' ? state.maxSafeSlots : toZone === 'backpack' ? state.maxBagSlots : 99;
-    if (state[toZone].length >= cap) {
-      state[fromZone].push(item);
-      return false;
-    }
     state[toZone].push(item);
     syncSpeed();
     return true;
@@ -1025,9 +1106,18 @@ export function createDawnRaidMode({ scene, camera, campus, controls, data = {},
   }
 
   function consumeYogurtFromBag(uid) {
-    const item = findListAndRemove('backpack', uid) || findListAndRemove('securePocket', uid);
+    // 背包弹窗打开时 raid 处于暂停态，从背包饮用需允许暂停
+    if (!state.active || state.finished) return false;
+    const zone = state.backpack.some((it) => it.uid === uid)
+      ? 'backpack'
+      : state.securePocket.some((it) => it.uid === uid)
+        ? 'securePocket'
+        : null;
+    if (!zone) return false;
+    const item = state[zone].find((it) => it.uid === uid);
     if (!item || item.tier !== 'yogurt') return false;
-    drinkYogurt(item.name);
+    if (!drinkYogurt(item.name, { fromBag: true })) return false;
+    findListAndRemove(zone, uid);
     syncSpeed();
     return true;
   }
@@ -1100,6 +1190,8 @@ export function createDawnRaidMode({ scene, camera, campus, controls, data = {},
     getInventorySummary,
     update,
     dispose() {
+      clearTransientFx();
+      for (const c of containers) fxGroup.remove(c.mesh.group);
       scene.remove(fxGroup);
       disposeObject3D(fxGroup);
       camera.remove(gunPivot);

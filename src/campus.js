@@ -19,15 +19,15 @@ function drawPill(ctx, x, y, w, h, r) {
   ctx.closePath();
 }
 
-// 创建清爽精致的胶囊铭牌（比旧版更紧凑、带分类色点，不挡建筑）
+// 创建清爽精致的胶囊铭牌（自适应长建筑名留白，避免首尾汉字贴边裁切）
 function createPillLabel(text, accentColor, position, priority = 2) {
   const canvas = document.createElement('canvas');
-  canvas.width = 384;
+  canvas.width = 448;
   canvas.height = 84;
   const ctx = canvas.getContext('2d');
 
   ctx.fillStyle = 'rgba(20, 31, 38, 0.78)';
-  drawPill(ctx, 10, 12, 364, 60, 30);
+  drawPill(ctx, 10, 12, 428, 60, 30);
   ctx.fill();
   ctx.strokeStyle = 'rgba(255, 255, 255, 0.28)';
   ctx.lineWidth = 2.5;
@@ -36,14 +36,15 @@ function createPillLabel(text, accentColor, position, priority = 2) {
   // 左侧分类小圆点
   ctx.fillStyle = accentColor;
   ctx.beginPath();
-  ctx.arc(42, 42, 10, 0, Math.PI * 2);
+  ctx.arc(44, 42, 9.5, 0, Math.PI * 2);
   ctx.fill();
 
-  ctx.font = '600 30px "Microsoft YaHei", "PingFang SC", sans-serif';
+  const fontSize = text.length >= 10 ? 25 : text.length >= 8 ? 27 : 29;
+  ctx.font = `600 ${fontSize}px "Microsoft YaHei", "PingFang SC", sans-serif`;
   ctx.fillStyle = '#f6faf8';
   ctx.textAlign = 'center';
   ctx.textBaseline = 'middle';
-  ctx.fillText(text, 204, 43, 290);
+  ctx.fillText(text, 236, 43, 340);
 
   const texture = new THREE.CanvasTexture(canvas);
   texture.colorSpace = THREE.SRGBColorSpace;
@@ -54,9 +55,9 @@ function createPillLabel(text, accentColor, position, priority = 2) {
     depthWrite: false,
   });
   const sprite = new THREE.Sprite(material);
-  // 估算：标签牌宽度约 16–26 米，依层级缩放。
-  const baseWidth = Math.max(17, Math.min(28, text.length * 3.8 + 8));
-  sprite.scale.set(baseWidth, baseWidth * (84 / 384), 1);
+  // 估算：标签牌宽度约 17–28 米，依字数平滑扩展。
+  const baseWidth = Math.max(17.5, Math.min(29, text.length * 2.5 + 10.5));
+  sprite.scale.set(baseWidth, baseWidth * (84 / 448), 1);
   sprite.position.copy(position);
   sprite.renderOrder = 15;
   sprite.userData.priority = priority;
@@ -80,7 +81,7 @@ export function createCampus(scene, data, bounds) {
     setHover,
   } = buildBuildings(campus, data);
   const env = buildEnvironment(campus, data, bounds, pickables);
-  const life = createCampusLife(campus, data, pickables, bounds);
+  const life = createCampusLife(campus, data, pickables, bounds, env.bridges);
 
   // 分层中文标签组：严格由 JSON 的 核心地标: true 驱动
   const labelGroup = new THREE.Group();
@@ -121,25 +122,29 @@ export function createCampus(scene, data, bounds) {
     for (const mat of nightLightMats || []) mat.emissiveIntensity = nightEmissive;
     for (const mat of nightLightHalos || []) mat.opacity = haloOpacity;
     for (const pl of nightPointLights || []) pl.intensity = pointIntensity;
-    env.setLightingPreset?.(presetKey);
+    env.setLightingPreset?.(presetKey, preset);
     life.setTimeOfDay?.(presetKey);
   }
 
-  function update(elapsed, camera, dt = 0.016, playerPos = null) {
+  function update(elapsed, camera, dt = 0.016, playerPos = null, isFirstPerson = false) {
     env.update(elapsed, playerPos || camera?.position || null);
     life.update(dt, elapsed, playerPos);
-    // 根据相机距离自动调节次要标签显隐与不透明度，保持远景清爽
-    if (labelsEnabled && camera) {
+    // 人视漫步与战斗模式下自动隐藏空中 3D 悬浮铭牌，保持画面纯净不遮挡雕像与建筑；鸟瞰模式正常显示
+    labelGroup.visible = labelsEnabled && !isFirstPerson;
+    if (labelGroup.visible && camera) {
       for (const sp of labels) {
         const dist = camera.position.distanceTo(sp.position);
         const maxDist = sp.userData.priority === 1 ? 1150 : 340;
-        const visible = dist < maxDist;
+        const minDist = 20;
+        const visible = dist < maxDist && dist > minDist;
         sp.visible = visible;
         if (visible) {
           const fadeStart = maxDist * 0.72;
-          sp.material.opacity = dist > fadeStart
+          const farAlpha = dist > fadeStart
             ? Math.max(0, 1 - (dist - fadeStart) / (maxDist - fadeStart))
             : 0.94;
+          const nearAlpha = dist < 38 ? Math.max(0, (dist - minDist) / (38 - minDist)) : 1.0;
+          sp.material.opacity = farAlpha * nearAlpha;
         }
       }
     }

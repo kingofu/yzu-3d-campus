@@ -1,7 +1,8 @@
 // 萌宠深度陪伴模块：程序化宠物音效、性格标签、3D 爱心/星光粒子纹理与渐进式陪伴手记。
 import * as THREE from 'three';
 
-let sharedPetAudioCtx = null;
+import { getSharedSfxAudioContext } from './audio.js';
+
 let cachedHeartTex = null;
 let cachedSparkTex = null;
 
@@ -93,11 +94,8 @@ export function getPetSparkTexture() {
 
 export function playPetSound(kind = 'cat_purr') {
   try {
-    const AudioCtx = window.AudioContext || window.webkitAudioContext;
-    if (!AudioCtx) return;
-    if (!sharedPetAudioCtx) sharedPetAudioCtx = new AudioCtx();
-    const ctx = sharedPetAudioCtx;
-    if (ctx.state === 'suspended') ctx.resume().catch(() => {});
+    const ctx = getSharedSfxAudioContext();
+    if (!ctx) return;
     const now = ctx.currentTime;
 
     if (kind === 'cat_purr') {
@@ -105,18 +103,22 @@ export function playPetSound(kind = 'cat_purr') {
       const purrOsc = ctx.createOscillator();
       const lfo = ctx.createOscillator();
       const lfoGain = ctx.createGain();
-      const gain = ctx.createGain();
+      const carrier = ctx.createGain();
+      const envGain = ctx.createGain();
       purrOsc.type = 'triangle';
       purrOsc.frequency.setValueAtTime(118, now);
       lfo.type = 'sine';
       lfo.frequency.setValueAtTime(24, now);
-      lfoGain.gain.setValueAtTime(0.022, now);
+      lfoGain.gain.setValueAtTime(0.42, now);
+      carrier.gain.setValueAtTime(0.5, now);
       lfo.connect(lfoGain);
-      lfoGain.connect(gain.gain);
-      gain.gain.setValueAtTime(0.032, now);
-      gain.gain.exponentialRampToValueAtTime(0.001, now + 0.42);
-      purrOsc.connect(gain);
-      gain.connect(ctx.destination);
+      lfoGain.connect(carrier.gain);
+      envGain.gain.setValueAtTime(0.0001, now);
+      envGain.gain.linearRampToValueAtTime(0.055, now + 0.025);
+      envGain.gain.exponentialRampToValueAtTime(0.0001, now + 0.42);
+      purrOsc.connect(carrier);
+      carrier.connect(envGain);
+      envGain.connect(ctx.destination);
       purrOsc.start(now);
       lfo.start(now);
       purrOsc.stop(now + 0.44);

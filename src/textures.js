@@ -290,25 +290,21 @@ export function getFacadeTextures(styleKey = 'academic') {
       }
     }
 
-    // 夜间暖/冷室灯层次（顶灯更亮、下沿柔和衰减、保留窗棂剪影，便于 Bloom 拉出精致光晕）
-    const lit = (c + styleKey.length) % 2 === 0 || styleKey === 'library' || (c === 1 && styleKey === 'academic');
-    if (lit) {
-      const coolRoom = isModernCool && c % 2 === 1;
-      const egrad = ectx.createLinearGradient(wx, wy, wx, wy + wh);
-      egrad.addColorStop(0, coolRoom ? '#d8eeff' : pal.windowLit);
-      egrad.addColorStop(0.45, coolRoom ? '#9ecbf0' : '#f4bf6c');
-      egrad.addColorStop(1, coolRoom ? '#486c8c' : '#a86728');
-      ectx.fillStyle = egrad;
-      ectx.fillRect(wx + 4, wy + 4, ww - 8, wh - 8);
+    // 夜间窗灯自发光蒙版（全部窗格写入纯净灰度与柔和渐变，由 buildings.js 着色器按世界坐标逐室随机亮灭与分配冷暖色温）
+    const egrad = ectx.createLinearGradient(wx, wy, wx, wy + wh);
+    egrad.addColorStop(0, '#fff7e4');
+    egrad.addColorStop(0.45, '#e8d8b8');
+    egrad.addColorStop(1, '#847460');
+    ectx.fillStyle = egrad;
+    ectx.fillRect(wx + 4, wy + 4, ww - 8, wh - 8);
 
-      // 局部窗帘/百叶暗带增加室内生活感
-      ectx.fillStyle = 'rgba(18, 14, 12, 0.34)';
-      ectx.fillRect(wx + 4, wy + 4, ww - 8, wh * 0.16);
-      ectx.fillStyle = '#141210';
-      ectx.fillRect(wx + ww / 2 - 3, wy, 6, wh);
-      ectx.fillRect(wx, wy + wh * 0.34, ww, 5);
-      ectx.fillRect(wx, wy + wh * 0.68, ww, 5);
-    }
+    // 保留百叶顶带与窗棂暗剪影，保证夜景窗格细腻
+    ectx.fillStyle = 'rgba(18, 16, 14, 0.30)';
+    ectx.fillRect(wx + 4, wy + 4, ww - 8, wh * 0.14);
+    ectx.fillStyle = '#0e0e0e';
+    ectx.fillRect(wx + ww / 2 - 3, wy, 6, wh);
+    ectx.fillRect(wx, wy + wh * 0.34, ww, 5);
+    ectx.fillRect(wx, wy + wh * 0.68, ww, 5);
   }
 
   const map = configureTexture(albedoCanvas, { repeatX: 1, repeatY: 1, srgb: true });
@@ -352,45 +348,109 @@ export function getRoofTexture(baseColor = '#b35338') {
 export function getGroundTexture() {
   if (textureCache.has('ground')) return textureCache.get('ground');
   const canvas = document.createElement('canvas');
-  canvas.width = 256;
-  canvas.height = 256;
+  canvas.width = 512;
+  canvas.height = 512;
   const ctx = canvas.getContext('2d');
-  ctx.fillStyle = '#bed3a9';
-  ctx.fillRect(0, 0, 256, 256);
+  ctx.fillStyle = '#b4cc99';
+  ctx.fillRect(0, 0, 512, 512);
 
-  for (let i = 0; i < 1100; i += 1) {
-    const x = (i * 73 + (i % 7) * 19) % 256;
-    const y = (i * 41 + (i % 11) * 13) % 256;
-    const r = 3 + (i % 9);
-    ctx.fillStyle = i % 3 === 0 ? 'rgba(116,158,92,0.20)' : 'rgba(222,235,196,0.16)';
-    ctx.beginPath();
-    ctx.arc(x, y, r, 0, Math.PI * 2);
-    ctx.fill();
+  // 无缝多尺度草地生态色斑（环绕绘制避免拼接缝）
+  const drawWrapCircle = (x, y, r, fill) => {
+    ctx.fillStyle = fill;
+    for (const ox of [-512, 0, 512]) {
+      for (const oy of [-512, 0, 512]) {
+        if (x + ox + r < 0 || x + ox - r > 512 || y + oy + r < 0 || y + oy - r > 512) continue;
+        ctx.beginPath();
+        ctx.arc(x + ox, y + oy, r, 0, Math.PI * 2);
+        ctx.fill();
+      }
+    }
+  };
+  for (let i = 0; i < 180; i += 1) {
+    const x = (i * 131 + (i % 13) * 37) % 512;
+    const y = (i * 89 + (i % 17) * 29) % 512;
+    const r = 16 + (i % 24);
+    const fill = i % 3 === 0
+      ? 'rgba(92, 138, 72, 0.14)'
+      : i % 3 === 1
+        ? 'rgba(204, 222, 168, 0.15)'
+        : 'rgba(128, 166, 94, 0.12)';
+    drawWrapCircle(x, y, r, fill);
+  }
+  // 细密草叶短簇笔触与微量暖色落叶点缀
+  for (let i = 0; i < 4200; i += 1) {
+    const x = (i * 73 + (i % 19) * 23) % 512;
+    const y = (i * 47 + (i % 23) * 17) % 512;
+    const len = 3 + (i % 5);
+    ctx.fillStyle = i % 19 === 0
+      ? 'rgba(182, 168, 114, 0.22)'
+      : i % 3 === 0
+        ? 'rgba(72, 118, 58, 0.22)'
+        : 'rgba(218, 234, 186, 0.19)';
+    ctx.fillRect(x, y, 2, len);
   }
   const tex = configureTexture(canvas, { repeatX: 28, repeatY: 28, srgb: true });
   textureCache.set('ground', tex);
   return tex;
 }
 
-// 绿地与中轴草坪纹理（含微弱草坪修剪条纹与自然草斑）
+// 校园大地与绿地细密草绒微凹凸法线贴图（人视漫步低视角增强草坪颗粒质感）
+export function getGroundBumpMap() {
+  if (textureCache.has('groundBump')) return textureCache.get('groundBump');
+  const canvas = document.createElement('canvas');
+  canvas.width = 512;
+  canvas.height = 512;
+  const ctx = canvas.getContext('2d');
+  ctx.fillStyle = '#808080';
+  ctx.fillRect(0, 0, 512, 512);
+  for (let i = 0; i < 5600; i += 1) {
+    const x = (i * 61 + (i % 17) * 29) % 512;
+    const y = (i * 43 + (i % 19) * 31) % 512;
+    const v = i % 2 === 0 ? 158 + (i % 48) : 96 - (i % 38);
+    ctx.fillStyle = `rgb(${v},${v},${v})`;
+    ctx.fillRect(x, y, 2, 3 + (i % 4));
+  }
+  const tex = configureTexture(canvas, { repeatX: 28, repeatY: 28, srgb: false });
+  textureCache.set('groundBump', tex);
+  return tex;
+}
+
+// 绿地与中轴草坪纹理（含柔和正弦修剪条纹与细密草簇层次）
 export function getLawnTexture() {
   if (textureCache.has('lawn')) return textureCache.get('lawn');
   const canvas = document.createElement('canvas');
-  canvas.width = 256;
-  canvas.height = 256;
+  canvas.width = 512;
+  canvas.height = 512;
   const ctx = canvas.getContext('2d');
-  ctx.fillStyle = '#6ba85a';
-  ctx.fillRect(0, 0, 256, 256);
+  ctx.fillStyle = '#6da65a';
+  ctx.fillRect(0, 0, 512, 512);
 
-  for (let y = 0; y < 256; y += 32) {
-    ctx.fillStyle = (y / 32) % 2 === 0 ? 'rgba(130, 188, 102, 0.22)' : 'rgba(72, 126, 62, 0.16)';
-    ctx.fillRect(0, y, 256, 32);
+  // 柔和修剪草坪条带（无生硬硬边）
+  for (let y = 0; y < 512; y += 4) {
+    const wave = Math.sin((y / 512) * Math.PI * 8);
+    ctx.fillStyle = wave >= 0
+      ? `rgba(148, 202, 114, ${(wave * 0.16).toFixed(3)})`
+      : `rgba(54, 108, 48, ${(-wave * 0.14).toFixed(3)})`;
+    ctx.fillRect(0, y, 512, 4);
   }
-  for (let i = 0; i < 1400; i += 1) {
-    const x = (i * 67 + (i % 5) * 23) % 256;
-    const y = (i * 43 + (i % 9) * 17) % 256;
-    ctx.fillStyle = i % 2 === 0 ? 'rgba(168, 212, 132, 0.22)' : 'rgba(56, 104, 52, 0.18)';
-    ctx.fillRect(x, y, 3, 2);
+  for (let i = 0; i < 120; i += 1) {
+    const x = (i * 137 + (i % 11) * 41) % 512;
+    const y = (i * 97 + (i % 13) * 31) % 512;
+    const r = 10 + (i % 18);
+    ctx.fillStyle = i % 2 === 0 ? 'rgba(168, 212, 132, 0.10)' : 'rgba(48, 96, 46, 0.10)';
+    ctx.beginPath();
+    ctx.arc(x, y, r, 0, Math.PI * 2);
+    ctx.fill();
+  }
+  for (let i = 0; i < 4200; i += 1) {
+    const x = (i * 67 + (i % 13) * 23) % 512;
+    const y = (i * 43 + (i % 17) * 19) % 512;
+    ctx.fillStyle = i % 3 === 0
+      ? 'rgba(176, 220, 140, 0.24)'
+      : i % 3 === 1
+        ? 'rgba(52, 98, 48, 0.22)'
+        : 'rgba(124, 174, 92, 0.18)';
+    ctx.fillRect(x, y, 2, 4);
   }
   const tex = configureTexture(canvas, { repeatX: 1, repeatY: 1, srgb: true });
   textureCache.set('lawn', tex);
@@ -437,28 +497,41 @@ export function getPlazaTexture() {
   return tex;
 }
 
-// 平屋顶防水卷材与分格纹理
-export function getFlatRoofTexture(baseColor = '#656e78') {
+// 平屋顶浅灰建筑保护层与伸缩分格纹理（避免现代大楼呈现纯黑平板）
+export function getFlatRoofTexture(baseColor = '#7d858e') {
   const key = `flatroof:${baseColor}`;
   if (textureCache.has(key)) return textureCache.get(key);
   const canvas = document.createElement('canvas');
-  canvas.width = 128;
-  canvas.height = 128;
+  canvas.width = 256;
+  canvas.height = 256;
   const ctx = canvas.getContext('2d');
-  ctx.fillStyle = baseColor;
-  ctx.fillRect(0, 0, 128, 128);
+  // 提亮过暗的屋顶基色至真实水泥/防水砾石屋面亮度区间
+  const c = new THREE.Color(baseColor);
+  const hsl = { h: 0, s: 0, l: 0 };
+  c.getHSL(hsl);
+  if (hsl.l < 0.44) c.setHSL(hsl.h, Math.min(hsl.s, 0.18), 0.46 + hsl.l * 0.22);
+  ctx.fillStyle = `#${c.getHexString()}`;
+  ctx.fillRect(0, 0, 256, 256);
 
-  for (let i = 0; i < 360; i += 1) {
-    const x = (i * 41) % 128;
-    const y = (i * 29) % 128;
-    ctx.fillStyle = i % 2 === 0 ? 'rgba(255,255,255,0.06)' : 'rgba(0,0,0,0.07)';
-    ctx.fillRect(x, y, 6, 6);
+  for (let i = 0; i < 620; i += 1) {
+    const x = (i * 47 + (i % 11) * 9) % 256;
+    const y = (i * 31 + (i % 7) * 13) % 256;
+    const w = 6 + (i % 10);
+    const h = 4 + (i % 8);
+    ctx.fillStyle = i % 2 === 0 ? 'rgba(255,255,255,0.065)' : 'rgba(25,30,36,0.055)';
+    ctx.fillRect(x, y, w, h);
   }
-  ctx.strokeStyle = 'rgba(30, 35, 42, 0.22)';
+  ctx.strokeStyle = 'rgba(38, 44, 52, 0.22)';
   ctx.lineWidth = 2;
-  for (let i = 0; i <= 128; i += 32) {
-    ctx.beginPath(); ctx.moveTo(i, 0); ctx.lineTo(i, 128); ctx.stroke();
-    ctx.beginPath(); ctx.moveTo(0, i); ctx.lineTo(128, i); ctx.stroke();
+  for (let i = 0; i <= 256; i += 64) {
+    ctx.beginPath(); ctx.moveTo(i, 0); ctx.lineTo(i, 256); ctx.stroke();
+    ctx.beginPath(); ctx.moveTo(0, i); ctx.lineTo(256, i); ctx.stroke();
+  }
+  ctx.strokeStyle = 'rgba(255, 255, 255, 0.12)';
+  ctx.lineWidth = 1;
+  for (let i = 32; i < 256; i += 64) {
+    ctx.beginPath(); ctx.moveTo(i, 0); ctx.lineTo(i, 256); ctx.stroke();
+    ctx.beginPath(); ctx.moveTo(0, i); ctx.lineTo(256, i); ctx.stroke();
   }
   const tex = configureTexture(canvas, { repeatX: 1, repeatY: 1, srgb: true });
   textureCache.set(key, tex);
@@ -701,6 +774,60 @@ export function getTennisTexture() {
   return tex;
 }
 
+// 现代玻璃幕墙网格纹理（带暗色金属竖横杆件、天空反光斜带与室深明暗，供荷花池主楼/昭文馆/江阳北新教学楼复用）
+export function getCurtainWallTexture(tintHex = '#46848c') {
+  const key = `curtain_wall:${tintHex}`;
+  if (textureCache.has(key)) return textureCache.get(key);
+  const canvas = document.createElement('canvas');
+  canvas.width = 256;
+  canvas.height = 256;
+  const ctx = canvas.getContext('2d');
+
+  const grad = ctx.createLinearGradient(0, 0, 256, 256);
+  grad.addColorStop(0, tintHex);
+  grad.addColorStop(0.5, '#2b535e');
+  grad.addColorStop(1, tintHex);
+  ctx.fillStyle = grad;
+  ctx.fillRect(0, 0, 256, 256);
+
+  const cols = 4;
+  const rows = 4;
+  const cw = 256 / cols;
+  const rh = 256 / rows;
+  for (let r = 0; r < rows; r += 1) {
+    for (let c = 0; c < cols; c += 1) {
+      const x = c * cw;
+      const y = r * rh;
+      ctx.fillStyle = 'rgba(14, 24, 32, 0.48)';
+      ctx.fillRect(x + 2, y + 2, cw - 4, rh * 0.28);
+      const g2 = ctx.createLinearGradient(x, y + rh * 0.28, x + cw, y + rh);
+      g2.addColorStop(0, ((r + c) % 2 === 0) ? 'rgba(185, 230, 245, 0.24)' : 'rgba(140, 200, 222, 0.14)');
+      g2.addColorStop(0.55, 'rgba(30, 62, 74, 0.10)');
+      g2.addColorStop(1, 'rgba(10, 22, 30, 0.34)');
+      ctx.fillStyle = g2;
+      ctx.fillRect(x + 2, y + rh * 0.28, cw - 4, rh * 0.70);
+    }
+  }
+
+  ctx.strokeStyle = 'rgba(22, 30, 38, 0.85)';
+  ctx.lineWidth = 4;
+  for (let x = 0; x <= 256; x += cw) {
+    ctx.beginPath(); ctx.moveTo(x, 0); ctx.lineTo(x, 256); ctx.stroke();
+  }
+  for (let y = 0; y <= 256; y += rh) {
+    ctx.beginPath(); ctx.moveTo(0, y); ctx.lineTo(256, y); ctx.stroke();
+  }
+  ctx.strokeStyle = 'rgba(220, 238, 248, 0.22)';
+  ctx.lineWidth = 1.5;
+  for (let x = 2; x < 256; x += cw) {
+    ctx.beginPath(); ctx.moveTo(x, 0); ctx.lineTo(x, 256); ctx.stroke();
+  }
+
+  const tex = configureTexture(canvas, { repeatX: 2, repeatY: 3, srgb: true });
+  textureCache.set(key, tex);
+  return tex;
+}
+
 // 敬文图书馆屋顶采光中庭玻璃格栅纹理（对照官方 2.5D 地图屋顶标志性超大采光玻璃顶）
 export function getSkylightGridTexture() {
   if (textureCache.has('skylight')) return textureCache.get('skylight');
@@ -727,6 +854,296 @@ export function getSkylightGridTexture() {
   return tex;
 }
 
+// 宿舍阳台银灰金属横杆护栏透明贴图（合批 InstancedMesh 渲染 6 校区宿舍阳台栏杆）
+export function getBalconyRailingTexture() {
+  if (textureCache.has('balcony_rail')) return textureCache.get('balcony_rail');
+  const canvas = document.createElement('canvas');
+  canvas.width = 256;
+  canvas.height = 128;
+  const ctx = canvas.getContext('2d');
+  ctx.clearRect(0, 0, 256, 128);
+
+  // 底部 24% 实心混凝土反坎防渗踢脚线
+  ctx.fillStyle = '#dfe3e6';
+  ctx.fillRect(0, 96, 256, 32);
+  ctx.fillStyle = '#c4cbd1';
+  ctx.fillRect(0, 94, 256, 4);
+
+  // 顶部不锈钢扶手横杆与中段 3 道细金属横杆
+  ctx.fillStyle = '#eef2f5';
+  ctx.fillRect(0, 4, 256, 10);
+  ctx.fillStyle = '#b9c3cc';
+  ctx.fillRect(0, 14, 256, 3);
+  for (const ry of [36, 58, 78]) {
+    ctx.fillStyle = '#d3dbe2';
+    ctx.fillRect(0, ry, 256, 5);
+  }
+  // 细密竖向立杆（每 32px 一根，兼顾通透与结构感）
+  for (let rx = 6; rx < 256; rx += 32) {
+    ctx.fillStyle = '#cfd7de';
+    ctx.fillRect(rx, 8, 5, 88);
+  }
+  // 半透明防风安全玻璃衬底
+  ctx.fillStyle = 'rgba(182, 206, 222, 0.24)';
+  ctx.fillRect(0, 16, 256, 78);
+
+  const tex = configureTexture(canvas, { repeatX: 1, repeatY: 1, srgb: true });
+  tex.wrapS = THREE.ClampToEdgeWrapping;
+  tex.wrapT = THREE.ClampToEdgeWrapping;
+  textureCache.set('balcony_rail', tex);
+  return tex;
+}
+
+// 宿舍内凹阳台玻璃推拉门与挑檐阴影贴图（消除纯黑死块，呈现真实蓝灰玻璃反光与室内柔光层次）
+export function getBalconyDoorTexture() {
+  if (textureCache.has('balcony_door')) return textureCache.get('balcony_door');
+  const canvas = document.createElement('canvas');
+  canvas.width = 256;
+  canvas.height = 256;
+  const ctx = canvas.getContext('2d');
+
+  // 内凹米灰壁龛墙面底色（左右与顶部混凝土内壁）
+  ctx.fillStyle = '#c4c1b8';
+  ctx.fillRect(0, 0, 256, 256);
+
+  // 顶部阳台板投射自然阴影渐变
+  const topGrad = ctx.createLinearGradient(0, 0, 0, 56);
+  topGrad.addColorStop(0, 'rgba(32, 38, 46, 0.52)');
+  topGrad.addColorStop(1, 'rgba(32, 38, 46, 0.0)');
+  ctx.fillStyle = topGrad;
+  ctx.fillRect(0, 0, 256, 56);
+
+  // 三扇铝框玻璃推拉门主体（天空蓝灰反光渐变，明亮通透）
+  const glassGrad = ctx.createLinearGradient(0, 22, 0, 244);
+  glassGrad.addColorStop(0, '#5a788d');
+  glassGrad.addColorStop(0.45, '#466175');
+  glassGrad.addColorStop(1, '#34495a');
+  ctx.fillStyle = glassGrad;
+  ctx.fillRect(20, 22, 216, 222);
+
+  // 柔和浅色纱帘与斜向天光高光带
+  ctx.fillStyle = 'rgba(232, 226, 214, 0.18)';
+  ctx.fillRect(26, 28, 38, 206);
+  ctx.fillRect(192, 28, 38, 206);
+  ctx.fillStyle = 'rgba(210, 232, 248, 0.16)';
+  ctx.beginPath();
+  ctx.moveTo(45, 22);
+  ctx.lineTo(130, 22);
+  ctx.lineTo(80, 244);
+  ctx.lineTo(20, 244);
+  ctx.closePath();
+  ctx.fill();
+
+  // 银白铝合金门框、两道竖向推拉框与一道横向亮窗棂
+  ctx.strokeStyle = '#d4dbe1';
+  ctx.lineWidth = 6;
+  ctx.strokeRect(20, 22, 216, 222);
+  ctx.fillStyle = '#cfd7de';
+  ctx.fillRect(90, 22, 5, 222);
+  ctx.fillRect(162, 22, 5, 222);
+  ctx.fillRect(20, 74, 216, 5);
+
+  const tex = configureTexture(canvas, { repeatX: 1, repeatY: 1, srgb: true });
+  tex.wrapS = THREE.ClampToEdgeWrapping;
+  tex.wrapT = THREE.ClampToEdgeWrapping;
+  textureCache.set('balcony_door', tex);
+  return tex;
+}
+
+// 宿舍阳台推拉门“万家灯火”夜景自发光蒙版贴图（仅门窗玻璃内发光，窗框与墙沿保持暗影）
+export function getBalconyDoorEmissiveTexture(tone = 'warm') {
+  const key = `balcony_door_emissive:${tone}`;
+  if (textureCache.has(key)) return textureCache.get(key);
+  const canvas = document.createElement('canvas');
+  canvas.width = 256;
+  canvas.height = 256;
+  const ctx = canvas.getContext('2d');
+
+  ctx.fillStyle = '#000000';
+  ctx.fillRect(0, 0, 256, 256);
+
+  // 门窗内部温暖书桌灯（warm）或日光灯管（cool）柔和垂直渐变光晕
+  const g = ctx.createLinearGradient(0, 24, 0, 242);
+  if (tone === 'cool') {
+    g.addColorStop(0, '#eef7ff');
+    g.addColorStop(0.55, '#c6dff2');
+    g.addColorStop(1, '#7a9ab2');
+  } else {
+    g.addColorStop(0, '#ffe6a8');
+    g.addColorStop(0.55, '#f2bb62');
+    g.addColorStop(1, '#9a682e');
+  }
+  ctx.fillStyle = g;
+  ctx.fillRect(24, 26, 208, 214);
+
+  // 两侧柔和窗帘微暗遮光，增强真实寝室层次
+  ctx.fillStyle = 'rgba(20, 14, 8, 0.36)';
+  ctx.fillRect(24, 26, 30, 214);
+  ctx.fillRect(202, 26, 30, 214);
+
+  // 深色门框立梃剪影（不自发光）
+  ctx.fillStyle = '#000000';
+  ctx.fillRect(89, 24, 7, 218);
+  ctx.fillRect(161, 24, 7, 218);
+  ctx.fillRect(22, 73, 212, 7);
+
+  const tex = configureTexture(canvas, { repeatX: 1, repeatY: 1, srgb: true });
+  tex.wrapS = THREE.ClampToEdgeWrapping;
+  tex.wrapT = THREE.ClampToEdgeWrapping;
+  textureCache.set(key, tex);
+  return tex;
+}
+
+// 室外篮球/网球场墨绿色半透明铁丝网围栏贴图（支持水平平铺）
+export function getChainLinkFenceTexture() {
+  if (textureCache.has('court_fence')) return textureCache.get('court_fence');
+  const canvas = document.createElement('canvas');
+  canvas.width = 256;
+  canvas.height = 256;
+  const ctx = canvas.getContext('2d');
+  ctx.clearRect(0, 0, 256, 256);
+
+  // 极淡墨绿底纱增强远距存在感
+  ctx.fillStyle = 'rgba(26, 78, 56, 0.14)';
+  ctx.fillRect(0, 8, 256, 240);
+
+  // 细密菱形防锈绿铁丝网纹
+  ctx.strokeStyle = 'rgba(34, 102, 72, 0.62)';
+  ctx.lineWidth = 2;
+  const step = 16;
+  for (let i = -256; i <= 512; i += step) {
+    ctx.beginPath();
+    ctx.moveTo(i, 8);
+    ctx.lineTo(i + 240, 248);
+    ctx.stroke();
+    ctx.beginPath();
+    ctx.moveTo(i, 248);
+    ctx.lineTo(i + 240, 8);
+    ctx.stroke();
+  }
+
+  // 上/中/下三道深绿钢管横梁
+  ctx.fillStyle = '#1f5e42';
+  ctx.fillRect(0, 0, 256, 10);
+  ctx.fillRect(0, 124, 256, 7);
+  ctx.fillRect(0, 246, 256, 10);
+
+  const tex = configureTexture(canvas, { repeatX: 1, repeatY: 1, srgb: true });
+  tex.wrapS = THREE.RepeatWrapping;
+  tex.wrapT = THREE.ClampToEdgeWrapping;
+  textureCache.set('court_fence', tex);
+  return tex;
+}
+
+// 扬州大学校园公告栏/玻璃宣传橱窗贴图（红底金字楣头 + 三栏校园海报与导览图）
+export function getBulletinBoardTexture(campusName = '扬州大学') {
+  const key = `bulletin:${campusName}`;
+  if (textureCache.has(key)) return textureCache.get(key);
+  const canvas = document.createElement('canvas');
+  canvas.width = 512;
+  canvas.height = 256;
+  const ctx = canvas.getContext('2d');
+
+  // 象牙白展板底色
+  ctx.fillStyle = '#f3f1eb';
+  ctx.fillRect(0, 0, 512, 256);
+
+  // 顶部扬大枣红标题眉栏
+  ctx.fillStyle = '#8b2626';
+  ctx.fillRect(0, 0, 512, 46);
+  ctx.fillStyle = '#f5dc9d';
+  ctx.font = 'bold 24px "Microsoft YaHei", "SimHei", sans-serif';
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  ctx.fillText(`扬州大学 · ${campusName}校园公告栏`, 256, 24, 480);
+
+  // 三栏整齐海报卡片（学术讲座 / 社团文化 / 图书馆服务）
+  const cards = [
+    { x: 18, w: 148, head: '#245c8f', title: '学术讲坛', accent: '#d8e6f2' },
+    { x: 182, w: 148, head: '#9c342e', title: '校园文化节', accent: '#f5e1dc' },
+    { x: 346, w: 148, head: '#2d7252', title: '阅读与生活', accent: '#dceee5' },
+  ];
+  for (const c of cards) {
+    ctx.fillStyle = '#ffffff';
+    ctx.fillRect(c.x, 60, c.w, 178);
+    ctx.strokeStyle = '#d4d0c6';
+    ctx.lineWidth = 2;
+    ctx.strokeRect(c.x, 60, c.w, 178);
+    ctx.fillStyle = c.head;
+    ctx.fillRect(c.x, 60, c.w, 34);
+    ctx.fillStyle = '#ffffff';
+    ctx.font = 'bold 18px "Microsoft YaHei", sans-serif';
+    ctx.fillText(c.title, c.x + c.w * 0.5, 78, c.w - 12);
+    // 配图色块与模拟正文排版线条
+    ctx.fillStyle = c.accent;
+    ctx.fillRect(c.x + 12, 106, c.w - 24, 48);
+    ctx.fillStyle = '#9aa0a6';
+    for (let li = 0; li < 4; li += 1) {
+      ctx.fillRect(c.x + 12, 166 + li * 15, (c.w - 24) * (li === 3 ? 0.65 : 1.0), 6);
+    }
+  }
+
+  // 玻璃橱窗微弱斜向反光高光
+  ctx.fillStyle = 'rgba(255, 255, 255, 0.14)';
+  ctx.beginPath();
+  ctx.moveTo(40, 0);
+  ctx.lineTo(140, 0);
+  ctx.lineTo(70, 256);
+  ctx.lineTo(0, 256);
+  ctx.closePath();
+  ctx.fill();
+
+  const tex = configureTexture(canvas, { repeatX: 1, repeatY: 1, srgb: true });
+  tex.wrapS = THREE.ClampToEdgeWrapping;
+  tex.wrapT = THREE.ClampToEdgeWrapping;
+  textureCache.set(key, tex);
+  return tex;
+}
+
+// 校园多向实景导视指路牌牌面贴图（支持真实地标文字与左右箭头）
+export function getWayfindingPanelTexture(lines = ['← 图书馆', '教学楼 →', '食堂 →']) {
+  const key = `wayfind:${lines.join('|')}`;
+  if (textureCache.has(key)) return textureCache.get(key);
+  const canvas = document.createElement('canvas');
+  canvas.width = 512;
+  canvas.height = 256;
+  const ctx = canvas.getContext('2d');
+
+  // 沉稳扬大校园深墨绿导视牌底色 + 金色眉条
+  ctx.fillStyle = '#1b5340';
+  ctx.fillRect(0, 0, 512, 256);
+  ctx.fillStyle = '#8b2626';
+  ctx.fillRect(0, 0, 512, 42);
+  ctx.strokeStyle = '#d9be78';
+  ctx.lineWidth = 6;
+  ctx.strokeRect(4, 4, 504, 248);
+
+  ctx.fillStyle = '#f8e5b0';
+  ctx.font = 'bold 22px "Microsoft YaHei", sans-serif';
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  ctx.fillText('扬 州 大 学  校 园 导 视', 256, 22, 460);
+
+  const count = Math.min(3, Math.max(1, lines.length));
+  const rowH = (256 - 52) / count;
+  ctx.font = 'bold 34px "Microsoft YaHei", "SimHei", sans-serif';
+  for (let i = 0; i < count; i += 1) {
+    const cy = 48 + rowH * (i + 0.5);
+    if (i > 0) {
+      ctx.fillStyle = 'rgba(232, 224, 198, 0.25)';
+      ctx.fillRect(22, 48 + rowH * i, 468, 2);
+    }
+    ctx.fillStyle = '#ffffff';
+    ctx.fillText(lines[i], 256, cy, 460);
+  }
+
+  const tex = configureTexture(canvas, { repeatX: 1, repeatY: 1, srgb: true });
+  tex.wrapS = THREE.ClampToEdgeWrapping;
+  tex.wrapT = THREE.ClampToEdgeWrapping;
+  textureCache.set(key, tex);
+  return tex;
+}
+
 // 实景校准牌匾/建筑题字纹理：
 // - granite_gold：南门浅灰花岗岩底嵌金色“扬州大学”大字（对照 01/02号图）
 // - black_gold：东门黑底金字江南传统门匾（对照 03号图）
@@ -735,12 +1152,14 @@ export function getSignTexture(text = '扬州大学', style = 'granite_gold') {
   const key = `sign:${text}:${style}`;
   if (textureCache.has(key)) return textureCache.get(key);
   const canvas = document.createElement('canvas');
-  canvas.width = style === 'vertical_gold' ? 128 : 512;
-  canvas.height = style === 'vertical_gold' ? 384 : 128;
+  const isVert = style === 'vertical_gold' || style === 'transparent_gold_vert' || style === 'transparent_dark_vert';
+  const isSquare = style === 'yzu_emblem';
+  canvas.width = isSquare ? 256 : isVert ? 128 : 512;
+  canvas.height = isSquare ? 256 : isVert ? 384 : 128;
   const ctx = canvas.getContext('2d');
 
   if (style === 'granite_gold') {
-    // 透明底金字，直接贴合南门浅灰花岗岩微弧横梁
+    // 透明底金字，直接贴合南门浅灰花岗岩微弧横梁或幕墙玻璃
     ctx.clearRect(0, 0, 512, 128);
     ctx.font = 'bold 74px "KaiTi", "STKaiti", "FangSong", serif';
     ctx.textAlign = 'center';
@@ -750,6 +1169,122 @@ export function getSignTexture(text = '扬州大学', style = 'granite_gold') {
     ctx.shadowOffsetY = 3;
     ctx.fillStyle = '#d9a536';
     ctx.fillText(text, 256, 66, 460);
+  } else if (style === 'transparent_red') {
+    ctx.clearRect(0, 0, 512, 128);
+    ctx.font = 'bold 72px "Microsoft YaHei", "SimHei", sans-serif';
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.shadowColor = 'rgba(40, 10, 10, 0.35)';
+    ctx.shadowBlur = 3;
+    ctx.shadowOffsetY = 2;
+    ctx.fillStyle = '#c4322b';
+    ctx.fillText(text, 256, 66, 468);
+  } else if (style === 'transparent_gold_vert' || style === 'transparent_dark_vert') {
+    const chars = [...String(text || '扬州大学').replace(/\s+/g, '')];
+    ctx.clearRect(0, 0, canvas.width, canvas.height);
+    ctx.font = 'bold 64px "KaiTi", "STKaiti", "FangSong", serif';
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.shadowColor = style === 'transparent_gold_vert' ? 'rgba(38, 22, 4, 0.72)' : 'rgba(255,255,255,0.22)';
+    ctx.shadowBlur = 5;
+    ctx.shadowOffsetY = 2;
+    ctx.fillStyle = style === 'transparent_gold_vert' ? '#d49a1a' : '#2e353b';
+    const step = (canvas.height - 28) / Math.max(1, chars.length);
+    chars.forEach((ch, idx) => {
+      const cy = 14 + step * (idx + 0.5);
+      if (style === 'transparent_gold_vert') {
+        ctx.strokeStyle = 'rgba(78, 48, 8, 0.78)';
+        ctx.lineWidth = 4;
+        ctx.strokeText(ch, canvas.width / 2, cy);
+      }
+      ctx.fillText(ch, canvas.width / 2, cy);
+    });
+  } else if (style === 'dorm_blue_plaque') {
+    // 扬州大学各校区实景蓝底白字宿舍楼栋牌（对照 078/026/012 等宿舍实景照）
+    ctx.fillStyle = '#184b8c';
+    ctx.fillRect(0, 0, 512, 128);
+    ctx.strokeStyle = '#edf3fa';
+    ctx.lineWidth = 6;
+    ctx.strokeRect(8, 8, 496, 112);
+    ctx.fillStyle = '#ffffff';
+    ctx.font = 'bold 58px "Microsoft YaHei", "SimHei", sans-serif';
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.shadowColor = 'rgba(8, 22, 48, 0.45)';
+    ctx.shadowBlur = 3;
+    ctx.shadowOffsetY = 2;
+    ctx.fillText(text, 256, 65, 456);
+  } else if (style === 'teaching_plaque') {
+    // 扬大各校区教学/学院楼沉稳枣红底金字入口门牌（与宿舍蓝底牌自然区分，人视漫步一眼辨楼）
+    ctx.fillStyle = '#6c2422';
+    ctx.fillRect(0, 0, 512, 128);
+    ctx.strokeStyle = '#e6c478';
+    ctx.lineWidth = 6;
+    ctx.strokeRect(8, 8, 496, 112);
+    ctx.fillStyle = '#f8e6b4';
+    ctx.font = 'bold 56px "KaiTi", "STKaiti", "Microsoft YaHei", serif';
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.shadowColor = 'rgba(24, 6, 4, 0.55)';
+    ctx.shadowBlur = 3;
+    ctx.shadowOffsetY = 2;
+    ctx.fillText(text, 256, 65, 456);
+  } else if (style === 'canteen_green_banner') {
+    // 荷花池 016中心食堂东立面米白底绿字横幅牌（严格对照 016中心食堂_02.jpg）
+    ctx.fillStyle = '#eef1ea';
+    ctx.fillRect(0, 0, 512, 128);
+    ctx.fillStyle = '#2d7a53';
+    ctx.fillRect(0, 108, 512, 20);
+    ctx.strokeStyle = 'rgba(45, 122, 83, 0.28)';
+    ctx.lineWidth = 4;
+    ctx.strokeRect(2, 2, 508, 124);
+    ctx.fillStyle = '#2d7a53';
+    ctx.font = 'bold 52px "KaiTi", "STKaiti", "Microsoft YaHei", serif';
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillText(text, 256, 58, 470);
+  } else if (style === 'gold_brown_plaque') {
+    ctx.fillStyle = '#472a22';
+    ctx.fillRect(0, 0, 512, 128);
+    ctx.strokeStyle = '#d9ae54';
+    ctx.lineWidth = 6;
+    ctx.strokeRect(7, 7, 498, 114);
+    ctx.font = 'bold 66px "KaiTi", "STKaiti", serif';
+    ctx.shadowColor = 'rgba(18, 8, 4, 0.5)';
+    ctx.shadowBlur = 4;
+    ctx.shadowOffsetY = 2;
+    ctx.fillStyle = '#ecc662';
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillText(text, 256, 66, 464);
+  } else if (style === 'yzu_emblem') {
+    // 荷花池 004行政楼标志性酒红正方+45°菱形立体校徽框（透明底）
+    ctx.clearRect(0, 0, 256, 256);
+    ctx.strokeStyle = '#992c2a';
+    ctx.lineWidth = 14;
+    ctx.strokeRect(18, 18, 220, 220);
+    ctx.save();
+    ctx.translate(128, 128);
+    ctx.rotate(Math.PI / 4);
+    ctx.lineWidth = 11;
+    ctx.strokeRect(-78, -78, 156, 156);
+    ctx.restore();
+    ctx.beginPath();
+    ctx.arc(128, 128, 52, 0, Math.PI * 2);
+    ctx.fillStyle = '#8b2422';
+    ctx.fill();
+    ctx.lineWidth = 6;
+    ctx.strokeStyle = '#e6bd56';
+    ctx.stroke();
+    ctx.beginPath();
+    ctx.arc(128, 128, 36, 0, Math.PI * 2);
+    ctx.lineWidth = 3;
+    ctx.stroke();
+    ctx.font = 'bold 34px "KaiTi", "STKaiti", serif';
+    ctx.fillStyle = '#f2d06b';
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillText('扬大', 128, 130);
   } else if (style === 'black_gold') {
     ctx.fillStyle = '#23272b';
     ctx.fillRect(0, 0, 512, 128);

@@ -3,19 +3,24 @@ import * as THREE from 'three';
 import { LIGHTING_PRESETS } from './config.js';
 import { createPostProcessor } from './postprocess.js';
 
-function createSkyDome(radius = 2800) {
-  const geometry = new THREE.SphereGeometry(radius, 32, 20);
+function createSkyDome(radius = 2800, enableClouds = true) {
+  const geometry = new THREE.SphereGeometry(radius, 40, 24);
   const material = new THREE.ShaderMaterial({
     side: THREE.BackSide,
     depthTest: false,
     depthWrite: false,
     uniforms: {
-      topColor: { value: new THREE.Color('#4c88c4') },
-      midColor: { value: new THREE.Color('#9fcce6') },
-      horizonColor: { value: new THREE.Color('#e9f2ec') },
+      topColor: { value: new THREE.Color('#2e72bd') },
+      midColor: { value: new THREE.Color('#86bee6') },
+      horizonColor: { value: new THREE.Color('#eef2ea') },
       sunDir: { value: new THREE.Vector3(0.5, 0.6, 0.4).normalize() },
-      sunColor: { value: new THREE.Color('#fff2d8') },
+      sunColor: { value: new THREE.Color('#fff0d0') },
       sunBoost: { value: 1.0 },
+      uTime: { value: 0.0 },
+      uCloudDensity: { value: enableClouds ? 0.48 : 0.0 },
+      uCloudSpeed: { value: 1.0 },
+      uCloudColor: { value: new THREE.Color('#ffffff') },
+      uCloudShadowColor: { value: new THREE.Color('#8ba9cc') },
     },
     vertexShader: `
       varying vec3 vWorldPos;
@@ -32,15 +37,79 @@ function createSkyDome(radius = 2800) {
       uniform vec3 sunDir;
       uniform vec3 sunColor;
       uniform float sunBoost;
+      uniform float uTime;
+      uniform float uCloudDensity;
+      uniform float uCloudSpeed;
+      uniform vec3 uCloudColor;
+      uniform vec3 uCloudShadowColor;
       varying vec3 vWorldPos;
+
+      float hash21(vec2 p) {
+        p = fract(p * vec2(123.34, 456.21));
+        p += dot(p, p + 45.32);
+        return fract(p.x * p.y);
+      }
+
+      float vnoise(vec2 p) {
+        vec2 i = floor(p);
+        vec2 f = fract(p);
+        f = f * f * (3.0 - 2.0 * f);
+        float a = hash21(i);
+        float b = hash21(i + vec2(1.0, 0.0));
+        float c = hash21(i + vec2(0.0, 1.0));
+        float d = hash21(i + vec2(1.0, 1.0));
+        return mix(mix(a, b, f.x), mix(c, d, f.x), f.y);
+      }
+
+      float fbm(vec2 p) {
+        float v = 0.0;
+        float amp = 0.52;
+        mat2 rot = mat2(0.80, 0.60, -0.60, 0.80);
+        for (int i = 0; i < 4; i++) {
+          v += amp * vnoise(p);
+          p = rot * p * 2.06 + vec2(13.7, 9.2);
+          amp *= 0.5;
+        }
+        return v;
+      }
+
       void main() {
         vec3 dir = normalize(vWorldPos);
         float h = clamp(dir.y, 0.0, 1.0);
-        vec3 col = mix(horizonColor, midColor, smoothstep(0.0, 0.28, h));
-        col = mix(col, topColor, smoothstep(0.22, 0.85, h));
+        vec3 col = mix(horizonColor, midColor, smoothstep(0.0, 0.24, h));
+        col = mix(col, topColor, smoothstep(0.18, 0.82, h));
+
+        // 柔和瑞利/米氏散射太阳晕光
         float sunAmt = max(dot(dir, sunDir), 0.0);
+        col += sunColor * pow(sunAmt, 6.0) * 0.14 * sunBoost * (1.0 - smoothstep(0.35, 0.95, h));
         col += sunColor * pow(sunAmt, 24.0) * 0.28 * sunBoost;
-        col += sunColor * pow(sunAmt, 320.0) * 0.95 * sunBoost;
+        col += sunColor * pow(sunAmt, 360.0) * 1.05 * sunBoost;
+
+        // 程序化缓慢飘动的蓬松立体感云层
+        if (uCloudDensity > 0.01 && dir.y > 0.015) {
+          vec2 wind = vec2(uTime * 0.0085 * uCloudSpeed, uTime * 0.0032 * uCloudSpeed);
+          vec2 cuv = dir.xz / (dir.y + 0.24) * 1.15 + wind;
+          float baseN = fbm(cuv);
+          float detailN = fbm(cuv * 2.35 - wind * 1.4);
+          float shape = baseN * 0.72 + detailN * 0.28;
+          float thresh = mix(0.68, 0.40, clamp(uCloudDensity, 0.0, 1.0));
+          float cloudMask = smoothstep(thresh, thresh + 0.22, shape);
+
+          // 朝向太阳方向偏移采样，营造云顶亮银边与云底冷柔阴影
+          vec2 sunStep = normalize(sunDir.xz + vec2(0.0001)) * 0.14;
+          float litN = fbm(cuv + sunStep);
+          float shade = clamp(0.42 + (shape - litN) * 2.1 + pow(sunAmt, 5.0) * 0.45, 0.0, 1.0);
+          vec3 cloudCol = mix(uCloudShadowColor, uCloudColor, shade);
+          cloudCol += sunColor * pow(sunAmt, 10.0) * 0.35 * (1.0 - cloudMask * 0.55);
+
+          float horizonFade = smoothstep(0.015, 0.24, dir.y) * (1.0 - smoothstep(0.88, 1.0, dir.y) * 0.15);
+          col = mix(col, cloudCol, cloudMask * horizonFade * 0.86);
+        }
+
+        // 地平线以下与雾色平滑融合，消除生硬天际切缝
+        float below = smoothstep(-0.02, 0.05, dir.y);
+        col = mix(horizonColor, col, below);
+
         gl_FragColor = vec4(col, 1.0);
       }
     `,
@@ -51,9 +120,9 @@ function createSkyDome(radius = 2800) {
 }
 
 // 基于当前时段天空与地面色调程序化生成动态 PMREM 环境贴图（零外网资源，供玻璃/水面/湿路面/金属枪械反射）
-function createSkyEnvMap(pmremGenerator, preset, presetKey) {
+function createSkyEnvMap(pmremGenerator, renderer, preset, presetKey) {
   const envScene = new THREE.Scene();
-  const dome = createSkyDome(30);
+  const dome = createSkyDome(30, true);
   dome.material.depthTest = true;
   dome.material.depthWrite = false;
   const u = dome.material.uniforms;
@@ -63,6 +132,9 @@ function createSkyEnvMap(pmremGenerator, preset, presetKey) {
   u.sunColor.value.set(preset.sunColor);
   u.sunDir.value.set(...preset.sunOffset).normalize();
   u.sunBoost.value = (presetKey === 'dawn' || presetKey === 'apocalypse') ? 1.45 : 1.15;
+  u.uCloudDensity.value = preset.cloudDensity ?? 0.45;
+  u.uCloudColor.value.set(preset.cloudColor || '#ffffff');
+  u.uCloudShadowColor.value.set(preset.cloudShadowColor || '#8ba9cc');
   envScene.add(dome);
 
   // 估算：下半球地面漫反射反弹面，使向上反射与侧向漫反射过渡自然
@@ -120,10 +192,10 @@ function createSkyEnvMap(pmremGenerator, preset, presetKey) {
     }
   }
 
-  const prevTone = pmremGenerator._renderer?.toneMapping;
+  const prevTone = renderer?.toneMapping;
   const rt = pmremGenerator.fromScene(envScene, 0.035);
-  if (pmremGenerator._renderer && prevTone !== undefined) {
-    pmremGenerator._renderer.toneMapping = prevTone;
+  if (renderer && prevTone !== undefined) {
+    renderer.toneMapping = prevTone;
   }
 
   dome.geometry.dispose();
@@ -178,9 +250,10 @@ export function createScene(container, campusCenter = { x: -48, z: 15 }, span = 
   sun.shadow.camera.bottom = -shadowHalf;
   sun.shadow.camera.near = 20;
   sun.shadow.camera.far = Math.max(1400, shadowHalf * 3);
-  sun.shadow.mapSize.set(2048, 2048);
-  sun.shadow.bias = -0.00045;
-  sun.shadow.normalBias = 0.04;
+  const maxShadowTex = Math.min(4096, renderer.capabilities?.maxTextureSize || 2048);
+  sun.shadow.mapSize.set(maxShadowTex, maxShadowTex);
+  sun.shadow.bias = -0.00032;
+  sun.shadow.normalBias = 0.032;
   scene.add(sun);
 
   // 柔和补光，提升建筑背阴面层次感
@@ -202,8 +275,10 @@ export function createScene(container, campusCenter = { x: -48, z: 15 }, span = 
   let currentLightOffset = [260, 340, 220];
   let currentPresetKey = 'afternoon';
   let currentPreset = LIGHTING_PRESETS.afternoon;
-  const shadowFocus = { active: false, x: 0, z: 0 };
+  const shadowFocus = { active: false, x: 0, z: 0, half: shadowHalf };
   let qualityTier = 'high';
+  let tiltShiftEnabled = true;
+  let currentTiltShift = 0.0;
 
   function applyFogRange(isFirstPerson = shadowFocus.active) {
     const p = currentPreset || LIGHTING_PRESETS.afternoon;
@@ -236,7 +311,7 @@ export function createScene(container, campusCenter = { x: -48, z: 15 }, span = 
     const shadowsOn = qualityTier !== 'low';
     renderer.shadowMap.enabled = shadowsOn;
     sun.castShadow = shadowsOn;
-    const nextSize = qualityTier === 'medium' ? 1024 : 2048;
+    const nextSize = qualityTier === 'medium' ? 2048 : maxShadowTex;
     if (sun.shadow.mapSize.x !== nextSize) {
       sun.shadow.mapSize.set(nextSize, nextSize);
       if (sun.shadow.map) {
@@ -245,30 +320,58 @@ export function createScene(container, campusCenter = { x: -48, z: 15 }, span = 
       }
     }
     postProcessor.setQuality(qualityTier);
+    if (qualityTier === 'low') {
+      currentTiltShift = 0;
+      postProcessor.setTiltShift(0);
+    }
     renderer.shadowMap.needsUpdate = true;
     resize();
     for (const cb of qualityListeners) cb(qualityTier);
     return qualityTier;
   }
 
-  function updateShadowFocus(playerPos, isFirstPerson = false) {
+  function updateShadowFocus(playerPos, isFirstPerson = false, orbitTarget = null) {
     const oy = currentLightOffset[1];
     if (isFirstPerson && playerPos) {
       const enteredFp = !shadowFocus.active;
       const moved = Math.hypot(playerPos.x - shadowFocus.x, playerPos.z - shadowFocus.z);
-      if (enteredFp || moved > 10) {
+      if (enteredFp || moved > 10 || shadowFocus.half > 100) {
         const sx = Math.round(playerPos.x / 4) * 4;
         const sz = Math.round(playerPos.z / 4) * 4;
         shadowFocus.active = true;
         shadowFocus.x = sx;
         shadowFocus.z = sz;
+        shadowFocus.half = 85;
         if (sun.castShadow) applySunFrustum(sx, sz, 85, oy);
       }
       if (enteredFp) applyFogRange(true);
-    } else if (shadowFocus.active) {
-      shadowFocus.active = false;
-      if (sun.castShadow) applySunFrustum(center.x, center.z, campusShadowHalf, oy);
-      applyFogRange(false);
+    } else {
+      if (shadowFocus.active) {
+        shadowFocus.active = false;
+        applyFogRange(false);
+      }
+      if (!sun.castShadow) return;
+      // 鸟瞰缩放自适应阴影视锥：拉近至建筑/雕像时自动收紧阴影覆盖半径，大幅提高中近景阴影锐度
+      if (orbitTarget) {
+        const camDist = camera.position.distanceTo(orbitTarget);
+        const desiredHalf = camDist < 340
+          ? Math.max(96, Math.min(campusShadowHalf, Math.round((camDist * 0.92) / 16) * 16))
+          : campusShadowHalf;
+        const tx = desiredHalf < campusShadowHalf ? Math.round(orbitTarget.x / 8) * 8 : center.x;
+        const tz = desiredHalf < campusShadowHalf ? Math.round(orbitTarget.z / 8) * 8 : center.z;
+        const moved = Math.hypot(tx - shadowFocus.x, tz - shadowFocus.z);
+        if (moved > 12 || Math.abs(desiredHalf - shadowFocus.half) >= 24) {
+          shadowFocus.x = tx;
+          shadowFocus.z = tz;
+          shadowFocus.half = desiredHalf;
+          applySunFrustum(tx, tz, desiredHalf, oy);
+        }
+      } else if (shadowFocus.half !== campusShadowHalf) {
+        shadowFocus.x = center.x;
+        shadowFocus.z = center.z;
+        shadowFocus.half = campusShadowHalf;
+        applySunFrustum(center.x, center.z, campusShadowHalf, oy);
+      }
     }
   }
 
@@ -277,6 +380,9 @@ export function createScene(container, campusCenter = { x: -48, z: 15 }, span = 
     campusSpan = nextSpan;
     campusShadowHalf = Math.max(480, Math.round(nextSpan * 0.65));
     shadowFocus.active = false;
+    shadowFocus.x = center.x;
+    shadowFocus.z = center.z;
+    shadowFocus.half = campusShadowHalf;
     applySunFrustum(center.x, center.z, campusShadowHalf, currentLightOffset[1]);
     applyFogRange(false);
     fillLight.position.set(center.x - 240, 180, center.z - 260);
@@ -314,25 +420,55 @@ export function createScene(container, campusCenter = { x: -48, z: 15 }, span = 
     u.horizonColor.value.set(p.skyHorizon);
     u.sunColor.value.set(p.sunColor);
     u.sunDir.value.set(ox, oy, oz).normalize();
+    u.uCloudDensity.value = p.cloudDensity ?? 0.45;
+    u.uCloudSpeed.value = p.cloudSpeed ?? 1.0;
+    u.uCloudColor.value.set(p.cloudColor || '#ffffff');
+    u.uCloudShadowColor.value.set(p.cloudShadowColor || '#8ba9cc');
 
     // 生成并缓存当前时段的动态天空 PMREM 环境反射贴图
     let envRt = envCache.get(key);
     if (!envRt) {
-      envRt = createSkyEnvMap(pmremGenerator, p, key);
+      envRt = createSkyEnvMap(pmremGenerator, renderer, p, key);
       envCache.set(key, envRt);
     }
     scene.environment = envRt.texture;
     scene.environmentIntensity = p.envIntensity ?? 0.7;
 
+    const targetTilt = (tiltShiftEnabled && !shadowFocus.active && qualityTier !== 'low')
+      ? (p.tiltShift ?? 0)
+      : 0;
+    currentTiltShift = targetTilt;
     postProcessor.setParams({
       bloomStrength: p.bloomStrength ?? 0.18,
       bloomThreshold: p.bloomThreshold ?? 1.0,
       exposure: p.exposure ?? 1.04,
       vignette: p.vignette ?? 0.16,
+      tiltShift: targetTilt,
       gradeTint: p.gradeTint ?? '#ffffff',
     });
 
     for (const cb of listeners) cb(p, key);
+  }
+
+  function updateAtmosphere(elapsed, isFirstPerson = false) {
+    skyDome.material.uniforms.uTime.value = elapsed;
+    const targetTilt = (tiltShiftEnabled && !isFirstPerson && qualityTier !== 'low')
+      ? (currentPreset?.tiltShift ?? 0)
+      : 0;
+    if (Math.abs(currentTiltShift - targetTilt) > 0.002) {
+      currentTiltShift += (targetTilt - currentTiltShift) * 0.08;
+      postProcessor.setTiltShift(currentTiltShift);
+    }
+  }
+
+  function setTiltShiftEnabled(flag) {
+    tiltShiftEnabled = Boolean(flag);
+    const targetTilt = (tiltShiftEnabled && !shadowFocus.active && qualityTier !== 'low')
+      ? (currentPreset?.tiltShift ?? 0)
+      : 0;
+    currentTiltShift = targetTilt;
+    postProcessor.setTiltShift(targetTilt);
+    return tiltShiftEnabled;
   }
 
   setTimeOfDay('afternoon');
@@ -363,6 +499,10 @@ export function createScene(container, campusCenter = { x: -48, z: 15 }, span = 
     setQuality,
     getQuality: () => qualityTier,
     getCurrentPresetKey: () => currentPresetKey,
+    getCurrentPreset: () => currentPreset,
+    setTiltShiftEnabled,
+    getTiltShiftEnabled: () => tiltShiftEnabled,
+    updateAtmosphere,
     updateShadowFocus,
     renderFrame,
     captureSnapshot() {
@@ -394,6 +534,14 @@ export function disposeObject3D(root) {
       for (const val of Object.values(mat)) {
         if (val && val.isTexture && !val.userData?.shared && typeof val.dispose === 'function') {
           val.dispose();
+        }
+      }
+      if (mat.uniforms && typeof mat.uniforms === 'object') {
+        for (const uniform of Object.values(mat.uniforms)) {
+          const tex = uniform?.value;
+          if (tex && tex.isTexture && !tex.userData?.shared && typeof tex.dispose === 'function') {
+            tex.dispose();
+          }
         }
       }
       if (typeof mat.dispose === 'function') mat.dispose();

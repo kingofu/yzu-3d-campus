@@ -260,6 +260,7 @@ function applyUniformSculptColor(geo, brightness = 0.94, tint = null) {
 // 生成带平滑缝合顶点的参数化雕塑网格（接缝置于背面 -Z，自动平均接缝法线并写入凹陷AO顶点色）
 function createLoftedSurface(uSegs, vSegs, evalFn, opts = {}) {
   const closedU = opts.closedU !== false;
+  const flipWinding = Boolean(opts.flipWinding);
   const stride = uSegs + 1;
   const vertCount = stride * (vSegs + 1);
   const positions = new Float32Array(vertCount * 3);
@@ -296,7 +297,8 @@ function createLoftedSurface(uSegs, vSegs, evalFn, opts = {}) {
       const b = a + 1;
       const c = a + stride;
       const d = c + 1;
-      indices.push(a, b, d, a, d, c);
+      if (flipWinding) indices.push(a, d, b, a, c, d);
+      else indices.push(a, b, d, a, d, c);
     }
   }
 
@@ -320,12 +322,19 @@ function createLoftedSurface(uSegs, vSegs, evalFn, opts = {}) {
       norm.setXYZ(i0, nx / len, ny / len, nz / len);
       norm.setXYZ(i1, nx / len, ny / len, nz / len);
     }
+    const poleAxis = opts.poleAxis === 'z' ? 'z' : 'y';
     if (opts.capBottomPole) {
-      for (let iu = 0; iu <= uSegs; iu += 1) norm.setXYZ(iu, 0, -1, 0);
+      for (let iu = 0; iu <= uSegs; iu += 1) {
+        if (poleAxis === 'z') norm.setXYZ(iu, 0, 0, -1);
+        else norm.setXYZ(iu, 0, -1, 0);
+      }
     }
     if (opts.capTopPole) {
       const rowStart = vSegs * stride;
-      for (let iu = 0; iu <= uSegs; iu += 1) norm.setXYZ(rowStart + iu, 0, 1, 0);
+      for (let iu = 0; iu <= uSegs; iu += 1) {
+        if (poleAxis === 'z') norm.setXYZ(rowStart + iu, 0, 0, 1);
+        else norm.setXYZ(rowStart + iu, 0, 1, 0);
+      }
     }
   }
 
@@ -491,7 +500,7 @@ function buildSculptedHair(cfg, bronzeMat, faceWidth) {
         const inset = -0.032 * (1 - effMask);
         const thick = (0.013 + 0.005 * smoothstep(0.4, 0.95, clampedSp)) * effMask + strandWave * bottomTuck + inset;
         const rx = Math.max(0.002, (0.132 * faceWidth + thick) * cp);
-        const rzBase = ct > 0 ? 0.146 : 0.164 * (1 + 0.08 * gauss(clampedSp, 0.25, 0.36));
+        const rzBase = ct > 0 ? 0.146 : 0.164 * (1 + 0.08 * gauss(clampedSp - 0.25, 0.36));
         const rz = Math.max(0.002, (rzBase + thick) * cp);
 
         out.x = st * rx;
@@ -567,13 +576,13 @@ function buildSculptedHair(cfg, bronzeMat, faceWidth) {
 
       // 定制化发际线轮廓（前额高度、额角 M 型后退、双鬓与后颈收脚）
       let frontLine = 0.48;
-      if (isCombedReceding) frontLine = 0.53 + 0.12 * gauss(at, 0.58, 0.24);
-      else if (isHighSwept || isHighShort) frontLine = 0.63 + 0.12 * gauss(at, 0.52, 0.26);
+      if (isCombedReceding) frontLine = 0.53 + 0.12 * gauss(at - 0.58, 0.24);
+      else if (isHighSwept || isHighShort) frontLine = 0.63 + 0.12 * gauss(at - 0.52, 0.26);
       else if (isBalding) frontLine = 0.86;
-      else if (isParted) frontLine = 0.44 + 0.09 * gauss(theta - 0.42, 0, 0.14);
+      else if (isParted) frontLine = 0.44 + 0.09 * gauss(theta - 0.42, 0.14);
 
       const frontRegion = smoothstep(1.25, 0.35, at);
-      const sideRegion = gauss(at, 1.48, 0.38);
+      const sideRegion = gauss(at - 1.48, 0.38);
       const backRegion = smoothstep(1.75, 2.5, at);
 
       let hairline = frontLine * frontRegion - 0.12 * sideRegion - 0.30 * backRegion;
@@ -598,8 +607,8 @@ function buildSculptedHair(cfg, bronzeMat, faceWidth) {
       let partGroove = 0;
       if (isParted) {
         // 冯焕文：左侧（+X, theta ≈ +0.44）清晰分缝，向右上方（-X）斜梳饱满发脊
-        partGroove = -0.0085 * gauss(theta - 0.44, 0, 0.075) * smoothstep(0.35, 0.88, clampedSp);
-        const sweepBoost = 0.0095 * gauss(theta + 0.18, 0, 0.45) * smoothstep(0.45, 0.92, clampedSp);
+        partGroove = -0.0085 * gauss(theta - 0.44, 0.075) * smoothstep(0.35, 0.88, clampedSp);
+        const sweepBoost = 0.0095 * gauss(theta + 0.18, 0.45) * smoothstep(0.45, 0.92, clampedSp);
         strandPhase = (theta - 0.44) * 26 - clampedSp * 12;
         partGroove += sweepBoost;
       } else if (isHighSwept) {
@@ -622,7 +631,7 @@ function buildSculptedHair(cfg, bronzeMat, faceWidth) {
       const thick = (baseVol + partGroove) * effMask + strand * bottomTuck + inset;
 
       const rx = Math.max(0.002, (0.131 * faceWidth + thick) * cp);
-      const rzBase = ct > 0 ? 0.146 : 0.163 * (1 + 0.08 * gauss(clampedSp, 0.24, 0.36));
+      const rzBase = ct > 0 ? 0.146 : 0.163 * (1 + 0.08 * gauss(clampedSp - 0.24, 0.36));
       const rz = Math.max(0.002, (rzBase + thick) * cp);
 
       out.x = st * rx;
@@ -677,7 +686,7 @@ function buildSculptedFacialHair(cfg, bronzeMat) {
           out.z = p.z + sideVec.z * c * rX + normVec.z * s * rY;
           out.ao = 0.78 + 0.16 * (0.5 + 0.5 * Math.sin(theta * 8)) - 0.12 * v;
         },
-        { closedU: true, upwardPatina: upPat }
+        { closedU: true, upwardPatina: upPat, flipWinding: true }
       );
       fhGroup.add(makeSculptMesh(geo, bronzeMat));
     }
@@ -769,7 +778,7 @@ function buildSculptedHead(cfg, bronzeMat, headMatOverride = null, headScale = 1
       const flare = 1 + 0.36 * Math.pow(1 - v, 1.8);
       const baseR = 0.094 * flare * (0.95 + 0.05 * faceW);
       const scmAngle = 0.28 + v * 1.05;
-      const scm = 0.005 * gauss(at - scmAngle, 0, 0.26) * Math.sin(v * Math.PI * 0.9);
+      const scm = 0.005 * gauss(at - scmAngle, 0.26) * Math.sin(v * Math.PI * 0.9);
       const adams = 0.0038 * gauss2(theta, v - 0.55, 0.24, 0.18);
       const tiltZ = -0.014 + v * 0.011;
       out.x = st * (baseR + scm) * 1.05;
@@ -798,7 +807,7 @@ function buildSculptedHead(cfg, bronzeMat, headMatOverride = null, headScale = 1
 
       let rxBase = 0.132 * faceW;
       if (sp >= 0) {
-        rxBase *= 1 + 0.045 * gauss(sp, 0.42, 0.28);
+        rxBase *= 1 + 0.045 * gauss(sp - 0.42, 0.28);
       } else {
         const jawTaper = smoothstep(0.0, -0.88, sp);
         rxBase *= 1 - 0.25 * jawTaper;
@@ -807,7 +816,7 @@ function buildSculptedHead(cfg, bronzeMat, headMatOverride = null, headScale = 1
 
       const rzBase = ct >= 0
         ? 0.146 * (1 - 0.04 * smoothstep(0.2, 0.9, ct))
-        : 0.162 * (1 + 0.09 * gauss(sp, 0.24, 0.36) - 0.24 * smoothstep(-0.32, -0.82, sp));
+        : 0.162 * (1 + 0.09 * gauss(sp - 0.24, 0.36) - 0.24 * smoothstep(-0.32, -0.82, sp));
 
       let x = st * cp * rxBase;
       let y = yc + sp * ry;
@@ -1046,7 +1055,7 @@ function buildSculptedHand(side, pose, bronzeMat, scale = 1.0) {
       out.z = z;
       out.ao = clamp01(0.92 + ct * 0.08 - (1 - v) * 0.06);
     },
-    { closedU: true, capBottomPole: true, capTopPole: true }
+    { closedU: true, capBottomPole: true, capTopPole: true, poleAxis: 'z', flipWinding: true }
   );
   hand.add(makeSculptMesh(palmGeo, bronzeMat));
 
@@ -1255,7 +1264,7 @@ function addSuitLapelsAndTie(body, bronzeMat, trimMat, opts = {}) {
       out.z = p.z + Math.cos(theta) * 0.010;
       out.ao = 0.90 + 0.10 * Math.max(0, Math.cos(theta));
     },
-    { closedU: true }
+    { closedU: true, flipWinding: true }
   );
   body.add(makeSculptMesh(tieGeo, trimMat));
 
@@ -1289,7 +1298,7 @@ function addSuitLapelsAndTie(body, bronzeMat, trimMat, opts = {}) {
         out.z = p.z + ct * 0.018;
         out.ao = 0.92 + 0.10 * Math.max(0, ct) - 0.08 * Math.max(0, -ct);
       },
-      { closedU: true }
+      { closedU: true, flipWinding: true }
     );
     body.add(makeSculptMesh(lapelGeo, bronzeMat));
   }
@@ -1351,7 +1360,7 @@ function addZhongshanDetails(body, bronzeMat, opts = {}) {
       out.z = p.z + Math.cos(theta) * 0.012;
       out.ao = 0.93 + 0.08 * Math.max(0, Math.cos(theta));
     },
-    { closedU: true }
+    { closedU: true, flipWinding: true }
   );
   body.add(makeSculptMesh(placketGeo, bronzeMat));
 
@@ -1865,7 +1874,7 @@ function buildSeatedZhangJian(cfg, bronzeMat, trimMat) {
         out.z = z;
         out.ao = clamp01(0.88 + 0.12 * Math.max(0, ct));
       },
-      { closedU: true, capTopPole: true, upwardPatina: 0.06 }
+      { closedU: true, capTopPole: true, poleAxis: 'z', upwardPatina: 0.06, flipWinding: true }
     );
     const sole = makeSculptMesh(new THREE.BoxGeometry(0.124, 0.024, 0.27), bronzeMat, 0.76);
     sole.position.set(0, -0.012, 0.070);
@@ -2044,7 +2053,7 @@ function buildStandingConfucius(cfg, bronzeMat, trimMat) {
         out.z = z;
         out.ao = clamp01(0.88 + 0.12 * Math.max(0, ct));
       },
-      { closedU: true, capTopPole: true, upwardPatina: 0.06 }
+      { closedU: true, capTopPole: true, poleAxis: 'z', upwardPatina: 0.06, flipWinding: true }
     );
     const sole = makeSculptMesh(new THREE.BoxGeometry(0.132, 0.024, 0.29), bronzeMat, 0.76);
     sole.position.set(0, 0.012, 0.105);
@@ -2123,7 +2132,7 @@ function buildStandingConfucius(cfg, bronzeMat, trimMat) {
         out.z = p.z + Math.cos(theta) * 0.017;
         out.ao = 0.92 + 0.10 * Math.max(0, Math.cos(theta));
       },
-      { closedU: true, upwardPatina: upPat }
+      { closedU: true, upwardPatina: upPat, flipWinding: true }
     );
     fig.add(makeSculptMesh(bandGeo, trimMat));
   }
@@ -2440,9 +2449,9 @@ function buildGranitePedestal(cfg, stoneMat, trimStoneMat) {
   // 孙蔚民 / 方定一底座四周低矮葱郁麦冬草丛
   if (cfg.hasMondoBorder) {
     const grassMat = new THREE.MeshStandardMaterial({ color: '#4d7f3e', roughness: 0.92 });
-    const ring = new THREE.Mesh(new THREE.CylinderGeometry(pw * 0.88, pw * 0.96, 0.28, 12), grassMat);
+    const ring = new THREE.Mesh(new THREE.CylinderGeometry(pw * 0.88, pw * 0.96, 0.06, 12), grassMat);
     ring.scale.set(1.0, 1, (pd / pw) * 0.96);
-    ring.position.y = 0.14;
+    ring.position.y = 0.03;
     pedGroup.add(ring);
   }
 

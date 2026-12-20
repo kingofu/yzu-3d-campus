@@ -26,7 +26,9 @@ export function createControls(camera, renderer, initialView, bounds, signal = n
   orbit.minDistance = 1.4;
   orbit.maxDistance = Math.max(1450, Math.round((initialView.span || 750) * 2.2));
   orbit.minPolarAngle = 0.08;
-  orbit.maxPolarAngle = Math.PI * 0.475;
+  orbit.maxPolarAngle = Math.PI * 0.486;
+  orbit.autoRotate = false;
+  orbit.autoRotateSpeed = 0.46;
   orbit.zoomToCursor = true;
   orbit.update();
 
@@ -59,6 +61,13 @@ export function createControls(camera, renderer, initialView, bounds, signal = n
   function getEyeY(x, z) {
     const gy = groundHeightFn ? groundHeightFn(x, z) : 0.125;
     return gy + WALK_EYE_OFFSET;
+  }
+
+  function clampWalkPos(px, pz) {
+    return [
+      Math.max(walkArea.minX - 60, Math.min(walkArea.maxX + 60, px)),
+      Math.max(walkArea.minZ - 60, Math.min(walkArea.maxZ + 60, pz)),
+    ];
   }
 
   function setWalkValidator(fn) {
@@ -100,7 +109,8 @@ export function createControls(camera, renderer, initialView, bounds, signal = n
 
   orbit.addEventListener('start', cancelFly);
 
-  const listenOpts = signal ? { signal } : undefined;
+  const internalAbort = signal ? null : new AbortController();
+  const listenOpts = { signal: signal || internalAbort.signal };
 
   // 键盘事件（漫步模式 WASD/方向键，鸟瞰模式亦支持 WASD 轻平移）
   window.addEventListener('keydown', (e) => {
@@ -111,7 +121,15 @@ export function createControls(camera, renderer, initialView, bounds, signal = n
   window.addEventListener('keyup', (e) => {
     walkState.keys.delete(e.code);
   }, listenOpts);
-  window.addEventListener('blur', () => walkState.keys.clear(), listenOpts);
+  window.addEventListener('blur', () => {
+    walkState.keys.clear();
+    walkState.dragging = false;
+    walkState.pointerId = null;
+  }, listenOpts);
+  document.addEventListener('pointerlockchange', () => {
+    walkState.dragging = false;
+    walkState.pointerId = null;
+  }, listenOpts);
 
   // 漫步 / FPS / 凌晨 模式鼠标拖拽环视 + PointerLock 自由瞄准（兼容多指触控）
   dom.addEventListener('pointerdown', (e) => {
@@ -176,6 +194,13 @@ export function createControls(camera, renderer, initialView, bounds, signal = n
   function flyTo(positionArr, targetArr, durationMs = 950, focusLocked = false) {
     if (mode !== 'orbit') setMode('orbit');
     setFocusLocked(focusLocked);
+    if (durationMs <= 0) {
+      flyState = null;
+      camera.position.set(positionArr[0], positionArr[1], positionArr[2]);
+      orbit.target.set(targetArr[0], targetArr[1], targetArr[2]);
+      orbit.update();
+      return;
+    }
     flyState = {
       startTime: performance.now(),
       duration: durationMs,
@@ -325,18 +350,42 @@ export function createControls(camera, renderer, initialView, bounds, signal = n
       if (prevMode === 'orbit') {
         const tx = orbit.target.x;
         const tz = orbit.target.z;
-        const inBounds =
-          tx >= walkArea.minX - 20 && tx <= walkArea.maxX + 20 &&
-          tz >= walkArea.minZ - 20 && tz <= walkArea.maxZ + 20;
-        const rawX = inBounds ? tx : defaultSpawn[0];
-        const rawZ = inBounds ? Math.min(walkArea.maxZ - 14, tz + 26) : defaultSpawn[1];
-        const [startX, startZ] = findSafeGroundSpot(rawX, rawZ, enforceBnd);
-        camera.position.set(startX, getEyeY(startX, startZ), startZ);
-        const dx = (inBounds ? tx : bounds.cx) - startX;
-        const dz = (inBounds ? tz : bounds.cz) - startZ;
-        walkState.yaw = Math.atan2(-dx, -dz);
-        walkState.pitch = isCombatMode(mode) ? 0.0 : 0.04;
-        applyWalkOrientation();
+        const camDist = camera.position.distanceTo(orbit.target);
+        const nearOverview = Math.hypot(tx - initialView.target.x, tz - initialView.target.z) < 55;
+        const scenic = !enforceBnd ? initialView.scenicWalk : null;
+
+        // 从全景或远距鸟瞰切入人视漫步时，优先落到各校区专属黄金构图机位，避免落入空地或楼背
+        if (scenic && (camDist > 165 || nearOverview)) {
+          const [startX, startZ] = findSafeGroundSpot(scenic.spawn[0], scenic.spawn[1], false);
+          camera.position.set(startX, getEyeY(startX, startZ), startZ);
+          const dx = scenic.lookAt[0] - startX;
+          const dy = scenic.lookAt[1] - camera.position.y;
+          const dz = scenic.lookAt[2] - startZ;
+          const horiz = Math.hypot(dx, dz) || 1;
+          walkState.yaw = Math.atan2(-dx, -dz);
+          walkState.pitch = Math.max(0.03, Math.min(0.22, Math.atan2(dy, horiz)));
+          applyWalkOrientation();
+        } else {
+          const inBounds =
+            tx >= walkArea.minX - 20 && tx <= walkArea.maxX + 20 &&
+            tz >= walkArea.minZ - 20 && tz <= walkArea.maxZ + 20;
+          // 已拉近盯住某地标时，沿当前鸟瞰观察方向退至前方开阔地面，保持所看建筑居中入画
+          const vx = camera.position.x - tx;
+          const vz = camera.position.z - tz;
+          const vLen = Math.hypot(vx, vz) || 1;
+          const backDist = Math.min(34, Math.max(18, camDist * 0.32));
+          const rawX = inBounds ? tx + (vx / vLen) * backDist : defaultSpawn[0];
+          const rawZ = inBounds ? tz + (vz / vLen) * backDist : defaultSpawn[1];
+          const [startX, startZ] = findSafeGroundSpot(rawX, rawZ, enforceBnd);
+          camera.position.set(startX, getEyeY(startX, startZ), startZ);
+          const lookX = inBounds ? tx : bounds.cx;
+          const lookZ = inBounds ? tz : bounds.cz;
+          const dx = lookX - startX;
+          const dz = lookZ - startZ;
+          walkState.yaw = Math.atan2(-dx, -dz);
+          walkState.pitch = isCombatMode(mode) ? 0.0 : 0.075;
+          applyWalkOrientation();
+        }
       } else if (enforceBnd && walkValidator && !walkValidator(camera.position.x, camera.position.z, 0.85, true)) {
         const [sx, sz] = findSafeGroundSpot(camera.position.x, camera.position.z, true);
         camera.position.set(sx, getEyeY(sx, sz), sz);
@@ -360,11 +409,33 @@ export function createControls(camera, renderer, initialView, bounds, signal = n
   }
 
   function zoomBy(factor) {
-    if (mode === 'walk') {
+    if (isFirstPersonMode(mode)) {
+      if (walkPaused) return;
       const forward = new THREE.Vector3(0, 0, -1).applyQuaternion(camera.quaternion);
       forward.y = 0;
-      forward.normalize();
-      camera.position.addScaledVector(forward, factor < 1 ? 18 : -18);
+      if (forward.lengthSq() > 1e-4) forward.normalize();
+      const step = factor < 1 ? 18 : -18;
+      const nx = camera.position.x + forward.x * step;
+      const nz = camera.position.z + forward.z * step;
+      const enforceBnd = isCombatMode(mode);
+      if (walkValidator) {
+        if (walkValidator(nx, nz, 0.85, enforceBnd)) {
+          const [cx, cz] = clampWalkPos(nx, nz);
+          camera.position.x = cx;
+          camera.position.z = cz;
+        } else if (walkValidator(nx, camera.position.z, 0.85, enforceBnd)) {
+          const [cx] = clampWalkPos(nx, camera.position.z);
+          camera.position.x = cx;
+        } else if (walkValidator(camera.position.x, nz, 0.85, enforceBnd)) {
+          const [, cz] = clampWalkPos(camera.position.x, nz);
+          camera.position.z = cz;
+        }
+      } else {
+        const [cx, cz] = clampWalkPos(nx, nz);
+        camera.position.x = cx;
+        camera.position.z = cz;
+      }
+      camera.position.y = getEyeY(camera.position.x, camera.position.z);
       return;
     }
     cancelFly();
@@ -376,11 +447,53 @@ export function createControls(camera, renderer, initialView, bounds, signal = n
   }
 
   function resetView() {
+    orbit.autoRotate = false;
     flyTo(
       [initialView.position.x, initialView.position.y, initialView.position.z],
       [initialView.target.x, initialView.target.y, initialView.target.z],
       850
     );
+  }
+
+  // 进场平滑航拍滑翔运镜：从略高略外侧轻弧推入主鸟瞰机位，触碰任意键鼠立即让权
+  function playIntroGlide() {
+    if (mode !== 'orbit') return;
+    const tx = initialView.target.x;
+    const ty = initialView.target.y;
+    const tz = initialView.target.z;
+    const dx = initialView.position.x - tx;
+    const dy = initialView.position.y - ty;
+    const dz = initialView.position.z - tz;
+    const cosA = Math.cos(0.22);
+    const sinA = Math.sin(0.22);
+    const startPos = new THREE.Vector3(
+      tx + (dx * cosA - dz * sinA) * 1.18,
+      ty + dy * 1.16 + 22,
+      tz + (dx * sinA + dz * cosA) * 1.18
+    );
+    camera.position.copy(startPos);
+    orbit.target.set(tx, ty, tz);
+    orbit.update();
+    flyState = {
+      startTime: performance.now(),
+      duration: 1650,
+      fromPos: startPos,
+      toPos: new THREE.Vector3(initialView.position.x, initialView.position.y, initialView.position.z),
+      fromTarget: new THREE.Vector3(tx, ty, tz),
+      toTarget: new THREE.Vector3(tx, ty, tz),
+    };
+  }
+
+  function setAutoOrbit(flag) {
+    const next = Boolean(flag);
+    if (next && mode !== 'orbit') setMode('orbit');
+    cancelFly();
+    orbit.autoRotate = next;
+    return orbit.autoRotate;
+  }
+
+  function isAutoOrbit() {
+    return Boolean(orbit.autoRotate && mode === 'orbit');
   }
 
   function getCompassHeadingDeg() {
@@ -391,7 +504,7 @@ export function createControls(camera, renderer, initialView, bounds, signal = n
   }
 
   function update(dt) {
-    const clampedDt = Math.min(dt || 0.016, 0.08);
+    const clampedDt = Math.max(0, Math.min(Number.isFinite(dt) ? dt : 0.016, 0.08));
     if (flyState) {
       const t = Math.min(1, (performance.now() - flyState.startTime) / flyState.duration);
       const ease = 1 - Math.pow(1 - t, 3);
@@ -431,10 +544,6 @@ export function createControls(camera, renderer, initialView, bounds, signal = n
         const nx = camera.position.x + move.x;
         const nz = camera.position.z + move.z;
         const enforceBnd = isCombatMode(mode);
-        const clampWalkPos = (px, pz) => [
-          Math.max(walkArea.minX - 60, Math.min(walkArea.maxX + 60, px)),
-          Math.max(walkArea.minZ - 60, Math.min(walkArea.maxZ + 60, pz)),
-        ];
         if (walkValidator) {
           const curOk = walkValidator(camera.position.x, camera.position.z, 0.85, enforceBnd);
           if (!curOk) {
@@ -511,6 +620,8 @@ export function createControls(camera, renderer, initialView, bounds, signal = n
     setWalkSpeedMultiplier,
     teleportTo,
     dispose() {
+      if (document.pointerLockElement === dom) document.exitPointerLock?.();
+      internalAbort?.abort();
       orbit.dispose();
     },
     setMode,
@@ -521,6 +632,9 @@ export function createControls(camera, renderer, initialView, bounds, signal = n
     walkNear,
     zoomBy,
     resetView,
+    playIntroGlide,
+    setAutoOrbit,
+    isAutoOrbit,
     getCompassHeadingDeg,
     update,
   };

@@ -1,4 +1,5 @@
 // 数据模块：读取本地 campuses/index.json 与各校区 campus.json，运行时零外网请求。
+import { SCENIC_WALK_VIEWS } from './config.js';
 export async function loadCampusIndex() {
   const response = await fetch('./campuses/index.json');
   if (!response.ok) {
@@ -27,6 +28,7 @@ export async function loadCampusData(requestedId = null, preloadedIndex = null) 
 }
 
 export function ringCenter(ring) {
+  if (!ring || ring.length === 0) return { x: 0, z: 0 };
   let sx = 0;
   let sz = 0;
   for (const [x, z] of ring) {
@@ -37,6 +39,9 @@ export function ringCenter(ring) {
 }
 
 export function ringBounds(ring) {
+  if (!ring || ring.length === 0) {
+    return { minX: 0, maxX: 0, minZ: 0, maxZ: 0, width: 0, depth: 0, cx: 0, cz: 0 };
+  }
   let minX = Infinity;
   let maxX = -Infinity;
   let minZ = Infinity;
@@ -76,11 +81,13 @@ export function getCampusView(data) {
   const height = Math.round(span * 0.56);
   const offsetZ = Math.round(span * 0.62);
   const offsetX = Math.round(span * 0.34);
+  const campusId = data.元信息?.校区id || '';
   return {
     bounds: b,
     walkBounds: wb,
     center: { x: b.cx, z: b.cz },
     defaultSpawn: data.元信息?.默认出生点 || [b.cx, b.cz],
+    scenicWalk: SCENIC_WALK_VIEWS[campusId] || null,
     target: overview?.target
       ? { x: overview.target[0], y: overview.target[1], z: overview.target[2] }
       : { x: b.cx, y: 0, z: b.cz },

@@ -2,6 +2,7 @@
 import * as THREE from 'three';
 import { CATEGORY_META, LIGHTING_PRESETS, VIEWPOINTS } from './config.js';
 import { DAWN_ARMORY_ITEMS, DAWN_CHAPTERS, loadDawnStash, saveDawnStash } from './raid.js';
+import { getSharedSfxAudioContext } from './audio.js';
 import { getPetDiaryEntries } from './pet_companionship.js';
 import {
   COLLEGE_GAMES,
@@ -18,7 +19,6 @@ const QUALITY_STORAGE_KEY = 'yzu_quality_v1';
 const QUALITY_LABELS = { high: '画质 高', medium: '画质 中', low: '画质 低' };
 const ALL_YOGURT_FLAVORS = ['扬大原味酸奶', '扬大茉莉花酸奶', '扬大黄桃酸奶', '扬大研发限定酸奶', '扬大爆珠酸奶'];
 const GRADE_RANK = { S: 4, A: 3, B: 2, C: 1 };
-let sharedEggAudioCtx = null;
 let pianoMelodyCursor = 0;
 
 const FORTUNE_QUOTES = [
@@ -116,16 +116,9 @@ function saveFpsRecords(records) {
 function playPianoEggMelody() {
   const melody = PIANO_MELODIES[pianoMelodyCursor % PIANO_MELODIES.length];
   pianoMelodyCursor += 1;
-  const Ctor = window.AudioContext || window.webkitAudioContext;
-  if (!Ctor) return melody.name;
+  const ctx = getSharedSfxAudioContext();
+  if (!ctx) return melody.name;
   try {
-    if (!sharedEggAudioCtx || sharedEggAudioCtx.state === 'closed') {
-      sharedEggAudioCtx = new Ctor();
-    }
-    if (sharedEggAudioCtx.state === 'suspended') {
-      sharedEggAudioCtx.resume().catch(() => {});
-    }
-    const ctx = sharedEggAudioCtx;
     const now = ctx.currentTime;
     melody.notes.forEach((freq, i) => {
       const osc = ctx.createOscillator();
@@ -151,6 +144,7 @@ export function setupUI({
   controls,
   fps,
   raid = null,
+  soundscape = null,
   data,
   indexData = null,
   campusEntry = null,
@@ -170,6 +164,15 @@ export function setupUI({
   const campusName = data.元信息?.校区名称 || campusEntry?.name || '瘦西湖校区';
   const compassNeedle = document.getElementById('罗盘指针');
   const campusSelect = document.getElementById('校区切换');
+  const floatingCampusSelect = document.getElementById('悬浮校区切换');
+  const floatingOpenNavBtn = document.getElementById('悬浮展开导览');
+  const tiltShiftBtn = document.getElementById('切换移轴');
+  const soundBtn = document.getElementById('切换音效');
+  const cinemaBtn = document.getElementById('纯粹观景');
+  const exitCinemaBtn = document.getElementById('退出观景');
+  const cruiseBtn = document.getElementById('巡航模式');
+  const moreMenuBtn = document.getElementById('更多菜单钮');
+  const moreMenuEl = document.getElementById('更多菜单');
 
   // 左侧导航抽屉
   const navDrawer = document.getElementById('导航抽屉');
@@ -364,29 +367,44 @@ export function setupUI({
   if (fpsGameOverEl) fpsGameOverEl.hidden = true;
   if (fpsVictoryEl) fpsVictoryEl.hidden = true;
   if (hoverTip) hoverTip.hidden = true;
-  if (labelsBtn) labelsBtn.textContent = '隐藏铭牌';
-  const compactInit = window.innerWidth <= 640;
+  if (labelsBtn) {
+    labelsBtn.textContent = '地标铭牌';
+    labelsBtn.classList.add('激活');
+  }
+  // 首屏默认收起左侧导览抽屉，展示极简悬浮品牌胶囊，释放 90%+ 3D 校园沉浸视野
+  const compactInit = true;
   if (navDrawer) navDrawer.classList.toggle('已收起', compactInit);
   document.body.classList.toggle('导览已收起', compactInit);
-  if (toggleNavBtn) toggleNavBtn.textContent = compactInit ? '展开导览' : '收起导览';
+  document.body.classList.remove('纯粹观景模式');
+  if (exitCinemaBtn) exitCinemaBtn.hidden = true;
+  if (moreMenuEl) moreMenuEl.hidden = true;
+  if (moreMenuBtn) {
+    moreMenuBtn.classList.remove('激活');
+    moreMenuBtn.setAttribute('aria-expanded', 'false');
+  }
   if (dirSubtitleEl) dirSubtitleEl.textContent = `${campusName}建筑名录`;
 
-  if (campusSelect && indexData?.campuses) {
-    campusSelect.replaceChildren();
+  function populateCampusSelect(sel) {
+    if (!sel || !indexData?.campuses) return;
+    sel.replaceChildren();
     for (const entry of indexData.campuses) {
       const opt = document.createElement('option');
       opt.value = entry.id;
       opt.textContent = entry.status === 'ready' ? entry.name : `${entry.name}（待建设）`;
       opt.disabled = entry.status !== 'ready';
       if (entry.id === campusId) opt.selected = true;
-      campusSelect.appendChild(opt);
+      sel.appendChild(opt);
     }
-    on(campusSelect, 'change', () => {
-      if (switchCampus && campusSelect.value && campusSelect.value !== campusId) {
-        switchCampus(campusSelect.value);
+    on(sel, 'change', () => {
+      if (switchCampus && sel.value && sel.value !== campusId) {
+        Promise.resolve(switchCampus(sel.value)).catch(() => {
+          sel.value = campusId;
+        });
       }
     });
   }
+  populateCampusSelect(campusSelect);
+  populateCampusSelect(floatingCampusSelect);
 
   if (journalTitleEl && journalTitleEl.firstChild) {
     journalTitleEl.firstChild.textContent = `${campusName}探索手账 `;
@@ -459,10 +477,18 @@ export function setupUI({
   let postcardComposeSeq = 0;
   let postcardDraft = null;
   let collegeGameModal = null;
+  let rankRenderSeq = 0;
   signal?.addEventListener('abort', () => {
     if (toastTimer) clearTimeout(toastTimer);
     postcardComposeSeq += 1;
+    rankRenderSeq += 1;
     collegeGameModal?.close();
+    document.body.classList.remove('战斗模式', '纯粹观景模式');
+    if (raidBagModal) raidBagModal.hidden = true;
+    if (raidCastBoxEl) raidCastBoxEl.hidden = true;
+    if (dawnPrepModal) dawnPrepModal.hidden = true;
+    cinemaBtn?.classList.remove('激活');
+    if (exitCinemaBtn) exitCinemaBtn.hidden = true;
     persistLifeAffinity();
   });
   on(window, 'pagehide', persistLifeAffinity);
@@ -526,20 +552,20 @@ export function setupUI({
       showToast(`背包里没有「${yogurtName}」啦，多和路人打招呼领补给吧！`);
       return;
     }
+    const curM = controls.getMode();
+    if (curM === 'raid') {
+      if (!raid?.drinkYogurt?.(yogurtName)) return;
+    } else if (curM === 'fps') {
+      if (!fps?.drinkYogurt?.(yogurtName)) return;
+    } else {
+      showToast(`饮用「${yogurtName}」：步行/漫步移速提升至 ${yogurtSpeed}x（持续 ${yogurtDuration} 秒）！`, 3600);
+    }
     yogurtCount -= 1;
     yogurtBuffRemain = yogurtDuration;
     passport.yogurtDrinks = (passport.yogurtDrinks || 0) + 1;
     passport.yogurtFlavors[yogurtName] = (passport.yogurtFlavors[yogurtName] || 0) + 1;
     syncInventory();
     controls.setWalkSpeedMultiplier?.(yogurtSpeed);
-    const curM = controls.getMode();
-    if (curM === 'raid' && raid?.drinkYogurt) {
-      raid.drinkYogurt(yogurtName);
-    } else if (curM === 'fps' && fps?.drinkYogurt) {
-      fps.drinkYogurt(yogurtName);
-    } else {
-      showToast(`饮用「${yogurtName}」：步行/漫步移速提升至 ${yogurtSpeed}x（持续 ${yogurtDuration} 秒）！`, 3600);
-    }
     updateCatFoodUI();
   }
   on(yogurtBtn, 'click', drinkYogurt);
@@ -584,6 +610,11 @@ export function setupUI({
     return null;
   }
 
+  function canonicalDishName(rawName) {
+    if (rawName === '东方米其林摇篮' || rawName === '金裹银扬州炒饭（烹饪秘方）') return '东方米其林';
+    return rawName;
+  }
+
   function checkEggTrigger(name, pos = null) {
     for (const egg of eggDefs) {
       if (triggeredEggs.has(egg.id)) continue;
@@ -593,8 +624,8 @@ export function setupUI({
       if (matchName || matchDist) {
         triggeredEggs.add(egg.id);
         if (egg.id?.startsWith('egg_yzj_dish_') || egg.id === 'egg_yzj_michelin') {
-          const dSet = new Set(passport.dishes || []);
-          dSet.add(egg.徽章 || egg.名称);
+          const dSet = new Set((passport.dishes || []).map(canonicalDishName));
+          dSet.add(canonicalDishName(egg.徽章 || egg.名称));
           passport.dishes = [...dSet];
         }
         syncPassportProgress();
@@ -614,7 +645,7 @@ export function setupUI({
 
   function unlockJournalTarget(meta) {
     if (!meta) return;
-    if (meta.name && /食堂|餐厅|润园|津园/.test(meta.name)) {
+    if (meta.name && /食堂|餐厅|润园|津园/.test(meta.name) && !/锅炉/.test(meta.name)) {
       const set = new Set(passport.canteenCampuses || []);
       if (!set.has(campusId)) {
         set.add(campusId);
@@ -640,7 +671,7 @@ export function setupUI({
   }
 
   function triggerQuestEvent(evt) {
-    if (!campus.life) return;
+    if (!campus.life) return false;
     const completed = campus.life.recordQuestProgress(evt, addCatFood);
     if (completed.length > 0) {
       for (const q of completed) {
@@ -651,16 +682,20 @@ export function setupUI({
       syncPassportProgress();
       const names = completed.map((q) => `「${q.title}」(+${q.rewardFood}猫粮)`).join('、');
       showToast(`委托达成：${names}`, 4200);
+      return true;
     }
+    return false;
   }
 
   async function renderRankBoards(container) {
+    const seq = ++rankRenderSeq;
     for (const board of [1, 2]) {
+      const result = await getBoard(board);
+      if (seq !== rankRenderSeq || signal?.aborted || activeJournalTab !== 'rank' || journalPanel?.hidden) return;
       const header = document.createElement('div');
       header.className = '手账分组头';
       header.textContent = board === 1 ? '末日生存榜' : '探索完成榜';
       container.appendChild(header);
-      const result = await getBoard(board);
       if (!result) {
         const empty = document.createElement('div');
         empty.className = '手账条目';
@@ -671,7 +706,16 @@ export function setupUI({
       for (const item of result.list || []) {
         const row = document.createElement('div');
         row.className = '手账条目 榜单行';
-        row.innerHTML = `<span class="榜单名次">${item.rank}</span><span class="榜单昵称">${item.nickname || ''}</span><span class="榜单分数">${item.score}</span>`;
+        const rankEl = document.createElement('span');
+        rankEl.className = '榜单名次';
+        rankEl.textContent = String(item.rank ?? '');
+        const nickEl = document.createElement('span');
+        nickEl.className = '榜单昵称';
+        nickEl.textContent = String(item.nickname ?? '');
+        const scoreEl = document.createElement('span');
+        scoreEl.className = '榜单分数';
+        scoreEl.textContent = String(item.score ?? '');
+        row.append(rankEl, nickEl, scoreEl);
         container.appendChild(row);
       }
       const mine = document.createElement('div');
@@ -887,7 +931,7 @@ export function setupUI({
           goCampusBtn.textContent = `切换至${c.name}`;
           goCampusBtn.addEventListener('click', () => {
             closeAllPanels();
-            switchCampus(c.id);
+            Promise.resolve(switchCampus(c.id)).catch(() => {});
           });
           row.appendChild(goCampusBtn);
         }
@@ -1457,11 +1501,15 @@ export function setupUI({
   on(searchInput, 'input', renderDirectory);
   renderDirectory();
 
-  on(toggleNavBtn, 'click', () => {
-    const collapsed = navDrawer.classList.toggle('已收起');
+  function setNavCollapsed(collapsed) {
+    if (navDrawer) navDrawer.classList.toggle('已收起', collapsed);
     document.body.classList.toggle('导览已收起', collapsed);
-    toggleNavBtn.textContent = collapsed ? '展开导览' : '收起导览';
+  }
+
+  on(toggleNavBtn, 'click', () => {
+    setNavCollapsed(!navDrawer.classList.contains('已收起'));
   });
+  on(floatingOpenNavBtn, 'click', () => setNavCollapsed(false));
 
   // --- 精选机位下拉 ---
   const activeViewpoints = (data.元信息?.预设机位 && data.元信息.预设机位.length > 0)
@@ -1496,6 +1544,16 @@ export function setupUI({
     window.matchMedia?.('(hover: none) and (pointer: coarse)')?.matches && window.innerWidth <= 900
   );
   let touchSprint = false;
+  let stickPointerId = null;
+  let stickNx = 0;
+  let stickNz = 0;
+  function resetStick() {
+    stickPointerId = null;
+    stickNx = 0;
+    stickNz = 0;
+    if (touchKnob) touchKnob.style.transform = '';
+    controls.setTouchMove?.(0, 0, touchSprint);
+  }
   function syncTouchVisibility(mode) {
     if (!touchLayer) return;
     const combat = isCombat(mode);
@@ -1508,7 +1566,7 @@ export function setupUI({
     if (!show) {
       touchSprint = false;
       touchSprintBtn?.classList.remove('激活');
-      controls.setTouchMove?.(0, 0, false);
+      resetStick();
     }
   }
 
@@ -1548,7 +1606,7 @@ export function setupUI({
         btn.addEventListener('click', () => {
           if (!isCurrent && switchCampus && ch.recommendedCampus) {
             dawnPrepModal.hidden = true;
-            switchCampus(ch.recommendedCampus, { autoDawnPrep: true });
+            Promise.resolve(switchCampus(ch.recommendedCampus, { autoDawnPrep: true })).catch(() => {});
           } else {
             dawnPrepModal.hidden = true;
             applyAppMode('raid');
@@ -1691,18 +1749,25 @@ export function setupUI({
     const prevMode = controls.getMode();
     if (nextMode === 'fps' || nextMode === 'raid') {
       document.body.classList.add('战斗模式');
-      if (!isCombat(prevMode)) modeBeforeFps = prevMode === 'walk' ? 'walk' : 'orbit';
+      if (!isCombat(prevMode)) {
+        modeBeforeFps = prevMode === 'walk' ? 'walk' : 'orbit';
+        navCollapsedBeforeFps = navDrawer.classList.contains('已收起');
+      }
       syncStatusBarLabels(nextMode === 'raid');
       closeAllPanels();
       if (dawnPrepModal) dawnPrepModal.hidden = true;
       selectMeta(null);
       clearHover();
-      navCollapsedBeforeFps = navDrawer.classList.contains('已收起');
-      if (!navCollapsedBeforeFps) {
-        navDrawer.classList.add('已收起');
-        document.body.classList.add('导览已收起');
-        toggleNavBtn.textContent = '展开导览';
+      if (!navDrawer.classList.contains('已收起')) {
+        setNavCollapsed(true);
       }
+      // 战斗模式下隐藏 3D 悬浮铭牌与巡航，避免铭牌穿透雷达小地图
+      campus.setLabelsVisible(false);
+      controls.setAutoOrbit?.(false);
+      cruiseBtn?.classList.remove('激活');
+      document.body.classList.remove('纯粹观景模式');
+      cinemaBtn?.classList.remove('激活');
+      if (exitCinemaBtn) exitCinemaBtn.hidden = true;
       if (nextMode === 'raid') {
         fps?.setActive(false);
         controls.setMode('raid');
@@ -1724,7 +1789,10 @@ export function setupUI({
       campus.life?.setQuestTargetPos?.(null);
       if (fpsHud) fpsHud.hidden = false;
       if (openBagBtn) openBagBtn.hidden = nextMode !== 'raid';
-      if (fpsBuffsEl && nextMode === 'raid') fpsBuffsEl.hidden = true;
+      if (fpsBuffsEl) {
+        fpsBuffsEl.replaceChildren();
+        fpsBuffsEl.hidden = true;
+      }
       if (raidCastBoxEl) raidCastBoxEl.hidden = true;
       if (raidBagModal) raidBagModal.hidden = true;
       if (fpsHintEl) {
@@ -1745,6 +1813,11 @@ export function setupUI({
         sceneApi.setTimeOfDay(currentLightKey);
         if (compassPanel) compassPanel.hidden = false;
         if (fpsHud) fpsHud.hidden = true;
+        renderedUpgradeSig = '';
+        if (fpsBuffsEl) {
+          fpsBuffsEl.replaceChildren();
+          fpsBuffsEl.hidden = true;
+        }
         if (openBagBtn) openBagBtn.hidden = true;
         if (raidCastBoxEl) raidCastBoxEl.hidden = true;
         if (raidBagModal) raidBagModal.hidden = true;
@@ -1754,12 +1827,15 @@ export function setupUI({
         if (fpsVictoryEl) fpsVictoryEl.hidden = true;
         for (const sp of floaterPool) sp.hidden = true;
         if (!navCollapsedBeforeFps) {
-          navDrawer.classList.remove('已收起');
-          document.body.classList.remove('导览已收起');
-          toggleNavBtn.textContent = '收起导览';
+          setNavCollapsed(false);
         }
+        campus.setLabelsVisible(labelsVisible);
       }
       controls.setMode(nextMode);
+      if (nextMode !== 'orbit') {
+        controls.setAutoOrbit?.(false);
+        cruiseBtn?.classList.remove('激活');
+      }
     }
     syncModeButtons(nextMode);
     syncTouchVisibility(nextMode);
@@ -1797,9 +1873,6 @@ export function setupUI({
   syncTouchVisibility('orbit');
 
   // 触屏虚拟摇杆与动作按钮绑定
-  let stickPointerId = null;
-  let stickNx = 0;
-  let stickNz = 0;
   function updateStickFromPointer(e) {
     if (!touchStick || !touchKnob) return;
     const rect = touchStick.getBoundingClientRect();
@@ -1817,13 +1890,6 @@ export function setupUI({
     stickNx = ox / maxR;
     stickNz = oy / maxR;
     controls.setTouchMove?.(stickNx, stickNz, touchSprint);
-  }
-  function resetStick() {
-    stickPointerId = null;
-    stickNx = 0;
-    stickNz = 0;
-    if (touchKnob) touchKnob.style.transform = '';
-    controls.setTouchMove?.(0, 0, touchSprint);
   }
   on(touchStick, 'pointerdown', (e) => {
     e.stopPropagation();
@@ -1885,11 +1951,15 @@ export function setupUI({
       applyAppMode('raid');
       return;
     }
-    fps?.resetStats();
     campus.life?.setApocalypseMode(true, controls.getPlayerPos());
+    fps?.resetStats();
     renderedUpgradeSig = '';
     renderedChoicesRef = null;
     lastRadarDrawMs = 0;
+    if (fpsBuffsEl) {
+      fpsBuffsEl.replaceChildren();
+      fpsBuffsEl.hidden = true;
+    }
     if (fpsGameOverEl) fpsGameOverEl.hidden = true;
     if (fpsVictoryEl) fpsVictoryEl.hidden = true;
   });
@@ -1937,7 +2007,16 @@ export function setupUI({
   syncLightButtons(currentLightKey);
 
   // --- 顶部工具栏与互斥浮层面板 ---
+  function setMoreMenuOpen(open) {
+    if (!moreMenuEl) return;
+    const next = Boolean(open);
+    moreMenuEl.hidden = !next;
+    moreMenuBtn?.classList.toggle('激活', next);
+    moreMenuBtn?.setAttribute('aria-expanded', next ? 'true' : 'false');
+  }
+
   function closeAllPanels() {
+    setMoreMenuOpen(false);
     if (journalPanel) journalPanel.hidden = true;
     journalBtn?.classList.remove('激活');
     if (mapPanel) mapPanel.hidden = true;
@@ -1947,6 +2026,12 @@ export function setupUI({
     postcardComposeSeq += 1;
     collegeGameModal?.close();
   }
+
+  on(moreMenuBtn, 'click', () => {
+    const willOpen = moreMenuEl ? moreMenuEl.hidden : false;
+    closeAllPanels();
+    if (willOpen) setMoreMenuOpen(true);
+  });
   collegeGameModal = createCollegeGameModal({
     modalEl: collegeGameBackdropEl,
     closeBtn: collegeGameCloseBtn,
@@ -1993,6 +2078,13 @@ export function setupUI({
           yogurtCount += rw.yogurt;
           parts.push(`扬大酸奶 +${rw.yogurt}`);
         }
+        if (rw.boostPets && campus.life?.boostCatsHealthCheckup) {
+          const boosted = campus.life.boostCatsHealthCheckup(0.45);
+          if (boosted > 0) {
+            persistLifeAffinity();
+            parts.push(`全校 ${boosted} 只猫咪亲密度上升`);
+          }
+        }
       }
       if (outcome.extraFlavor) {
         const hadFlavor = Boolean(passport.yogurtFlavors?.[outcome.extraFlavor]);
@@ -2001,28 +2093,23 @@ export function setupUI({
         parts.push(hadFlavor ? `${outcome.extraFlavor} +1` : `解锁「${outcome.extraFlavor}」+1`);
       }
       if (rw.dishName) {
-        const dSet = new Set(passport.dishes || []);
-        if (!dSet.has(rw.dishName)) {
-          dSet.add(rw.dishName);
-          passport.dishes = [...dSet];
-          parts.push(`美食图鉴「${rw.dishName}」`);
+        const dSet = new Set((passport.dishes || []).map(canonicalDishName));
+        const dishKey = canonicalDishName(rw.dishName);
+        if (!dSet.has(dishKey)) {
+          dSet.add(dishKey);
+          parts.push(`美食图鉴「${dishKey}」`);
         }
+        passport.dishes = [...dSet];
       }
       if (rw.unlockEgg && !triggeredEggs.has(rw.unlockEgg)) {
         triggeredEggs.add(rw.unlockEgg);
         if (rw.unlockEgg === 'egg_yzj_michelin') {
-          const dSet = new Set(passport.dishes || []);
-          dSet.add('东方米其林摇篮');
+          const michelinEgg = eggDefs.find((e) => e.id === 'egg_yzj_michelin');
+          const dSet = new Set((passport.dishes || []).map(canonicalDishName));
+          dSet.add(canonicalDishName(michelinEgg?.徽章 || '东方米其林'));
           passport.dishes = [...dSet];
         }
         parts.push('点亮校区专属彩蛋');
-      }
-      if (rw.boostPets && campus.life?.boostCatsHealthCheckup) {
-        const boosted = campus.life.boostCatsHealthCheckup(0.45);
-        if (boosted > 0) {
-          persistLifeAffinity();
-          parts.push(`全校 ${boosted} 只猫咪亲密度上升`);
-        }
       }
       if (rw.sticker) {
         const existed = (passport.stickers || []).some((s) => s.id === rw.sticker.id);
@@ -2188,9 +2275,13 @@ export function setupUI({
       sy = (img.height - sh) / 2;
     }
     ctx.drawImage(img, sx, sy, sw, sh, pad, pad, dstW, photoH);
-    ctx.strokeStyle = 'rgba(24, 34, 32, 0.22)';
+    ctx.strokeStyle = 'rgba(24, 34, 32, 0.24)';
     ctx.lineWidth = 2;
     ctx.strokeRect(pad, pad, dstW, photoH);
+    // 典雅书卷细线外框，强化明信片装帧质感
+    ctx.strokeStyle = 'rgba(31, 94, 83, 0.16)';
+    ctx.lineWidth = 1;
+    ctx.strokeRect(pad - 8, pad - 8, dstW + 16, h - (pad - 8) * 2);
 
     const availMap = new Map(getAvailablePostcardStickers().map((s) => [s.id, s]));
     const selectedStickers = activePostcardStickers.map((id) => availMap.get(id)).filter(Boolean).slice(0, 3);
@@ -2239,14 +2330,17 @@ export function setupUI({
     const dateStr = new Date().toLocaleDateString('zh-CN');
     ctx.fillText(`${focusName}${coStarText} ｜ ${lightLabel} ｜ ${dateStr}`, pad + 8, h - 30);
 
-    // 右侧朱砂印章边框
+    // 右侧朱砂双线印章边框
     ctx.strokeStyle = '#a84232';
     ctx.lineWidth = 2.5;
-    ctx.strokeRect(w - pad - 156, h - 86, 148, 52);
+    ctx.strokeRect(w - pad - 160, h - 88, 152, 54);
+    ctx.lineWidth = 1;
+    ctx.strokeStyle = 'rgba(168, 66, 50, 0.55)';
+    ctx.strokeRect(w - pad - 155, h - 83, 142, 44);
     ctx.fillStyle = '#a84232';
     ctx.font = '700 18px "Noto Serif SC", "Songti SC", serif';
     ctx.textAlign = 'center';
-    ctx.fillText('3D 漫游留念', w - pad - 82, h - 54);
+    ctx.fillText('3D 漫游留念', w - pad - 84, h - 55);
 
     const finalUrl = c.toDataURL('image/png');
     postcardPreviewImg.src = finalUrl;
@@ -2298,6 +2392,48 @@ export function setupUI({
     postcardStickersEl.hidden = all.length === 0;
   }
 
+  function resolvePostcardFocusName(modeNow) {
+    const cleanName = (raw) => String(raw || '').replace(/^\d+/, '').trim();
+    if (selectedMeta?.name) return cleanName(selectedMeta.name) || selectedMeta.name;
+    const isFp = modeNow !== 'orbit';
+    const refPos = isFp ? controls.getPlayerPos() : (controls.orbit?.target || null);
+    if (refPos && Array.isArray(campus.directory)) {
+      let fwdX = 0;
+      let fwdZ = 0;
+      if (isFp && sceneApi.camera) {
+        const dir = new THREE.Vector3();
+        sceneApi.camera.getWorldDirection(dir);
+        const hLen = Math.hypot(dir.x, dir.z) || 1;
+        fwdX = dir.x / hLen;
+        fwdZ = dir.z / hLen;
+      }
+      let best = null;
+      let bestScore = Infinity;
+      const maxDist = isFp ? 125 : 95;
+      for (const item of campus.directory) {
+        if (!item?.name || !item.center || item.kind === 'cat' || item.kind === 'pedestrian') continue;
+        const dx = item.center.x - refPos.x;
+        const dz = item.center.z - refPos.z;
+        const dist = Math.hypot(dx, dz);
+        if (dist > maxDist) continue;
+        let score = dist;
+        if (isFp && dist > 2) {
+          const dot = (dx / dist) * fwdX + (dz / dist) * fwdZ;
+          score = dist / (0.62 + Math.max(0, dot) * 0.95);
+        }
+        if (item.major) score *= 0.82;
+        if (score < bestScore) {
+          bestScore = score;
+          best = item;
+        }
+      }
+      if (best) {
+        return `${cleanName(best.name) || best.name} · ${isFp ? '人视漫步' : '鸟瞰视角'}`;
+      }
+    }
+    return isFp ? `${campusName} · 人视漫步` : `${campusName}全景`;
+  }
+
   function openPostcardModal() {
     if (!sceneApi.captureSnapshot || !postcardPanel || !postcardPreviewImg) return;
     closeAllPanels();
@@ -2306,7 +2442,7 @@ export function setupUI({
     const lightLabel = LIGHTING_PRESETS[activeLightKey]?.label || '午后暖阳';
     const refPos = controls.getPlayerPos() || selectedMeta?.center || null;
     const petStar = campus.life?.getNearbyPosedPet?.(refPos, 12);
-    const focusName = selectedMeta?.name || `${campusName}风光`;
+    const focusName = resolvePostcardFocusName(modeNow);
     let coStarText = '';
     if (petStar?.meta) {
       passport.petPhotos = (passport.petPhotos || 0) + 1;
@@ -2318,9 +2454,11 @@ export function setupUI({
     if (activePostcardStickers.length === 0 && (passport.customStickers?.length || 0) > 0) {
       activePostcardStickers.push(passport.customStickers[0].id);
     }
+    const seq = ++postcardComposeSeq;
     const snapUrl = sceneApi.captureSnapshot();
     const img = new Image();
     img.onload = () => {
+      if (seq !== postcardComposeSeq || signal?.aborted) return;
       postcardDraft = { img, focusName, coStarText, lightLabel };
       renderPostcardStickerBar();
       renderComposedPostcard();
@@ -2372,11 +2510,65 @@ export function setupUI({
   on(labelsBtn, 'click', () => {
     labelsVisible = !labelsVisible;
     campus.setLabelsVisible(labelsVisible);
-    labelsBtn.textContent = labelsVisible ? '隐藏铭牌' : '显示铭牌';
+    labelsBtn.classList.toggle('激活', labelsVisible);
+    labelsBtn.textContent = labelsVisible ? '地标铭牌' : '铭牌已关';
   });
+
+  // --- 微缩移轴景深开关 ---
+  if (tiltShiftBtn && sceneApi.setTiltShiftEnabled) {
+    tiltShiftBtn.classList.toggle('激活', Boolean(sceneApi.getTiltShiftEnabled?.()));
+    on(tiltShiftBtn, 'click', () => {
+      const next = sceneApi.setTiltShiftEnabled(!sceneApi.getTiltShiftEnabled());
+      tiltShiftBtn.classList.toggle('激活', next);
+      showToast(next ? '已开启鸟瞰微缩移轴景深' : '已关闭移轴景深', 1500);
+    });
+  }
+
+  // --- 程序化校园环境音开关 ---
+  if (soundBtn && soundscape) {
+    soundBtn.classList.toggle('激活', Boolean(soundscape.isEnabled()));
+    on(soundBtn, 'click', () => {
+      const onNow = soundscape.toggle();
+      soundBtn.classList.toggle('激活', onNow);
+      showToast(onNow ? '已开启校园环境音效（随昼夜天气变化）' : '已关闭校园环境音效', 1700);
+    });
+  }
+
+  // --- 纯粹观景模式（快捷键 H） ---
+  function setCinemaMode(flag) {
+    const active = Boolean(flag) && !isCombat();
+    document.body.classList.toggle('纯粹观景模式', active);
+    if (exitCinemaBtn) exitCinemaBtn.hidden = !active;
+    cinemaBtn?.classList.toggle('激活', active);
+    if (active) {
+      closeAllPanels();
+      clearHover();
+      showToast('已进入纯粹观景模式，按 H 或点击右上角退出', 1800);
+    }
+  }
+  on(cinemaBtn, 'click', () => setCinemaMode(!document.body.classList.contains('纯粹观景模式')));
+  on(exitCinemaBtn, 'click', () => setCinemaMode(false));
+  on(window, 'keydown', (e) => {
+    if (e.target && (e.target.tagName === 'INPUT' || e.target.tagName === 'TEXTAREA' || e.target.tagName === 'SELECT')) return;
+    if (e.code === 'KeyH' && !isCombat()) {
+      setCinemaMode(!document.body.classList.contains('纯粹观景模式'));
+    }
+  });
+
+  // --- 航拍自动环绕巡航开关 ---
+  if (cruiseBtn && controls.setAutoOrbit) {
+    on(cruiseBtn, 'click', () => {
+      if (isCombat()) applyAppMode('orbit');
+      const next = controls.setAutoOrbit(!controls.isAutoOrbit());
+      cruiseBtn.classList.toggle('激活', next);
+      showToast(next ? '已开启自动环绕航拍巡航（拖动画面随时暂停）' : '已暂停自动巡航', 1600);
+    });
+  }
 
   // --- 回全景 ---
   on(homeBtn, 'click', () => {
+    controls.setAutoOrbit?.(false);
+    cruiseBtn?.classList.remove('激活');
     if (activeViewpoints[0]) viewSelect.value = activeViewpoints[0].id;
     if (isCombat()) applyAppMode('orbit');
     else {
@@ -2391,6 +2583,14 @@ export function setupUI({
   const pointer = new THREE.Vector2();
   const dom = sceneApi.renderer.domElement;
   let downPos = null;
+
+  on(dom, 'pointerdown', () => {
+    if (moreMenuEl && !moreMenuEl.hidden) setMoreMenuOpen(false);
+    if (controls.isAutoOrbit?.()) {
+      controls.setAutoOrbit(false);
+      cruiseBtn?.classList.remove('激活');
+    }
+  });
 
   function clearHover() {
     campus.setHover(null);
@@ -2485,6 +2685,14 @@ export function setupUI({
         dawnPrepModal.hidden = true;
         return;
       }
+      if (document.body.classList.contains('纯粹观景模式')) {
+        setCinemaMode(false);
+        return;
+      }
+      if (moreMenuEl && !moreMenuEl.hidden) {
+        setMoreMenuOpen(false);
+        return;
+      }
       if (!isCombat()) {
         closeAllPanels();
         selectMeta(null);
@@ -2492,7 +2700,7 @@ export function setupUI({
         return;
       }
     }
-    if (collegeGameModal?.isOpen()) return;
+    if (collegeGameModal?.isOpen() || (dawnPrepModal && !dawnPrepModal.hidden)) return;
     if (e.code === 'KeyQ') {
       drinkYogurt();
       return;
@@ -2534,7 +2742,7 @@ export function setupUI({
   });
   on(dom, 'wheel', (e) => {
     const combat = getActiveCombat();
-    if (!isCombat() || !combat || combat.state.pendingChoices || combat.state.gameOver || combat.state.victory || combat.state.finished) return;
+    if (!isCombat() || !combat || combat.state.paused || (dawnPrepModal && !dawnPrepModal.hidden) || combat.state.pendingChoices || combat.state.gameOver || combat.state.victory || combat.state.finished) return;
     combat.cycleWeapon(e.deltaY > 0 ? 1 : -1);
   }, { passive: true });
   on(dom, 'pointerup', (e) => {
@@ -3350,12 +3558,12 @@ export function setupUI({
       checkEggTrigger(null, pPos);
       let changed = false;
       for (const item of journalLandmarks) {
-        if (unlockedLandmarks.has(item.id)) continue;
         const dist = Math.hypot(pPos.x - item.center.x, pPos.z - item.center.z);
         const triggerDist = item.kind === 'building' ? Math.max(18, (item.span || 30) * 0.45) : 14;
         if (dist <= triggerDist) {
+          if (triggerQuestEvent({ type: 'visit', name: item.name, kind: item.kind })) changed = true;
+          if (unlockedLandmarks.has(item.id)) continue;
           unlockJournalTarget(item);
-          triggerQuestEvent({ type: 'visit', name: item.name, kind: item.kind });
           changed = true;
         }
       }

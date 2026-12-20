@@ -1,26 +1,13 @@
 // 扬州大学 3D 院系主题轻互动核心引擎：5 套可复用交互模板与 Web Audio 反馈。
-
-let sharedGameAudioCtx = null;
+import { getSharedSfxAudioContext } from './audio.js';
 
 function getAudioCtx() {
-  const Ctor = window.AudioContext || window.webkitAudioContext;
-  if (!Ctor) return null;
-  try {
-    if (!sharedGameAudioCtx || sharedGameAudioCtx.state === 'closed') {
-      sharedGameAudioCtx = new Ctor();
-    }
-    if (sharedGameAudioCtx.state === 'suspended') {
-      sharedGameAudioCtx.resume().catch(() => {});
-    }
-    return sharedGameAudioCtx;
-  } catch {
-    return null;
-  }
+  return getSharedSfxAudioContext();
 }
 
 function playTone(freq, duration = 0.28, type = 'triangle', gainPeak = 0.1, delay = 0) {
   const ctx = getAudioCtx();
-  if (!ctx) return;
+  if (!ctx) return null;
   try {
     const t0 = ctx.currentTime + delay;
     const osc = ctx.createOscillator();
@@ -34,8 +21,9 @@ function playTone(freq, duration = 0.28, type = 'triangle', gainPeak = 0.1, dela
     gain.connect(ctx.destination);
     osc.start(t0);
     osc.stop(t0 + duration + 0.02);
+    return osc;
   } catch {
-    // 忽略音频限制
+    return null;
   }
 }
 
@@ -196,6 +184,40 @@ function renderRhythm(stageEl, game, { signal, finish }) {
     const pianoWrap = document.createElement('div');
     pianoWrap.className = '钢琴舞台';
     const keyMap = new Map();
+    const activeDemoOscs = new Set();
+    const activeDemoTimers = new Set();
+    const keyHighlightTimers = new Map();
+
+    const stopDemoPlayback = () => {
+      for (const tid of activeDemoTimers) clearTimeout(tid);
+      activeDemoTimers.clear();
+      for (const osc of activeDemoOscs) {
+        try {
+          osc.stop();
+        } catch {
+          // 忽略已停止节点
+        }
+        try {
+          osc.disconnect();
+        } catch {
+          // 忽略断开异常
+        }
+      }
+      activeDemoOscs.clear();
+    };
+
+    const clearKeyHighlightTimers = () => {
+      for (const [btn, tid] of keyHighlightTimers.entries()) {
+        clearTimeout(tid);
+        btn.classList.remove('按下');
+      }
+      keyHighlightTimers.clear();
+    };
+
+    signal.addEventListener('abort', () => {
+      stopDemoPlayback();
+      clearKeyHighlightTimers();
+    });
 
     const refreshGuide = () => {
       for (const el of keyMap.values()) el.classList.remove('目标音');
@@ -220,8 +242,14 @@ function renderRhythm(stageEl, game, { signal, finish }) {
       playTone(info.freq, 0.45, 'triangle', 0.13);
       const btn = keyMap.get(noteId);
       if (btn) {
+        const prevTid = keyHighlightTimers.get(btn);
+        if (prevTid) clearTimeout(prevTid);
         btn.classList.add('按下');
-        setTimeout(() => btn.classList.remove('按下'), 160);
+        const tid = setTimeout(() => {
+          keyHighlightTimers.delete(btn);
+          if (!signal.aborted) btn.classList.remove('按下');
+        }, 160);
+        keyHighlightTimers.set(btn, tid);
       }
       if (!freePlay) {
         const song = songs[activeSongIdx];
@@ -246,6 +274,7 @@ function renderRhythm(stageEl, game, { signal, finish }) {
       tab.className = `小游戏标签钮${idx === 0 ? ' 激活' : ''}`;
       tab.textContent = s.name;
       tab.addEventListener('click', () => {
+        stopDemoPlayback();
         freePlay = false;
         activeSongIdx = idx;
         cursor = 0;
@@ -261,6 +290,7 @@ function renderRhythm(stageEl, game, { signal, finish }) {
     freeTab.className = '小游戏标签钮';
     freeTab.textContent = '自由演奏';
     freeTab.addEventListener('click', () => {
+      stopDemoPlayback();
       freePlay = true;
       for (const el of topBar.querySelectorAll('.小游戏标签钮')) el.classList.remove('激活');
       freeTab.classList.add('激活');
@@ -273,11 +303,22 @@ function renderRhythm(stageEl, game, { signal, finish }) {
     demoBtn.className = '小游戏次钮';
     demoBtn.textContent = '示范试听';
     demoBtn.addEventListener('click', () => {
+      stopDemoPlayback();
       const song = songs[activeSongIdx];
       if (!song) return;
       song.notes.forEach((n, i) => {
         const info = ALL_PIANO_NOTES[n];
-        if (info) playTone(info.freq, 0.36, 'triangle', 0.1, i * 0.24);
+        if (!info) return;
+        const tid = setTimeout(() => {
+          activeDemoTimers.delete(tid);
+          if (signal.aborted) return;
+          const osc = playTone(info.freq, 0.36, 'triangle', 0.1, 0);
+          if (osc) {
+            activeDemoOscs.add(osc);
+            osc.addEventListener('ended', () => activeDemoOscs.delete(osc), { once: true });
+          }
+        }, i * 240);
+        activeDemoTimers.add(tid);
       });
     }, { signal });
     topBar.appendChild(demoBtn);
@@ -389,6 +430,7 @@ function renderRhythm(stageEl, game, { signal, finish }) {
   hitBtn.addEventListener('click', triggerHit, { signal });
   window.addEventListener('keydown', (e) => {
     if (e.code === 'Space') {
+      if (e.repeat) return;
       e.preventDefault();
       triggerHit();
     }
@@ -529,7 +571,12 @@ function renderFormula(stageEl, game, { signal, finish }) {
   craftBtn.className = '互动主钮 小游戏大钮';
   craftBtn.textContent = cfg.actionLabel || '开始调配';
 
+  let slotAbort = null;
+  signal.addEventListener('abort', () => slotAbort?.abort(), { once: true });
   const refreshSlots = () => {
+    slotAbort?.abort();
+    slotAbort = new AbortController();
+    const slotSig = slotAbort.signal;
     slotBox.replaceChildren();
     for (let i = 0; i < maxSelect; i += 1) {
       const id = selected[i];
@@ -543,7 +590,7 @@ function renderFormula(stageEl, game, { signal, finish }) {
           selected.splice(i, 1);
           refreshSlots();
           refreshPool();
-        }, { signal });
+        }, { signal: slotSig });
       }
       slotBox.appendChild(cell);
     }
@@ -675,7 +722,12 @@ function renderPuzzle(stageEl, game, { signal, finish }) {
     resetBtn.className = '小游戏次钮';
     resetBtn.textContent = '恢复初始布局';
 
+    let boardAbort = null;
+    signal.addEventListener('abort', () => boardAbort?.abort(), { once: true });
     const drawBoard = () => {
+      boardAbort?.abort();
+      boardAbort = new AbortController();
+      const boardSig = boardAbort.signal;
       const res = evaluateGridPuzzle(evalCfg, rots);
       const segMap = new Map(res.beamSegments.map((s) => [`${s.r},${s.c}`, s]));
       gridEl.replaceChildren();
@@ -707,7 +759,7 @@ function renderPuzzle(stageEl, game, { signal, finish }) {
             rots[idx] = (rots[idx] + 1) % 4;
             playTone(480 + (rots[idx] * 45), 0.08, 'sine', 0.06);
             drawBoard();
-          }, { signal });
+          }, { signal: boardSig });
         } else {
           btn.disabled = true;
         }
@@ -760,7 +812,12 @@ function renderPuzzle(stageEl, game, { signal, finish }) {
 
   let checkedWrongSet = new Set();
 
+  let orderAbort = null;
+  signal.addEventListener('abort', () => orderAbort?.abort(), { once: true });
   const renderOrder = () => {
+    orderAbort?.abort();
+    orderAbort = new AbortController();
+    const orderSig = orderAbort.signal;
     slotListEl.replaceChildren();
     slots.forEach((slotLabel, idx) => {
       const row = document.createElement('button');
@@ -775,7 +832,7 @@ function renderPuzzle(stageEl, game, { signal, finish }) {
           placed[idx] = null;
           checkedWrongSet.clear();
           renderOrder();
-        }, { signal });
+        }, { signal: orderSig });
       }
       slotListEl.appendChild(row);
     });
@@ -795,7 +852,7 @@ function renderPuzzle(stageEl, game, { signal, finish }) {
         checkedWrongSet.clear();
         playTone(520 + emptyIdx * 55, 0.1, 'triangle', 0.06);
         renderOrder();
-      }, { signal });
+      }, { signal: orderSig });
       poolEl.appendChild(btn);
     }
   };
@@ -1347,7 +1404,12 @@ function renderQuiz(stageEl, game, { signal, finish }) {
   nextBtn.className = '互动主钮';
   nextBtn.hidden = true;
 
+  let roundAbort = null;
+  signal.addEventListener('abort', () => roundAbort?.abort(), { once: true });
   const drawRound = () => {
+    roundAbort?.abort();
+    roundAbort = new AbortController();
+    const roundSig = roundAbort.signal;
     const r = rounds[idx];
     if (!r) return;
     progressEl.textContent = `第 ${idx + 1} / ${rounds.length} 题 · ${game.collegeName}`;
@@ -1385,7 +1447,7 @@ function renderQuiz(stageEl, game, { signal, finish }) {
           playTone(210, 0.14, 'sine', 0.06);
           explainEl.textContent = '差一点点，结合线索再换一张卡试试！';
         }
-      }, { signal });
+      }, { signal: roundSig });
       optsEl.appendChild(b);
     });
   };

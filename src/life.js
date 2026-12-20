@@ -213,6 +213,7 @@ function getCatShadowTexture() {
   ctx.fillStyle = grad;
   ctx.fillRect(0, 0, size, size);
   cachedCatShadowTex = new THREE.CanvasTexture(canvas);
+  cachedCatShadowTex.userData.shared = true;
   return cachedCatShadowTex;
 }
 
@@ -246,6 +247,7 @@ function getCatFurBumpTexture() {
   }
 
   const tex = new THREE.CanvasTexture(canvas);
+  tex.userData.shared = true;
   tex.wrapS = THREE.RepeatWrapping;
   tex.wrapT = THREE.RepeatWrapping;
   tex.repeat.set(3, 3);
@@ -327,6 +329,7 @@ function getCatEyeTexture(eyeHex) {
 
   const tex = new THREE.CanvasTexture(canvas);
   tex.colorSpace = THREE.SRGBColorSpace;
+  tex.userData.shared = true;
   cachedCatEyeTextures.set(key, tex);
   return tex;
 }
@@ -1277,7 +1280,7 @@ function createMoodSprite(text, bgColor = 'rgba(28, 46, 52, 0.88)', width = 2.1)
   return sp;
 }
 
-export function createCampusLife(parentGroup, data, pickables, bounds = null) {
+export function createCampusLife(parentGroup, data, pickables, bounds = null, bridges = []) {
   const lifeGroup = new THREE.Group();
   lifeGroup.name = '校园生态与萌宠';
   parentGroup.add(lifeGroup);
@@ -1290,12 +1293,42 @@ export function createCampusLife(parentGroup, data, pickables, bounds = null) {
   // 1) 允许穿行拱洞建筑（如 015老化学馆 20顶点）拆为主楼 + 东西翼楼，保留连廊拱洞穿行
   // 2) 外挑门廊台阶与抬高草坪由 data.额外障碍 数据驱动
   const solidPolys = [];
+  const buildCorridorPierPolys = (leftTop, leftBot, rightTop, rightBot, archClearW) => {
+    const lx = (leftTop[0] + leftBot[0]) * 0.5;
+    const lz = (leftTop[1] + leftBot[1]) * 0.5;
+    const rx = (rightTop[0] + rightBot[0]) * 0.5;
+    const rz = (rightTop[1] + rightBot[1]) * 0.5;
+    const dx = rx - lx;
+    const dz = rz - lz;
+    const rawSpanW = Math.hypot(dx, dz);
+    if (rawSpanW <= 1e-4) return [];
+    const spanW = rawSpanW + 0.6;
+    const spanD = Math.min(
+      Math.hypot(leftBot[0] - leftTop[0], leftBot[1] - leftTop[1]),
+      Math.hypot(rightBot[0] - rightTop[0], rightBot[1] - rightTop[1])
+    );
+    const hw = spanW * 0.5;
+    const aw = Math.min(archClearW, rawSpanW - 1.8) * 0.5;
+    const hd = spanD * 0.5;
+    const cx = (lx + rx) * 0.5;
+    const cz = (lz + rz) * 0.5;
+    const ux = dx / rawSpanW;
+    const uz = dz / rawSpanW;
+    const toWorld = (lx0, lz0) => [cx + lx0 * ux - lz0 * uz, cz + lx0 * uz + lz0 * ux];
+    return [
+      [toWorld(-hw, -hd), toWorld(-aw, -hd), toWorld(-aw, hd), toWorld(-hw, hd)],
+      [toWorld(aw, -hd), toWorld(hw, -hd), toWorld(hw, hd), toWorld(aw, hd)],
+    ];
+  };
   for (const b of data.建筑 || []) {
     const r = b.轮廓;
     if (b.允许穿行拱洞 && r && r.length === 20) {
       solidPolys.push([r[0], r[1], r[10], r[11]]);
       solidPolys.push([r[16], r[17], r[18], r[13], r[14], r[15]]);
       solidPolys.push([r[4], r[5], r[6], r[7], r[8], r[3]]);
+      // 同步加入东西二层连廊圆拱两侧实体墩柱，避免穿墩而保留拱洞净空可通行
+      solidPolys.push(...buildCorridorPierPolys(r[18], r[13], r[19], r[12], 8.2));
+      solidPolys.push(...buildCorridorPierPolys(r[2], r[9], r[3], r[8], 7.2));
     } else if (r && r.length >= 3) {
       solidPolys.push(r);
     }
@@ -1323,7 +1356,24 @@ export function createCampusLife(parentGroup, data, pickables, bounds = null) {
     cosA: Math.cos(z.旋转弧度 || 0),
     sinA: Math.sin(z.旋转弧度 || 0),
   }));
+  function sampleBridge(x, z, extraLen = 0.6, widthShrink = 0.45) {
+    for (const br of bridges || []) {
+      const vx = x - br.x0;
+      const vz = z - br.z0;
+      const proj = vx * br.dx + vz * br.dz;
+      if (proj < -extraLen || proj > br.len + extraLen) continue;
+      const lateral = Math.abs(vx * br.rx + vz * br.rz);
+      if (lateral <= br.halfWidth - widthShrink) {
+        const u = Math.max(0, Math.min(1, proj / br.len));
+        return { bridge: br, u, y: br.getDeckY(u) };
+      }
+    }
+    return null;
+  }
+
   function getGroundY(x, z) {
+    const onBridge = sampleBridge(x, z, 0.35, 0);
+    if (onBridge) return onBridge.y;
     for (const gz of groundZones) {
       const dx = x - gz.中心[0];
       const dz = z - gz.中心[1];
@@ -1342,8 +1392,11 @@ export function createCampusLife(parentGroup, data, pickables, bounds = null) {
       if (!pointInPoly(x, z, boundaryRing)) return false;
       if (distToPolyEdge(x, z, boundaryRing) < 2.2) return false;
     }
-    for (const wr of waterRings) {
-      if (pointInPoly(x, z, wr) || distToPolyEdge(x, z, wr) < 1.3) return false;
+    const onBridge = sampleBridge(x, z, 0.85, Math.min(0.75, wallPad * 0.5));
+    if (!onBridge) {
+      for (const wr of waterRings) {
+        if (pointInPoly(x, z, wr) || distToPolyEdge(x, z, wr) < 1.3) return false;
+      }
     }
     for (const bp of solidPolys) {
       if (pointInPoly(x, z, bp) || distToPolyEdge(x, z, bp) < wallPad) return false;
@@ -1448,6 +1501,33 @@ export function createCampusLife(parentGroup, data, pickables, bounds = null) {
     spawnShockwave(x, getGroundY(x, z), z, 14, '#38bdf8');
   }
 
+  function applyKnockbackStep(pos, totalDx, totalDz, wallPad = 1.0) {
+    const totalDist = Math.hypot(totalDx, totalDz);
+    if (totalDist <= 1e-4) return;
+    const steps = Math.max(1, Math.ceil(totalDist / 0.6));
+    let lastX = pos.x;
+    let lastZ = pos.z;
+    for (let s = 1; s <= steps; s += 1) {
+      const t = s / steps;
+      const tx = pos.x + totalDx * t;
+      const tz = pos.z + totalDz * t;
+      if (!isWalkable(tx, tz, wallPad)) break;
+      lastX = tx;
+      lastZ = tz;
+    }
+    if (lastX !== pos.x || lastZ !== pos.z) {
+      pos.x = lastX;
+      pos.z = lastZ;
+      pos.y = getGroundY(lastX, lastZ);
+    }
+  }
+
+  function applyZombieWakeVisuals(ped) {
+    const m = ped.model;
+    for (const ze of m.zombieEyes) ze.visible = true;
+    if (m.shirtMat && m.origShirt) m.shirtMat.color.set(m.origShirt).multiplyScalar(0.55);
+  }
+
   function repelZombiesFrom(x, z, radius = 22, force = 12, slowSec = 4.0) {
     spawnShockwave(x, getGroundY(x, z), z, radius, '#38bdf8');
     let affected = 0;
@@ -1461,12 +1541,7 @@ export function createCampusLife(parentGroup, data, pickables, bounds = null) {
         affected += 1;
         ped.slowTimer = Math.max(ped.slowTimer, slowSec);
         ped.model.skinMat.color.set('#5ec8ff');
-        const nx = pos.x + (dx / d) * force;
-        const nz = pos.z + (dz / d) * force;
-        if (isWalkable(nx, nz, 1.0)) {
-          pos.x = nx;
-          pos.z = nz;
-        }
+        applyKnockbackStep(pos, (dx / d) * force, (dz / d) * force, 1.0);
       }
     }
     return affected;
@@ -1481,7 +1556,8 @@ export function createCampusLife(parentGroup, data, pickables, bounds = null) {
   }
 
   function setApocalypseModifiers(m = {}) {
-    apocalypseMods = { bomberBias: Number(m.bomberBias) || 0 };
+    const opts = m || {};
+    apocalypseMods = { bomberBias: Number(opts.bomberBias) || 0 };
   }
 
   function emitNoise(x, z, radius = 34, attractSec = 10) {
@@ -1539,6 +1615,7 @@ export function createCampusLife(parentGroup, data, pickables, bounds = null) {
       ped.attackCooldown = 0;
       ped.alertFocus = { x: tx, z: tz };
       ped.alertTimer = 18;
+      applyZombieWakeVisuals(ped);
       ped.model.zombieBodyHit.visible = true;
       ped.model.zombieHeadHit.visible = true;
       ped.model.root.visible = true;
@@ -1640,7 +1717,7 @@ export function createCampusLife(parentGroup, data, pickables, bounds = null) {
       });
       const pool = candidates.length > 0 ? candidates : campusSpots;
       for (const ped of pedestrians.values()) {
-        if (!ped.alive) continue;
+        if (!ped.alive || ped.isBoss) continue;
         const distObj = Math.hypot(ped.model.root.position.x - objectiveFocus.x, ped.model.root.position.z - objectiveFocus.z);
         if (distObj > 78) {
           const pick = pool[Math.floor(rand() * pool.length)];
@@ -1686,8 +1763,9 @@ export function createCampusLife(parentGroup, data, pickables, bounds = null) {
   // --- 1. 生成本校区萌猫配置 ---
   const catSpecs = data.萌猫配置 || [];
   for (const spec of catSpecs) {
-    let [hx, hz] = spec.home;
+    let [hx, hz] = spec.home || defaultSpawn;
     if (!isWalkable(hx, hz, 0.9)) {
+      let found = false;
       outer: for (const rad of [3.5, 7, 12, 18, 26, 36]) {
         for (let a = 0; a < 24; a += 1) {
           const ang = (a / 24) * Math.PI * 2;
@@ -1696,10 +1774,12 @@ export function createCampusLife(parentGroup, data, pickables, bounds = null) {
           if (isWalkable(cx, cz, 0.9)) {
             hx = cx;
             hz = cz;
+            found = true;
             break outer;
           }
         }
       }
+      if (!found) [hx, hz] = findSafeSpot(hx, hz, 0.9);
     }
 
     const groundY = getGroundY(hx, hz);
@@ -1911,8 +1991,9 @@ export function createCampusLife(parentGroup, data, pickables, bounds = null) {
   const quests = new Map();
   const questNpcs = data.委托配置 || [];
   for (const qNpc of questNpcs) {
-    let [qx, qz] = qNpc.pos;
+    let [qx, qz] = qNpc.pos || defaultSpawn;
     if (!isWalkable(qx, qz, 1.0)) {
+      let found = false;
       outerQ: for (const rad of [2.5, 5, 8]) {
         for (let a = 0; a < 16; a += 1) {
           const ang = (a / 16) * Math.PI * 2;
@@ -1921,10 +2002,12 @@ export function createCampusLife(parentGroup, data, pickables, bounds = null) {
           if (isWalkable(cx, cz, 1.0)) {
             qx = cx;
             qz = cz;
+            found = true;
             break outerQ;
           }
         }
       }
+      if (!found) [qx, qz] = findSafeSpot(qx, qz, 1.0);
     }
 
     const model = buildPedestrianModel(qNpc.roleSpec, 1.0);
@@ -1976,7 +2059,7 @@ export function createCampusLife(parentGroup, data, pickables, bounds = null) {
 
     pedestrians.set(qNpc.id, {
       id: qNpc.id,
-      index: 24 + quests.size,
+      index: 100 + quests.size,
       roleSpec: qNpc.roleSpec,
       model,
       meta,
@@ -2289,6 +2372,7 @@ export function createCampusLife(parentGroup, data, pickables, bounds = null) {
     ped.attackCooldown = 0;
     ped.alertFocus = null;
     ped.alertTimer = 0;
+    applyZombieWakeVisuals(ped);
     ped.model.zombieBodyHit.visible = true;
     ped.model.zombieHeadHit.visible = true;
   }
@@ -2417,15 +2501,10 @@ export function createCampusLife(parentGroup, data, pickables, bounds = null) {
     if (opts.slowSec) ped.slowTimer = Math.max(ped.slowTimer, opts.slowSec);
     ped.model.skinMat.color.set(opts.slowSec ? '#5ec8ff' : '#b83c35');
 
-    // 受击击退（依据丧尸重量缩放并校验可行走边界）
+    // 受击击退（依据丧尸重量缩放并沿线段步进校验可行走边界）
     if (knockDir) {
       const kScale = (opts.knockDist || 0.65) * ped.knockMult;
-      const kx = ped.model.root.position.x + knockDir.x * kScale;
-      const kz = ped.model.root.position.z + knockDir.z * kScale;
-      if (isWalkable(kx, kz, 1.0)) {
-        ped.model.root.position.x = kx;
-        ped.model.root.position.z = kz;
-      }
+      applyKnockbackStep(ped.model.root.position, knockDir.x * kScale, knockDir.z * kScale, 1.0);
     }
 
     if (ped.hp <= 0) {
@@ -2500,19 +2579,22 @@ export function createCampusLife(parentGroup, data, pickables, bounds = null) {
   }
 
   function recordQuestProgress(event, addFoodFn) {
+    if (!event) return [];
     const completedList = [];
     for (const q of quests.values()) {
       if (q.status !== 'active') continue;
+      const targetNames = Array.isArray(q.targetNames) ? q.targetNames : [];
+      const targetCats = Array.isArray(q.targetCats) ? q.targetCats : [];
       let hit = false;
-      if ((q.type === 'visit_name' || q.type === 'cross_campus_send') && event.type === 'visit' && q.targetNames.includes(event.name)) {
+      if ((q.type === 'visit_name' || q.type === 'cross_campus_send') && event.type === 'visit' && targetNames.includes(event.name)) {
         hit = true;
-      } else if (q.type === 'visit_heritage' && event.type === 'visit' && (q.targetNames.includes(event.name) || event.kind === 'ancient_tree')) {
+      } else if (q.type === 'visit_heritage' && event.type === 'visit' && (targetNames.includes(event.name) || event.kind === 'ancient_tree')) {
         hit = true;
-      } else if (q.type === 'feed_cat' && event.type === 'feed_cat' && q.targetCats.includes(event.catId)) {
+      } else if (q.type === 'feed_cat' && event.type === 'feed_cat' && targetCats.includes(event.catId)) {
         hit = true;
-      } else if (q.type === 'feed_cats' && event.type === 'feed_cat' && q.targetCats.includes(event.catId)) {
+      } else if (q.type === 'feed_cats' && event.type === 'feed_cat' && targetCats.includes(event.catId)) {
         q.progressSet.add(event.catId);
-        if (q.progressSet.size >= q.targetCats.length) hit = true;
+        if (q.progressSet.size >= targetCats.length) hit = true;
       }
 
       if (hit) {
@@ -2634,8 +2716,9 @@ export function createCampusLife(parentGroup, data, pickables, bounds = null) {
   }
 
   function setPersistedAffinity(saved = {}) {
-    const savedCats = saved.cats || {};
-    const savedAnimals = saved.animals || {};
+    const opts = saved || {};
+    const savedCats = opts.cats || {};
+    const savedAnimals = opts.animals || {};
     for (const [id, c] of cats.entries()) {
       const rec = savedCats[id];
       if (!rec) continue;
@@ -3067,8 +3150,9 @@ export function createCampusLife(parentGroup, data, pickables, bounds = null) {
   }
 
   function update(dt, elapsed, playerPos = null) {
-    const stepDt = Math.min(dt || 0.016, 0.06);
+    const stepDt = Math.max(0, Math.min(Number.isFinite(dt) ? dt : 0.016, 0.06));
     lifeElapsed = Number.isFinite(elapsed) ? elapsed : (lifeElapsed + stepDt);
+    const safeElapsed = Number.isFinite(elapsed) ? elapsed : lifeElapsed;
     if (lureTimer > 0) {
       lureTimer = Math.max(0, lureTimer - stepDt);
       if (lureTimer <= 0) lureFocus = null;
@@ -3154,15 +3238,15 @@ export function createCampusLife(parentGroup, data, pickables, bounds = null) {
               pos.y = getGroundY(nx, nz);
               pos.z = nz;
             }
-            const swing = Math.sin(elapsed * 18) * 0.56;
+            const swing = Math.sin(safeElapsed * 18) * 0.56;
             model.legs[0].rotation.x = swing;
             model.legs[1].rotation.x = -swing;
             model.legs[2].rotation.x = -swing;
             model.legs[3].rotation.x = swing;
-            model.tailPivot.rotation.z = Math.sin(elapsed * 13) * 0.42;
+            model.tailPivot.rotation.z = Math.sin(safeElapsed * 13) * 0.42;
           } else {
             for (const leg of model.legs) leg.rotation.x = 0;
-            model.tailPivot.rotation.z = Math.sin(elapsed * 14) * 0.45;
+            model.tailPivot.rotation.z = Math.sin(safeElapsed * 14) * 0.45;
             if (cat.attackCooldown <= 0) {
               cat.attackCooldown = CAT_COMBAT_COOLDOWN * catCombatCdMult;
               cat.lungeTimer = 0.34;
@@ -3198,17 +3282,17 @@ export function createCampusLife(parentGroup, data, pickables, bounds = null) {
             pos.y = getGroundY(nx, nz);
             pos.z = nz;
             model.root.rotation.y = Math.atan2(dx, dz);
-            const swing = Math.sin(elapsed * 14) * 0.50;
+            const swing = Math.sin(safeElapsed * 14) * 0.50;
             model.legs[0].rotation.x = swing;
             model.legs[1].rotation.x = -swing;
             model.legs[2].rotation.x = -swing;
             model.legs[3].rotation.x = swing;
-            model.tailPivot.rotation.z = Math.sin(elapsed * 10) * 0.36;
+            model.tailPivot.rotation.z = Math.sin(safeElapsed * 10) * 0.36;
           }
         } else {
           for (const leg of model.legs) leg.rotation.x = 0;
-          model.tailPivot.rotation.z = Math.sin(elapsed * 5.2 + pos.x) * 0.24;
-          model.headPivot.rotation.y = Math.sin(elapsed * 2.2 + pos.z) * 0.30;
+          model.tailPivot.rotation.z = Math.sin(safeElapsed * 5.2 + pos.x) * 0.24;
+          model.headPivot.rotation.y = Math.sin(safeElapsed * 2.2 + pos.z) * 0.30;
         }
 
         if (cat.lungeTimer > 0) {
@@ -3230,37 +3314,37 @@ export function createCampusLife(parentGroup, data, pickables, bounds = null) {
         cat.reactionTimer -= stepDt;
         if (cat.reactionKind === 'happy_spin') {
           model.root.rotation.y += stepDt * 5.2;
-          model.tailPivot.rotation.z = Math.sin(elapsed * 14) * 0.45;
+          model.tailPivot.rotation.z = Math.sin(safeElapsed * 14) * 0.45;
           model.headPivot.rotation.x = -0.22;
         } else if (cat.reactionKind === 'happy_jump') {
-          model.bodyPivot.position.y = Math.abs(Math.sin(elapsed * 8.5)) * 0.34;
-          model.tailPivot.rotation.z = Math.sin(elapsed * 12) * 0.35;
+          model.bodyPivot.position.y = Math.abs(Math.sin(safeElapsed * 8.5)) * 0.34;
+          model.tailPivot.rotation.z = Math.sin(safeElapsed * 12) * 0.35;
         } else if (cat.reactionKind === 'belly_roll') {
-          model.bodyPivot.rotation.z = Math.sin(elapsed * 4.5) * 1.15;
+          model.bodyPivot.rotation.z = Math.sin(safeElapsed * 4.5) * 1.15;
           model.bodyPivot.position.y = 0.06;
-          model.tailPivot.rotation.z = Math.sin(elapsed * 10) * 0.3;
+          model.tailPivot.rotation.z = Math.sin(safeElapsed * 10) * 0.3;
         } else if (cat.reactionKind === 'shy_sniff') {
           model.headPivot.rotation.x = 0.38;
-          model.headPivot.rotation.z = Math.sin(elapsed * 6) * 0.18;
+          model.headPivot.rotation.z = Math.sin(safeElapsed * 6) * 0.18;
           model.bodyPivot.position.y = -0.03;
         } else if (cat.reactionKind === 'shy_peek') {
           model.bodyPivot.position.y = -0.03;
           model.headPivot.rotation.x = 0.12;
-          model.headPivot.rotation.y = Math.sin(elapsed * 4.2) * 0.28;
-          model.tailPivot.rotation.z = Math.sin(elapsed * 4.5) * 0.16;
+          model.headPivot.rotation.y = Math.sin(safeElapsed * 4.2) * 0.28;
+          model.tailPivot.rotation.z = Math.sin(safeElapsed * 4.5) * 0.16;
         } else if (cat.reactionKind === 'purr_knead') {
-          const knead = Math.sin(elapsed * 9.0) * 0.24;
-          model.bodyPivot.position.y = -0.02 + Math.abs(Math.sin(elapsed * 4.5)) * 0.02;
+          const knead = Math.sin(safeElapsed * 9.0) * 0.24;
+          model.bodyPivot.position.y = -0.02 + Math.abs(Math.sin(safeElapsed * 4.5)) * 0.02;
           model.legs[0].rotation.x = knead;
           model.legs[1].rotation.x = -knead;
           model.headPivot.rotation.x = -0.14;
-          model.headPivot.rotation.z = Math.sin(elapsed * 4.5) * 0.18;
-          model.tailPivot.rotation.z = Math.sin(elapsed * 6.5) * 0.36;
+          model.headPivot.rotation.z = Math.sin(safeElapsed * 4.5) * 0.18;
+          model.tailPivot.rotation.z = Math.sin(safeElapsed * 6.5) * 0.36;
         } else if (cat.reactionKind === 'purr_nuzzle') {
-          model.bodyPivot.rotation.z = Math.sin(elapsed * 5.0) * 0.14;
+          model.bodyPivot.rotation.z = Math.sin(safeElapsed * 5.0) * 0.14;
           model.headPivot.rotation.x = -0.18;
-          model.headPivot.rotation.z = Math.sin(elapsed * 6.0) * 0.28;
-          model.tailPivot.rotation.z = Math.sin(elapsed * 9.5) * 0.4;
+          model.headPivot.rotation.z = Math.sin(safeElapsed * 6.0) * 0.28;
+          model.tailPivot.rotation.z = Math.sin(safeElapsed * 9.5) * 0.4;
         } else if (cat.reactionKind === 'photo_pose') {
           for (const leg of model.legs) leg.rotation.x = 0;
           if (cat.poseLookTarget) {
@@ -3268,9 +3352,9 @@ export function createCampusLife(parentGroup, data, pickables, bounds = null) {
           }
           model.bodyPivot.rotation.x = -0.14;
           model.bodyPivot.position.y = -0.02;
-          model.headPivot.rotation.x = -0.08 + Math.sin(elapsed * 2.2) * 0.05;
+          model.headPivot.rotation.x = -0.08 + Math.sin(safeElapsed * 2.2) * 0.05;
           model.headPivot.rotation.z = 0.24;
-          model.tailPivot.rotation.z = Math.sin(elapsed * 4.2) * 0.28;
+          model.tailPivot.rotation.z = Math.sin(safeElapsed * 4.2) * 0.28;
         } else if (cat.reactionKind === 'beckon_run') {
           const tgt = playerPos || cat.beckonTarget;
           if (tgt) {
@@ -3295,12 +3379,12 @@ export function createCampusLife(parentGroup, data, pickables, bounds = null) {
                 pos.y = getGroundY(nx, nz);
                 pos.z = nz;
                 model.root.rotation.y = Math.atan2(dx, dz);
-                const swing = Math.sin(elapsed * 16) * 0.54;
+                const swing = Math.sin(safeElapsed * 16) * 0.54;
                 model.legs[0].rotation.x = swing;
                 model.legs[1].rotation.x = -swing;
                 model.legs[2].rotation.x = -swing;
                 model.legs[3].rotation.x = swing;
-                model.tailPivot.rotation.z = Math.sin(elapsed * 12) * 0.4;
+                model.tailPivot.rotation.z = Math.sin(safeElapsed * 12) * 0.4;
               } else {
                 cat.reactionKind = 'happy_jump';
                 cat.reactionTimer = 1.4;
@@ -3310,8 +3394,8 @@ export function createCampusLife(parentGroup, data, pickables, bounds = null) {
           }
         } else if (cat.reactionKind === 'full_nap') {
           model.bodyPivot.position.y = -0.05;
-          model.headPivot.rotation.x = 0.25 + Math.sin(elapsed * 1.8) * 0.05;
-          model.tailPivot.rotation.z = Math.sin(elapsed * 2.2) * 0.12;
+          model.headPivot.rotation.x = 0.25 + Math.sin(safeElapsed * 1.8) * 0.05;
+          model.tailPivot.rotation.z = Math.sin(safeElapsed * 2.2) * 0.12;
         }
         if (cat.reactionTimer <= 0) {
           cat.reactionKind = null;
@@ -3341,17 +3425,17 @@ export function createCampusLife(parentGroup, data, pickables, bounds = null) {
               pos.y = getGroundY(nx, nz);
               pos.z = nz;
               model.root.rotation.y = Math.atan2(dx, dz);
-              const swing = Math.sin(elapsed * 13) * 0.48;
+              const swing = Math.sin(safeElapsed * 13) * 0.48;
               model.legs[0].rotation.x = swing;
               model.legs[1].rotation.x = -swing;
               model.legs[2].rotation.x = -swing;
               model.legs[3].rotation.x = swing;
-              model.tailPivot.rotation.z = Math.sin(elapsed * 9) * 0.35;
+              model.tailPivot.rotation.z = Math.sin(safeElapsed * 9) * 0.35;
             }
           } else {
             for (const leg of model.legs) leg.rotation.x = 0;
             model.root.rotation.y = Math.atan2(dx, dz);
-            model.tailPivot.rotation.z = Math.sin(elapsed * 8) * 0.32;
+            model.tailPivot.rotation.z = Math.sin(safeElapsed * 8) * 0.32;
           }
         } else if (cat.state === 'walk' && !isFocused) {
           const dx = cat.targetX - pos.x;
@@ -3370,12 +3454,12 @@ export function createCampusLife(parentGroup, data, pickables, bounds = null) {
               pos.y = getGroundY(nx, nz);
               pos.z = nz;
               model.root.rotation.y = Math.atan2(dx, dz);
-              const swing = Math.sin(elapsed * 11) * 0.45;
+              const swing = Math.sin(safeElapsed * 11) * 0.45;
               model.legs[0].rotation.x = swing;
               model.legs[1].rotation.x = -swing;
               model.legs[2].rotation.x = -swing;
               model.legs[3].rotation.x = swing;
-              model.tailPivot.rotation.z = Math.sin(elapsed * 6) * 0.22;
+              model.tailPivot.rotation.z = Math.sin(safeElapsed * 6) * 0.22;
             } else {
               cat.state = 'idle';
               cat.stateTimer = 1.5;
@@ -3383,8 +3467,8 @@ export function createCampusLife(parentGroup, data, pickables, bounds = null) {
           }
         } else {
           for (const leg of model.legs) leg.rotation.x = 0;
-          model.tailPivot.rotation.z = Math.sin(elapsed * 2.8 + pos.x) * 0.16;
-          model.headPivot.rotation.y = Math.sin(elapsed * 1.4 + pos.z) * 0.22;
+          model.tailPivot.rotation.z = Math.sin(safeElapsed * 2.8 + pos.x) * 0.16;
+          model.headPivot.rotation.y = Math.sin(safeElapsed * 1.4 + pos.z) * 0.22;
           if (cat.stateTimer <= 0) {
             const next = pickWalkTarget(pos.x, pos.z, 4, 14, cat.homeX, cat.homeZ, 24);
             if (next) {
@@ -3424,16 +3508,16 @@ export function createCampusLife(parentGroup, data, pickables, bounds = null) {
           model.legs[0].rotation.x = 0;
           model.legs[1].rotation.x = 0;
           if (a.reactionKind === 'happy_flap') {
-            const flap = Math.abs(Math.sin(elapsed * 12)) * 0.72;
+            const flap = Math.abs(Math.sin(safeElapsed * 12)) * 0.72;
             model.wingL.rotation.z = flap;
             model.wingR.rotation.z = -flap;
-            model.bodyPivot.position.y = 0.42 + Math.abs(Math.sin(elapsed * 6)) * 0.06;
-            model.neckPivot.rotation.x = -0.14 + Math.sin(elapsed * 7) * 0.14;
+            model.bodyPivot.position.y = 0.42 + Math.abs(Math.sin(safeElapsed * 6)) * 0.06;
+            model.neckPivot.rotation.x = -0.14 + Math.sin(safeElapsed * 7) * 0.14;
           } else if (a.reactionKind === 'pet_preen') {
-            model.neckPivot.rotation.x = 0.24 + Math.sin(elapsed * 4.5) * 0.12;
-            model.neckPivot.rotation.z = Math.sin(elapsed * 3.5) * 0.14;
-            model.wingL.rotation.z = 0.16 + Math.abs(Math.sin(elapsed * 5)) * 0.14;
-            model.wingR.rotation.z = -(0.16 + Math.abs(Math.sin(elapsed * 5)) * 0.14);
+            model.neckPivot.rotation.x = 0.24 + Math.sin(safeElapsed * 4.5) * 0.12;
+            model.neckPivot.rotation.z = Math.sin(safeElapsed * 3.5) * 0.14;
+            model.wingL.rotation.z = 0.16 + Math.abs(Math.sin(safeElapsed * 5)) * 0.14;
+            model.wingR.rotation.z = -(0.16 + Math.abs(Math.sin(safeElapsed * 5)) * 0.14);
           } else if (a.reactionKind === 'wing_pose') {
             if (a.poseLookTarget) {
               model.root.rotation.y = Math.atan2(a.poseLookTarget.x - pos.x, a.poseLookTarget.z - pos.z);
@@ -3442,10 +3526,10 @@ export function createCampusLife(parentGroup, data, pickables, bounds = null) {
             model.wingL.rotation.z = 0.85;
             model.wingR.rotation.z = -0.85;
             model.neckPivot.rotation.x = -0.12;
-            model.neckPivot.rotation.z = Math.sin(elapsed * 2.2) * 0.08;
+            model.neckPivot.rotation.z = Math.sin(safeElapsed * 2.2) * 0.08;
           } else if (a.reactionKind === 'sassy_dodge') {
             model.root.rotation.y += stepDt * 3.2;
-            const flap = Math.abs(Math.sin(elapsed * 14)) * 0.65;
+            const flap = Math.abs(Math.sin(safeElapsed * 14)) * 0.65;
             model.wingL.rotation.z = flap;
             model.wingR.rotation.z = -flap;
           } else if (a.reactionKind === 'beckon_waddle') {
@@ -3471,7 +3555,7 @@ export function createCampusLife(parentGroup, data, pickables, bounds = null) {
                   pos.y = getGroundY(nx, nz);
                   pos.z = nz;
                   model.root.rotation.y = Math.atan2(dx, dz);
-                  const waddle = Math.sin(elapsed * 12) * 0.45;
+                  const waddle = Math.sin(safeElapsed * 12) * 0.45;
                   model.legs[0].rotation.x = waddle;
                   model.legs[1].rotation.x = -waddle;
                   model.wingL.rotation.z = Math.abs(waddle) * 0.5;
@@ -3490,6 +3574,7 @@ export function createCampusLife(parentGroup, data, pickables, bounds = null) {
             meta.moodText = a.spec.type === 'black_swan' ? '朗月湖巡游' : '校道昂首巡街';
           }
           meta.center.x = pos.x;
+          meta.center.y = pos.y + 0.6;
           meta.center.z = pos.z;
           continue;
         }
@@ -3507,7 +3592,7 @@ export function createCampusLife(parentGroup, data, pickables, bounds = null) {
             pos.y = getGroundY(nx, nz);
             pos.z = nz;
             model.root.rotation.y = Math.atan2(dx, dz);
-            const waddle = Math.sin(elapsed * 12) * 0.45;
+            const waddle = Math.sin(safeElapsed * 12) * 0.45;
             model.legs[0].rotation.x = waddle;
             model.legs[1].rotation.x = -waddle;
             model.wingL.rotation.z = Math.abs(waddle) * 0.6;
@@ -3545,7 +3630,7 @@ export function createCampusLife(parentGroup, data, pickables, bounds = null) {
               pos.y = getGroundY(nx, nz);
               pos.z = nz;
               model.root.rotation.y = Math.atan2(dx, dz);
-              const waddle = Math.sin(elapsed * 8) * 0.35;
+              const waddle = Math.sin(safeElapsed * 8) * 0.35;
               model.legs[0].rotation.x = waddle;
               model.legs[1].rotation.x = -waddle;
             } else {
@@ -3553,16 +3638,17 @@ export function createCampusLife(parentGroup, data, pickables, bounds = null) {
             }
           }
         }
-        model.neckPivot.rotation.x = Math.sin(elapsed * 2.2 + pos.x) * 0.1;
+        model.neckPivot.rotation.x = Math.sin(safeElapsed * 2.2 + pos.x) * 0.1;
         meta.center.x = pos.x;
+        meta.center.y = pos.y + 0.6;
         meta.center.z = pos.z;
       }
     }
 
     if (questBeaconGroup.visible) {
-      questBeaconGem.rotation.y = elapsed * 1.8;
-      questBeaconGem.position.y = 3.2 + Math.sin(elapsed * 2.8) * 0.35;
-      const pSc = 1 + Math.sin(elapsed * 3.4) * 0.1;
+      questBeaconGem.rotation.y = safeElapsed * 1.8;
+      questBeaconGem.position.y = 3.2 + Math.sin(safeElapsed * 2.8) * 0.35;
+      const pSc = 1 + Math.sin(safeElapsed * 3.4) * 0.1;
       questBeaconRing.scale.set(pSc, 1, pSc);
     }
 
@@ -3587,6 +3673,7 @@ export function createCampusLife(parentGroup, data, pickables, bounds = null) {
           if (ped.raidRespawnTimer <= 0) {
             if (getAliveZombieCount() < raidActiveLimit) {
               respawnZombieNear(ped, playerPos, 42, 85);
+              applyZombieWakeVisuals(ped);
               ped.dormant = false;
               model.root.visible = true;
             } else {
@@ -3646,7 +3733,7 @@ export function createCampusLife(parentGroup, data, pickables, bounds = null) {
 
         // 毒爆体囊泡呼吸膨胀特效
         if (ped.variant === 'bomber' && model.bomberSacs.visible) {
-          const pulse = 1 + Math.sin(elapsed * 9 + pos.x) * 0.16;
+          const pulse = 1 + Math.sin(safeElapsed * 9 + pos.x) * 0.16;
           model.bomberSacs.scale.setScalar(pulse);
         }
 
@@ -3689,7 +3776,7 @@ export function createCampusLife(parentGroup, data, pickables, bounds = null) {
           const dz = chaseTarget.z - pos.z;
           model.root.rotation.y = Math.atan2(dx, dz);
           const animFreq = ped.variant === 'runner' ? 14.5 : ped.variant === 'brute' ? 5.6 : 8.5;
-          const lurch = Math.sin(elapsed * animFreq + pos.x * 0.4);
+          const lurch = Math.sin(safeElapsed * animFreq + pos.x * 0.4);
           model.leftArm.rotation.x = -Math.PI * 0.48 + lurch * 0.18;
           model.rightArm.rotation.x = -Math.PI * 0.48 - lurch * 0.18;
           model.root.rotation.x = ped.variant === 'runner' ? 0.18 : 0;
@@ -3709,7 +3796,7 @@ export function createCampusLife(parentGroup, data, pickables, bounds = null) {
               pos.z = nz;
             }
             pos.y = getGroundY(pos.x, pos.z);
-            const legSwing = Math.sin(elapsed * animFreq + pos.x * 0.3) * 0.56;
+            const legSwing = Math.sin(safeElapsed * animFreq + pos.x * 0.3) * 0.56;
             model.leftLeg.rotation.x = legSwing;
             model.rightLeg.rotation.x = -legSwing;
           }
@@ -3758,13 +3845,14 @@ export function createCampusLife(parentGroup, data, pickables, bounds = null) {
           }
         }
         meta.center.x = pos.x;
+        meta.center.y = pos.y + 1.1;
         meta.center.z = pos.z;
         continue;
       }
 
       if (ped.waveTimer > 0) {
         ped.waveTimer -= stepDt;
-        model.rightArm.rotation.x = -2.1 + Math.sin(elapsed * 10) * 0.35;
+        model.rightArm.rotation.x = -2.1 + Math.sin(safeElapsed * 10) * 0.35;
         model.rightArm.rotation.z = 0.25;
         model.leftArm.rotation.x = 0;
         model.leftLeg.rotation.x = 0;
@@ -3803,7 +3891,7 @@ export function createCampusLife(parentGroup, data, pickables, bounds = null) {
               pos.y = getGroundY(nx, nz);
               pos.z = nz;
               model.root.rotation.y = Math.atan2(dx, dz);
-              const swing = Math.sin(elapsed * 6.5 + pos.x * 0.2) * 0.42;
+              const swing = Math.sin(safeElapsed * 6.5 + pos.x * 0.2) * 0.42;
               model.leftLeg.rotation.x = swing;
               model.rightLeg.rotation.x = -swing;
               model.leftArm.rotation.x = -swing * 0.7;
@@ -3833,6 +3921,7 @@ export function createCampusLife(parentGroup, data, pickables, bounds = null) {
       }
 
       meta.center.x = pos.x;
+      meta.center.y = pos.y + 1.1;
       meta.center.z = pos.z;
     }
 

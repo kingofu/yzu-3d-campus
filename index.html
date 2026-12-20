@@ -18,6 +18,18 @@
   <div id="场景容器"></div>
   <div id="悬停提示" class="悬停提示" hidden></div>
 
+  <!-- 左侧收起态悬浮品牌与校区胶囊（释放 90%+ 首屏观景视野） -->
+  <div id="悬浮品牌条" class="悬浮品牌条 纸质面板" aria-label="快捷校区与导览">
+    <svg class="校徽印章 小印章" viewBox="0 0 28 28" aria-hidden="true">
+      <rect x="2" y="2" width="24" height="24" rx="2" fill="none" stroke="currentColor" stroke-width="1.5"/>
+      <path d="M7 11.5 L14 7 L21 11.5 M8.5 11.5 V20 M19.5 11.5 V20 M6 20 H22 M14 11.5 V20" fill="none" stroke="currentColor" stroke-width="1.35" stroke-linecap="square"/>
+    </svg>
+    <span class="悬浮校名">扬州大学</span>
+    <select id="悬浮校区切换" class="校区切换 悬浮校区" aria-label="快捷切换校区"></select>
+    <button id="悬浮展开导览" class="悬浮导览钮" type="button">名录</button>
+  </div>
+  <button id="退出观景" class="退出观景钮 纸质面板" type="button" hidden>退出观景 [H]</button>
+
   <!-- 左侧一体化停靠导览栏 -->
   <aside id="导航抽屉" class="导航抽屉 纸质面板" aria-label="校园建筑导览">
     <header class="品牌顶栏">
@@ -31,7 +43,10 @@
           <span class="品牌副题">3D CAMPUS ATLAS</span>
         </div>
       </div>
-      <select id="校区切换" class="校区切换" aria-label="切换校区"></select>
+      <div class="品牌右组">
+        <select id="校区切换" class="校区切换" aria-label="切换校区"></select>
+        <button id="切换导航" class="关闭小钮 抽屉收起钮" type="button" aria-label="收起导览" title="收起导览">×</button>
+      </div>
     </header>
 
     <div class="搜索区">
@@ -48,17 +63,35 @@
     <ul id="地物列表" class="地物列表"></ul>
   </aside>
 
-  <!-- 右上统一极简工具条 -->
+  <!-- 右上统一极简四键工具条 -->
   <nav class="工具栏 纸质面板" aria-label="快捷工具">
-    <span id="猫粮计数" class="工具段 静态统计" title="与校园路人互动获赠猫粮，用于投喂校园小猫">猫粮 <strong>3</strong> 份</span>
-    <button id="使用酸奶" class="工具段 酸奶按钮" type="button" title="饮用扬大酸奶获得疾跑加速 [Q]，或送给校园动物">酸奶 <strong>2</strong></button>
-    <button id="打开手账" class="工具段" type="button">探索手账</button>
-    <button id="打开底图" class="工具段" type="button">参考底图</button>
+    <button id="打开手账" class="工具段" type="button">手账</button>
     <button id="拍摄明信片" class="工具段" type="button" title="生成当前校区风光明信片">拍照</button>
-    <button id="切换画质" class="工具段" type="button" title="切换渲染画质（高 / 中 / 低）">画质 高</button>
-    <button id="切换导航" class="工具段" type="button">收起导览</button>
-    <button id="切换铭牌" class="工具段" type="button">隐藏铭牌</button>
+    <button id="纯粹观景" class="工具段" type="button" title="隐藏全部界面纯粹欣赏校园风光 [H]">观景</button>
+    <button id="更多菜单钮" class="工具段 更多触发钮" type="button" aria-expanded="false" aria-controls="更多菜单">更多 ▾</button>
   </nav>
+
+  <!-- 右上“更多”毛玻璃下拉设置面板（收纳画面开关、参考底图与补给状态） -->
+  <aside id="更多菜单" class="更多菜单 纸质面板" aria-label="画面设置与工具" hidden>
+    <div class="更多分组">
+      <div class="更多分标题">画面与氛围</div>
+      <div class="更多网格">
+        <button id="切换画质" class="更多项" type="button" title="切换渲染画质（高 / 中 / 低）">画质 高</button>
+        <button id="切换移轴" class="更多项 激活" type="button" title="开关鸟瞰微缩移轴景深">移轴景深</button>
+        <button id="切换音效" class="更多项" type="button" title="开关校园微风鸟鸣/雨夜环境音效">环境音效</button>
+        <button id="切换铭牌" class="更多项 激活" type="button" title="显示或隐藏 3D 地标铭牌">地标铭牌</button>
+        <button id="巡航模式" class="更多项" type="button" title="开启平缓自动环绕航拍巡航">自动巡航</button>
+        <button id="打开底图" class="更多项" type="button" title="对照官方 2.5D 与手绘底图">参考底图</button>
+      </div>
+    </div>
+    <div class="更多分组 更多补给组">
+      <div class="更多分标题">校园补给</div>
+      <div class="更多补给行">
+        <span id="猫粮计数" class="更多补给项 静态统计" title="与校园路人互动获赠猫粮，用于投喂校园小猫">猫粮 <strong>3</strong> 份</span>
+        <button id="使用酸奶" class="更多补给项 酸奶按钮" type="button" title="饮用扬大酸奶获得疾跑加速 [Q]，或送给校园动物">酸奶 <strong>2</strong></button>
+      </div>
+    </div>
+  </aside>
 
   <div id="全局提示" class="全局提示 纸质面板" hidden></div>
   <button id="委托导引条" class="委托导引条 纸质面板" type="button" hidden></button>

@@ -201,13 +201,16 @@ export function createFPSMode({ scene, camera, campus, controls, data = {}, onRu
   const sparks = [];
   const projectiles = [];
   const sparkGeo = new THREE.BoxGeometry(0.09, 0.09, 0.09);
+  sparkGeo.userData.shared = true;
   const projGeo = new THREE.SphereGeometry(0.18, 10, 10);
+  projGeo.userData.shared = true;
   const projMat = new THREE.MeshStandardMaterial({
     color: '#38bdf8',
     emissive: '#0ea5e9',
     emissiveIntensity: 0.9,
     roughness: 0.25,
   });
+  projMat.userData.shared = true;
   const activeCrates = [];
   let crateRespawnQueue = [];
   let bossSpawnedInStage = false;
@@ -236,6 +239,23 @@ export function createFPSMode({ scene, camera, campus, controls, data = {}, onRu
         life: 0.32,
       });
     }
+  }
+
+  function clearTransientFx() {
+    for (const t of tracers) {
+      fxGroup.remove(t.line);
+      if (!t.line.geometry.userData?.shared) t.line.geometry.dispose();
+      if (!t.line.material.userData?.shared) t.line.material.dispose();
+    }
+    tracers.length = 0;
+    for (const s of sparks) {
+      fxGroup.remove(s.mesh);
+      if (!s.mesh.geometry.userData?.shared) s.mesh.geometry.dispose();
+      if (!s.mesh.material.userData?.shared) s.mesh.material.dispose();
+    }
+    sparks.length = 0;
+    for (const p of projectiles) fxGroup.remove(p.mesh);
+    projectiles.length = 0;
   }
 
   function clearCrates() {
@@ -334,6 +354,8 @@ export function createFPSMode({ scene, camera, campus, controls, data = {}, onRu
       collectQueue: [],
       collectIndex: 0,
       collectDwell: 0,
+      collectRadius: 9.5,
+      collectColor: '#38bdf8',
       zoneX: null,
       zoneZ: null,
       zoneRadius: 0,
@@ -434,7 +456,7 @@ export function createFPSMode({ scene, camera, campus, controls, data = {}, onRu
   }
 
   function switchWeapon(nextId) {
-    if (!state.active || state.gameOver || state.victory || !WEAPON_DEFS[nextId]) return;
+    if (!state.active || state.gameOver || state.victory || state.paused || state.pendingChoices || !WEAPON_DEFS[nextId]) return;
     if (state.weaponId === nextId) return;
     state.weaponId = nextId;
     state.reloading = false;
@@ -465,7 +487,7 @@ export function createFPSMode({ scene, camera, campus, controls, data = {}, onRu
   }
 
   function applyUpgrade(upgradeId) {
-    if (!state.pendingChoices) return false;
+    if (!state.active || state.gameOver || state.victory || !state.pendingChoices) return false;
     const picked = state.pendingChoices.find((u) => u.id === upgradeId);
     if (!picked) return false;
     picked.apply({ state, mods, refillAllWeapons, syncSpeed, syncPetBoost });
@@ -502,6 +524,8 @@ export function createFPSMode({ scene, camera, campus, controls, data = {}, onRu
     m.collectQueue = [];
     m.collectIndex = 0;
     m.collectDwell = 0;
+    m.collectRadius = 9.5;
+    m.collectColor = '#38bdf8';
 
     if (stageOrIdx === 'endless') {
       m.stageIdx = stageList.length;
@@ -535,24 +559,26 @@ export function createFPSMode({ scene, camera, campus, controls, data = {}, onRu
       campus.life.setApocalypseWave(state.wave);
     }
 
-    if (m.stageType === 'eliminate') {
-      m.zoneX = null;
-      m.zoneZ = null;
-      m.zoneRadius = 0;
-      beacon.group.visible = false;
-      campus.life.setObjectiveFocus(null);
-    } else if (m.stageType === 'collect' && Array.isArray(st.points) && st.points.length > 0) {
+    if (m.stageType === 'collect' && Array.isArray(st.points) && st.points.length > 0) {
       m.collectQueue = st.points.map((pt) => {
         const [sx, sz] = campus.life.findSafeSpot(pt.pos[0], pt.pos[1], 1.4);
         return { name: pt.name, x: sx, z: sz };
       });
       m.target = m.collectQueue.length;
+      m.collectRadius = st.radius || 9.5;
+      m.collectColor = st.color || '#38bdf8';
       const cur = m.collectQueue[0];
       m.hint = `前往 ${cur.name} 采集样本 (1/${m.target})`;
-      setBeaconSpot(cur.x, cur.z, st.radius || 9.5, st.color || '#38bdf8');
-    } else if (st.pos) {
+      setBeaconSpot(cur.x, cur.z, m.collectRadius, m.collectColor);
+    } else if (m.stageType !== 'eliminate' && st.pos) {
       const [sx, sz] = campus.life.findSafeSpot(st.pos[0], st.pos[1], 1.4);
       setBeaconSpot(sx, sz, st.radius || (m.stageType === 'extract' ? 9.0 : 11.5), st.color || (m.stageType === 'extract' ? '#22c55e' : '#fbbf24'));
+    } else {
+      m.zoneX = null;
+      m.zoneZ = null;
+      m.zoneRadius = 0;
+      beacon.group.visible = false;
+      campus.life.setObjectiveFocus(null);
     }
     if (m.stageType === 'extract' && !bossSpawnedInStage) {
       bossSpawnedInStage = true;
@@ -569,6 +595,7 @@ export function createFPSMode({ scene, camera, campus, controls, data = {}, onRu
     const nextIdx = state.mission.stageIdx + 1;
     if (nextIdx >= stageList.length) {
       state.victory = true;
+      state.pendingChoices = null;
       state.triggerHeld = false;
       playChimeSound(true);
       finalizeRun(true);
@@ -605,10 +632,10 @@ export function createFPSMode({ scene, camera, campus, controls, data = {}, onRu
     campus.life.setApocalypseModifiers?.({ bomberBias: specialMechs.has('bomber_swarm') ? 0.14 : 0 });
     campus.life.setCatCombatBoost?.(1.0, 1.0);
     syncSpeed();
-    for (const p of projectiles) fxGroup.remove(p.mesh);
-    projectiles.length = 0;
+    clearTransientFx();
     bossSpawnedInStage = false;
     lastBossWave = 0;
+    state.lastGrade = 'B';
     state.maxHp = 100;
     state.hp = 100;
     state.shield = 0;
@@ -629,14 +656,20 @@ export function createFPSMode({ scene, camera, campus, controls, data = {}, onRu
     state.paused = false;
     state.fireCooldown = 0;
     state.meleeSwingTimer = 0;
+    state.flashTimer = 0;
+    state.recoil = 0;
     state.hitmarkerTimer = 0;
+    state.hitmarkerCritical = false;
     state.damageFlash = 0;
     state.sinceDamage = 0;
     state.spawnProtectTimer = 2.8;
     state.invulnTimer = 0;
+    state.triggerHeld = false;
     state.pendingChoices = null;
+    state.upgradeOpenedAt = 0;
     state.activeUpgrades = [];
     state.floatingDamages = [];
+    for (const vm of Object.values(viewmodels)) if (vm.flash) vm.flash.visible = false;
     setBanner('末日模式已激活（2.8 秒出生保护）：消灭丧尸，沿地标光柱搜寻强化！', 3.4);
 
     clearCrates();
@@ -672,12 +705,20 @@ export function createFPSMode({ scene, camera, campus, controls, data = {}, onRu
       campus.life.setOnZombieBlast?.(null);
       campus.life.setOnCatAttackZombie?.(null);
       clearCrates();
-      for (const p of projectiles) fxGroup.remove(p.mesh);
-      projectiles.length = 0;
+      clearTransientFx();
       beacon.group.visible = false;
       for (const d of devices) d.pad.group.visible = false;
       state.pendingChoices = null;
+      state.upgradeOpenedAt = 0;
+      state.lastGrade = 'B';
       state.paused = false;
+      state.recoil = 0;
+      state.flashTimer = 0;
+      state.hitmarkerTimer = 0;
+      state.hitmarkerCritical = false;
+      state.damageFlash = 0;
+      state.fireCooldown = 0;
+      state.meleeSwingTimer = 0;
       state.floatingDamages = [];
       for (const vm of Object.values(viewmodels)) {
         vm.group.visible = false;
@@ -727,6 +768,7 @@ export function createFPSMode({ scene, camera, campus, controls, data = {}, onRu
   }
 
   function recordKill(isHead, variantLabel, variantId = null, fromMelee = false) {
+    if (!state.active || state.gameOver || state.victory) return;
     state.kills += 1;
     if (isHead) state.headshots += 1;
     state.killStreak += 1;
@@ -762,10 +804,12 @@ export function createFPSMode({ scene, camera, campus, controls, data = {}, onRu
     } else if (state.mission.stageType === 'endless') {
       const nextWave = 1 + Math.floor(state.kills / 10);
       if (nextWave > state.wave) {
+        const prevWave = state.wave;
         state.wave = nextWave;
         campus.life.setApocalypseWave(state.wave);
-        if (state.wave % 5 === 0 && state.wave > lastBossWave) {
-          lastBossWave = state.wave;
+        const bossWave = Math.floor(nextWave / 5) * 5;
+        if (Math.floor(nextWave / 5) > Math.floor(prevWave / 5) && bossWave > lastBossWave) {
+          lastBossWave = bossWave;
           campus.life.spawnBoss?.(camera.position, state.wave);
           setBanner(`无尽第 ${state.wave} 波首领「变异重装督察」降临！`, 3.2);
         } else {
@@ -786,6 +830,7 @@ export function createFPSMode({ scene, camera, campus, controls, data = {}, onRu
       }
     });
     campus.life.setOnCatAttackZombie?.(({ catName, x, y, z, dmg, killed, variantLabel }) => {
+      if (!state.active || state.gameOver || state.victory) return;
       spawnSparks(new THREE.Vector3(x, y, z), '#ffcf6b', 5);
       pushFloatingDamage(x, y + 0.35, z, `${catName} -${dmg}`, killed ? 'crit' : 'body');
       if (killed) recordKill(false, variantLabel);
@@ -822,6 +867,7 @@ export function createFPSMode({ scene, camera, campus, controls, data = {}, onRu
       let anyCrit = false;
       let lastPt = matchedHits[0].point;
       for (const hitZombie of matchedHits) {
+        if (state.gameOver || state.victory) break;
         const { pedId, isHead } = hitZombie.object.userData.zombieInfo;
         const headMult = isHead ? 1 + mods.headshotBonus : 1;
         const dmg = Math.round((isHead ? dmgHead : dmgBody) * mods.dmgMult * headMult);
@@ -843,13 +889,17 @@ export function createFPSMode({ scene, camera, campus, controls, data = {}, onRu
           isHead || res.killed ? 'crit' : 'body'
         );
         if (res.killed) recordKill(isHead, res.variantLabel, res.variant);
+        if (state.gameOver || state.victory) break;
 
         if (mods.chainChance > 0 && Math.random() < mods.chainChance) {
           const chainTarget = campus.life.getNearestZombie?.(hitZombie.point.x, hitZombie.point.z, pedId, 10.5);
           if (chainTarget && chainTarget.alive) {
             const cPos = chainTarget.model.root.position;
             const cDmg = Math.round((mods.chainDmg || 30) * mods.dmgMult);
-            const cRes = campus.life.damageZombie(chainTarget.id, cDmg, null, { slowSec: 1.8 });
+            const cRes = campus.life.damageZombie(chainTarget.id, cDmg, null, {
+              slowSec: 1.8,
+              playerPos: { x: camera.position.x, z: camera.position.z },
+            });
             if (cRes.hit) {
               const arcPt = new THREE.Vector3(cPos.x, cPos.y + 1.25, cPos.z);
               spawnTracer(hitZombie.point, arcPt, '#38bdf8');
@@ -905,6 +955,7 @@ export function createFPSMode({ scene, camera, campus, controls, data = {}, onRu
 
     const hits = [];
     for (const ped of campus.life.pedestrians.values()) {
+      if (state.gameOver || state.victory) break;
       if (!ped.alive) continue;
       const pz = ped.model.root.position;
       const dx = pz.x - camera.position.x;
@@ -985,6 +1036,7 @@ export function createFPSMode({ scene, camera, campus, controls, data = {}, onRu
     let anyHit = false;
     let anyCrit = false;
     for (let i = 0; i < pelletCount; i += 1) {
+      if (state.gameOver || state.victory) break;
       const r = fireSingleRay(def.spread, def.dmgBody, def.dmgHead, def.knock + mods.knockBonus, def.range, tracerColor);
       if (r.hit) anyHit = true;
       if (r.crit) anyCrit = true;
@@ -1000,7 +1052,7 @@ export function createFPSMode({ scene, camera, campus, controls, data = {}, onRu
   }
 
   function update(dt, elapsed, isMoving = false) {
-    const stepDt = Math.min(dt || 0.016, 0.06);
+    const stepDt = Math.max(0, Math.min(Number.isFinite(dt) ? dt : 0.016, 0.06));
 
     // 清理弹道、火花与飘字生命周期
     for (let i = tracers.length - 1; i >= 0; i -= 1) {
@@ -1077,6 +1129,7 @@ export function createFPSMode({ scene, camera, campus, controls, data = {}, onRu
 
     if (state.triggerHeld && WEAPON_DEFS[state.weaponId].auto && !state.reloading) {
       fireOnce();
+      if (state.paused || state.pendingChoices || state.gameOver || state.victory) return;
     }
 
     // 补给箱旋转与自动拾取判定
@@ -1094,6 +1147,7 @@ export function createFPSMode({ scene, camera, campus, controls, data = {}, onRu
         refillAllWeapons();
         playChimeSound(false);
         presentUpgradeChoices();
+        if (state.paused || state.pendingChoices || state.gameOver || state.victory) return;
         break;
       }
     }
@@ -1122,24 +1176,44 @@ export function createFPSMode({ scene, camera, campus, controls, data = {}, onRu
     for (let i = projectiles.length - 1; i >= 0; i -= 1) {
       const p = projectiles[i];
       p.life -= stepDt;
+      const prevPos = p.mesh.position.clone();
       p.vy -= 18 * stepDt;
-      p.mesh.position.x += p.vx * stepDt;
-      p.mesh.position.y += p.vy * stepDt;
-      p.mesh.position.z += p.vz * stepDt;
+      const nextPos = prevPos.clone();
+      nextPos.x += p.vx * stepDt;
+      nextPos.y += p.vy * stepDt;
+      nextPos.z += p.vz * stepDt;
+      const seg = nextPos.clone().sub(prevPos);
+      const segLen = seg.length();
+      let hitWall = false;
+      if (segLen > 1e-4) {
+        raycaster.set(prevPos, seg.divideScalar(segLen));
+        raycaster.far = segLen;
+        const wallHits = raycaster.intersectObjects(obstacleMeshes, false);
+        if (wallHits.length > 0) {
+          p.mesh.position.copy(prevPos).addScaledVector(seg, Math.max(0, wallHits[0].distance - 0.05));
+          hitWall = true;
+        } else {
+          p.mesh.position.copy(nextPos);
+        }
+      } else {
+        p.mesh.position.copy(nextPos);
+      }
       p.mesh.rotation.x += stepDt * 8;
       const gy = campus.life.getGroundY(p.mesh.position.x, p.mesh.position.z);
-      if (p.life <= 0 || p.mesh.position.y <= gy + 0.16) {
+      if (hitWall || p.life <= 0 || p.mesh.position.y <= gy + 0.16) {
         const bx = p.mesh.position.x;
+        const by = Math.max(gy + 0.1, p.mesh.position.y);
         const bz = p.mesh.position.z;
         fxGroup.remove(p.mesh);
         projectiles.splice(i, 1);
         playBlastSound();
-        spawnSparks(new THREE.Vector3(bx, gy + 0.5, bz), '#38bdf8', 10);
+        spawnSparks(new THREE.Vector3(bx, by, bz), '#38bdf8', 10);
         const hits = campus.life.stunBlastAt?.(bx, bz, 9.5, Math.round(70 * mods.dmgMult), 7.5, 3.6) || [];
         for (const h of hits) {
           pushFloatingDamage(h.x, h.y + 0.3, h.z, `震爆 -${h.dmg}`, 'crit');
           if (h.killed) recordKill(false, h.variantLabel, h.variant);
         }
+        if (state.paused || state.pendingChoices || state.gameOver || state.victory) return;
       }
     }
 
@@ -1215,7 +1289,7 @@ export function createFPSMode({ scene, camera, campus, controls, data = {}, onRu
             } else {
               const nxt = m.collectQueue[m.collectIndex];
               m.hint = `前往 ${nxt.name} 采集样本 (${m.collectIndex + 1}/${m.target})`;
-              setBeaconSpot(nxt.x, nxt.z, 9.5, '#38bdf8');
+              setBeaconSpot(nxt.x, nxt.z, m.collectRadius || 9.5, m.collectColor || '#38bdf8');
               setBanner(`已获取样本！下一采样点：${nxt.name}`);
             }
           }
@@ -1295,15 +1369,18 @@ export function createFPSMode({ scene, camera, campus, controls, data = {}, onRu
   }
 
   function drinkYogurt(yogurtName = '扬大酸奶') {
-    if (!state.active || state.gameOver || state.victory) return;
+    if (!state.active || state.gameOver || state.victory || state.paused || state.pendingChoices) return false;
     const heal = Math.round(28 * healFactor);
     state.hp = Math.min(state.maxHp, state.hp + heal);
     state.shield = Math.min(state.maxShield, state.shield + 12);
     weapons.rifle.ammo = getMagSize('rifle');
     weapons.shotgun.ammo = getMagSize('shotgun');
+    state.reloading = false;
+    state.reloadTimer = 0;
     addAmmo(60, 12);
     setBanner(`饮用「${yogurtName}」：生命 +${heal}、护盾 +12 并补充大量弹药！`, 2.8);
     playChimeSound(false);
+    return true;
   }
 
   return {
@@ -1321,6 +1398,7 @@ export function createFPSMode({ scene, camera, campus, controls, data = {}, onRu
     drinkYogurt,
     dispose() {
       clearCrates();
+      clearTransientFx();
       scene.remove(fxGroup);
       disposeObject3D(fxGroup);
       camera.remove(gunPivot);

@@ -6,9 +6,9 @@ import { createControls } from './controls.js';
 import { createFPSMode } from './fps.js';
 import { createDawnRaidMode } from './raid.js';
 import { setupUI } from './ui.js';
+import { createCampusSoundscape } from './soundscape.js';
 import { getCampusView, loadCampusData, loadCampusIndex } from './data.js';
 
-const LIGHT_KEY_STORAGE = 'yzu_light_key_v1';
 const QUALITY_STORAGE = 'yzu_quality_v1';
 
 async function start() {
@@ -16,12 +16,13 @@ async function start() {
   const toast = document.getElementById('全局提示');
   const indexData = await loadCampusIndex();
   const sceneApi = createScene(container);
+  const soundscape = createCampusSoundscape();
 
   let savedQuality = 'high';
-  let savedLightKey = 'afternoon';
+  const urlLight = new URLSearchParams(window.location.search).get('light');
+  let savedLightKey = urlLight === 'morning' || urlLight === 'dusk' ? urlLight : 'afternoon';
   try {
     savedQuality = window.localStorage.getItem(QUALITY_STORAGE) || 'high';
-    savedLightKey = window.localStorage.getItem(LIGHT_KEY_STORAGE) || 'afternoon';
   } catch {
     // 忽略无痕模式读取限制
   }
@@ -34,26 +35,43 @@ async function start() {
   let activeUi = null;
   let activeController = null;
   let activeCleanup = null;
+  let pendingLoadSeq = 0;
   let currentLightKey = savedLightKey;
 
   async function mountCampus(requestedId = null, opts = {}) {
-    activeController?.abort();
-    activeCleanup?.();
-    sceneApi.clearLightingListeners();
-
-    activeController = new AbortController();
-    const { signal } = activeController;
+    const loadSeq = ++pendingLoadSeq;
 
     const previewName = (indexData.campuses || []).find((c) => c.id === requestedId)?.name || '校园';
+    const prevToastText = toast?.textContent || '';
+    const prevToastHidden = toast ? toast.hidden : true;
     if (toast) {
       toast.textContent = `正在加载${previewName}三维场景…`;
       toast.hidden = false;
     }
 
-    const { entry, data } = await loadCampusData(requestedId, indexData);
+    let loaded;
+    try {
+      loaded = await loadCampusData(requestedId, indexData);
+    } catch (err) {
+      if (toast && loadSeq === pendingLoadSeq) {
+        toast.textContent = prevToastHidden ? `加载${previewName}失败，请重试` : prevToastText;
+        toast.hidden = false;
+      }
+      throw err;
+    }
+    if (loadSeq !== pendingLoadSeq) return;
+    const { entry, data } = loaded;
     const view = getCampusView(data);
     await new Promise((resolve) => requestAnimationFrame(resolve));
-    if (signal.aborted) return;
+    if (loadSeq !== pendingLoadSeq) return;
+
+    activeController?.abort();
+    activeCleanup?.();
+    sceneApi.clearLightingListeners();
+
+    const nextController = new AbortController();
+    activeController = nextController;
+    const { signal } = nextController;
 
     // 更新浏览器标题与 URL ?campus=<id>（左上角主标题不重复显示具体校区）
     const title = data.元信息?.标题 || `扬州大学${entry.name}三维漫游`;
@@ -71,14 +89,21 @@ async function start() {
     sceneApi.camera.lookAt(view.target.x, view.target.y, view.target.z);
 
     const campus = createCampus(sceneApi.scene, data, view.bounds);
+    soundscape.setCampusData?.(data);
     campus.setQuality?.(sceneApi.getQuality());
     sceneApi.onQualityChange?.((tier) => campus.setQuality?.(tier));
-    sceneApi.onLightingChange((preset, presetKey) => campus.applyLightingPreset(preset, presetKey));
+    sceneApi.onLightingChange((preset, presetKey) => {
+      campus.applyLightingPreset(preset, presetKey);
+      soundscape.setPreset(presetKey);
+      const isDark = presetKey === 'dusk' || presetKey === 'dawn' || presetKey === 'apocalypse';
+      document.body.classList.toggle('暗夜主题', isDark);
+    });
     sceneApi.setTimeOfDay(currentLightKey);
 
     const controls = createControls(sceneApi.camera, sceneApi.renderer, view, view.bounds, signal);
     controls.setWalkValidator(campus.life.isWalkable);
     controls.setGroundHeightProvider(campus.life.getGroundY);
+    controls.playIntroGlide?.();
     const fps = createFPSMode({
       scene: sceneApi.scene,
       camera: sceneApi.camera,
@@ -104,15 +129,11 @@ async function start() {
       indexData,
       campusEntry: entry,
       switchCampus: mountCampus,
+      soundscape,
       autoOpenDawnPrep: Boolean(opts.autoDawnPrep),
       initialLightKey: currentLightKey,
       onLightKeyChange: (nextKey) => {
         currentLightKey = nextKey;
-        try {
-          window.localStorage.setItem(LIGHT_KEY_STORAGE, nextKey);
-        } catch {
-          // 忽略写入异常
-        }
       },
       signal,
     });
@@ -152,12 +173,14 @@ async function start() {
 
   function animate() {
     requestAnimationFrame(animate);
-    const dt = clock.getDelta();
+    const dt = Math.max(0, Math.min(clock.getDelta(), 0.1));
     const elapsed = clock.elapsedTime;
     if (activeControls && activeCampus) {
       activeControls.update(dt);
-      sceneApi.updateShadowFocus(activeControls.getPlayerPos(), activeControls.getMode() !== 'orbit');
-      activeCampus.update(elapsed, sceneApi.camera, dt, activeControls.getPlayerPos());
+      const isFp = activeControls.getMode() !== 'orbit';
+      sceneApi.updateShadowFocus(activeControls.getPlayerPos(), isFp, activeControls.orbit?.target);
+      sceneApi.updateAtmosphere?.(elapsed, isFp);
+      activeCampus.update(elapsed, sceneApi.camera, dt, activeControls.getPlayerPos(), isFp);
       activeFps?.update(dt, elapsed, activeControls.isMoving());
       activeRaid?.update(dt, elapsed, activeControls.isMoving());
       activeUi?.updateFPSFrame?.();
@@ -168,6 +191,14 @@ async function start() {
     if (hudAccumulator > 0.08) {
       hudAccumulator = 0;
       activeUi?.updateHUD?.();
+      if (activeControls) {
+        const isFpNow = activeControls.getMode() !== 'orbit';
+        soundscape.updateListener?.(
+          activeControls.getPlayerPos() || activeControls.orbit?.target || null,
+          isFpNow,
+          sceneApi.camera.position.y
+        );
+      }
     }
   }
 
