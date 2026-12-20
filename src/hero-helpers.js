@@ -173,8 +173,47 @@ export function computeOrientedBox(ring) {
   };
 }
 
+// 合并多个含 position/normal/uv 的简单几何体为单一 BufferGeometry（大幅削减建筑檐口与异形屋顶 DrawCall）
+export function mergeTexturedGeometries(rawGeos) {
+  const geos = rawGeos.map((g) => (g.index ? g.toNonIndexed() : g));
+  let totalVerts = 0;
+  for (const g of geos) totalVerts += g.attributes.position.count;
+  const positions = new Float32Array(totalVerts * 3);
+  const normals = new Float32Array(totalVerts * 3);
+  const uvs = new Float32Array(totalVerts * 2);
+
+  let offset = 0;
+  for (const g of geos) {
+    const pos = g.attributes.position;
+    if (!g.attributes.normal) g.computeVertexNormals();
+    const norm = g.attributes.normal;
+    const uv = g.attributes.uv;
+    for (let i = 0; i < pos.count; i += 1) {
+      const dst3 = (offset + i) * 3;
+      const dst2 = (offset + i) * 2;
+      positions[dst3] = pos.getX(i);
+      positions[dst3 + 1] = pos.getY(i);
+      positions[dst3 + 2] = pos.getZ(i);
+      normals[dst3] = norm.getX(i);
+      normals[dst3 + 1] = norm.getY(i);
+      normals[dst3 + 2] = norm.getZ(i);
+      if (uv) {
+        uvs[dst2] = uv.getX(i);
+        uvs[dst2 + 1] = uv.getY(i);
+      }
+    }
+    offset += pos.count;
+    g.dispose();
+  }
+  const merged = new THREE.BufferGeometry();
+  merged.setAttribute('position', new THREE.BufferAttribute(positions, 3));
+  merged.setAttribute('normal', new THREE.BufferAttribute(normals, 3));
+  merged.setAttribute('uv', new THREE.BufferAttribute(uvs, 2));
+  return merged;
+}
+
 export function createPerimeterBand(ring, yBottom, bandH, thickness, material) {
-  const grp = new THREE.Group();
+  const geos = [];
   for (let i = 0; i < ring.length; i += 1) {
     const [x1, z1] = ring[i];
     const [x2, z2] = ring[(i + 1) % ring.length];
@@ -182,17 +221,16 @@ export function createPerimeterBand(ring, yBottom, bandH, thickness, material) {
     const dz = z2 - z1;
     const len = Math.hypot(dx, dz);
     if (len < 0.35) continue;
-    const seg = new THREE.Mesh(
-      new THREE.BoxGeometry(thickness, bandH, len + thickness * 0.7),
-      material
-    );
-    seg.position.set((x1 + x2) / 2, yBottom + bandH / 2, (z1 + z2) / 2);
-    seg.rotation.y = Math.atan2(dx, dz);
-    seg.castShadow = true;
-    seg.receiveShadow = true;
-    grp.add(seg);
+    const g = new THREE.BoxGeometry(thickness, bandH, len + thickness * 0.7);
+    g.rotateY(Math.atan2(dx, dz));
+    g.translate((x1 + x2) / 2, yBottom + bandH / 2, (z1 + z2) / 2);
+    geos.push(g);
   }
-  return grp;
+  if (geos.length === 0) return new THREE.Group();
+  const mesh = new THREE.Mesh(mergeTexturedGeometries(geos), material);
+  mesh.castShadow = true;
+  mesh.receiveShadow = true;
+  return mesh;
 }
 
 export function normalizeFacadeUVs(geometry) {
@@ -216,25 +254,43 @@ export function normalizeFacadeUVs(geometry) {
   uv.needsUpdate = true;
 }
 
-export function createHipRoof(length, width, roofH, material) {
-  const hl = length / 2 + 0.7;
-  const hw = width / 2 + 0.7;
-  const ridgeHalf = Math.max(0.5, hl - hw * 0.82);
-  const vertices = new Float32Array([
-    -hl, 0, -hw,
-    hl, 0, -hw,
-    hl, 0, hw,
-    -hl, 0, hw,
-    -ridgeHalf, roofH, 0,
-    ridgeHalf, roofH, 0,
-  ]);
-  const indices = [
-    0, 4, 5, 0, 5, 1,
-    2, 5, 4, 2, 4, 3,
-    1, 5, 2,
-    3, 4, 0,
-    0, 1, 2, 0, 2, 3,
-  ];
+function buildHipRoofGeo(length, width, roofH) {
+  const hl = length / 2 + 0.55;
+  const hw = width / 2 + 0.55;
+  const alongX = hl >= hw;
+  const ridgeHalf = alongX ? Math.max(0.45, hl - hw * 0.82) : Math.max(0.45, hw - hl * 0.82);
+  const vertices = alongX
+    ? new Float32Array([
+      -hl, 0, -hw,
+      hl, 0, -hw,
+      hl, 0, hw,
+      -hl, 0, hw,
+      -ridgeHalf, roofH, 0,
+      ridgeHalf, roofH, 0,
+    ])
+    : new Float32Array([
+      -hl, 0, -hw,
+      hl, 0, -hw,
+      hl, 0, hw,
+      -hl, 0, hw,
+      0, roofH, -ridgeHalf,
+      0, roofH, ridgeHalf,
+    ]);
+  const indices = alongX
+    ? [
+      0, 4, 5, 0, 5, 1,
+      2, 5, 4, 2, 4, 3,
+      1, 5, 2,
+      3, 4, 0,
+      0, 1, 2, 0, 2, 3,
+    ]
+    : [
+      0, 4, 1,
+      1, 4, 5, 1, 5, 2,
+      2, 5, 3,
+      3, 5, 4, 3, 4, 0,
+      0, 1, 2, 0, 2, 3,
+    ];
   const geo = new THREE.BufferGeometry();
   geo.setAttribute('position', new THREE.BufferAttribute(vertices, 3));
   geo.setIndex(indices);
@@ -245,7 +301,111 @@ export function createHipRoof(length, width, roofH, material) {
     uvs[i * 2 + 1] = (vertices[i * 3 + 2] + vertices[i * 3 + 1]) / 8;
   }
   geo.setAttribute('uv', new THREE.BufferAttribute(uvs, 2));
+  return geo;
+}
+
+export function createHipRoof(length, width, roofH, material) {
+  const geo = buildHipRoofGeo(length, width, roofH);
   const mesh = new THREE.Mesh(geo, material);
+  mesh.castShadow = true;
+  mesh.receiveShadow = true;
+  return mesh;
+}
+
+// 异形（L/U/T/H 型）多边形建筑贴合式分区四坡顶：在 OBB 局部坐标系下自动拆分为若干实心翼段并合批为单 DrawCall，消除凹院悬挑穿帮
+export function createPolygonHipRoof(ring, obb, roofH, material) {
+  const cosA = Math.cos(-obb.angle);
+  const sinA = Math.sin(-obb.angle);
+  const uvRing = ring.map(([x, z]) => [x * cosA - z * sinA, x * sinA + z * cosA]);
+
+  const ptInUv = (u, v) => {
+    let inside = false;
+    for (let i = 0, j = uvRing.length - 1; i < uvRing.length; j = i, i += 1) {
+      const [ui, vi] = uvRing[i];
+      const [uj, vj] = uvRing[j];
+      if ((vi > v) !== (vj > v) && u < ((uj - ui) * (v - vi)) / (vj - vi) + ui) {
+        inside = !inside;
+      }
+    }
+    return inside;
+  };
+
+  const clusterCoords = (vals, tol = 2.2) => {
+    const sorted = [...vals].sort((a, b) => a - b);
+    const out = [];
+    for (const val of sorted) {
+      if (out.length === 0 || val - out[out.length - 1] > tol) out.push(val);
+      else out[out.length - 1] = (out[out.length - 1] + val) * 0.5;
+    }
+    return out;
+  };
+
+  const us = clusterCoords(uvRing.map((p) => p[0]));
+  const vs = clusterCoords(uvRing.map((p) => p[1]));
+  if (us.length < 2 || vs.length < 2 || us.length > 14 || vs.length > 14) {
+    const fallback = createHipRoof(obb.length * 0.94, obb.width * 0.94, roofH, material);
+    fallback.position.set(obb.cx, 0, obb.cz);
+    fallback.rotation.y = -obb.angle;
+    return fallback;
+  }
+
+  const cols = us.length - 1;
+  const rows = vs.length - 1;
+  const grid = Array.from({ length: cols }, (_, ci) =>
+    Array.from({ length: rows }, (__, ri) => {
+      const cu = (us[ci] + us[ci + 1]) * 0.5;
+      const cv = (vs[ri] + vs[ri + 1]) * 0.5;
+      return ptInUv(cu, cv);
+    })
+  );
+
+  const colRects = [];
+  for (let ci = 0; ci < cols; ci += 1) {
+    let ri = 0;
+    while (ri < rows) {
+      if (!grid[ci][ri]) { ri += 1; continue; }
+      let rEnd = ri + 1;
+      while (rEnd < rows && grid[ci][rEnd]) rEnd += 1;
+      colRects.push({ u0: us[ci], u1: us[ci + 1], v0: vs[ri], v1: vs[rEnd], ci0: ci, ci1: ci + 1, ri0: ri, ri1: rEnd });
+      ri = rEnd;
+    }
+  }
+  const mergedRects = [];
+  for (const r of colRects) {
+    const prev = mergedRects.find((m) => m.ci1 === r.ci0 && m.ri0 === r.ri0 && m.ri1 === r.ri1);
+    if (prev) {
+      prev.u1 = r.u1;
+      prev.ci1 = r.ci1;
+    } else {
+      mergedRects.push({ ...r });
+    }
+  }
+
+  const validRects = mergedRects.filter((r) => (r.u1 - r.u0) >= 3.2 && (r.v1 - r.v0) >= 3.2);
+  if (validRects.length === 0 || validRects.length > 7) {
+    const fallback = createHipRoof(obb.length * 0.94, obb.width * 0.94, roofH, material);
+    fallback.position.set(obb.cx, 0, obb.cz);
+    fallback.rotation.y = -obb.angle;
+    return fallback;
+  }
+
+  const cosB = Math.cos(obb.angle);
+  const sinB = Math.sin(obb.angle);
+  const wingGeos = [];
+  for (const rect of validRects) {
+    const wLen = rect.u1 - rect.u0;
+    const wWid = rect.v1 - rect.v0;
+    const cu = (rect.u0 + rect.u1) * 0.5;
+    const cv = (rect.v0 + rect.v1) * 0.5;
+    const wx = cu * cosB - cv * sinB;
+    const wz = cu * sinB + cv * cosB;
+    const localH = Math.min(roofH, Math.max(1.6, Math.min(wLen, wWid) * 0.24));
+    const g = buildHipRoofGeo(wLen, wWid, localH);
+    g.rotateY(-obb.angle);
+    g.translate(wx, 0, wz);
+    wingGeos.push(g);
+  }
+  const mesh = new THREE.Mesh(mergeTexturedGeometries(wingGeos), material);
   mesh.castShadow = true;
   mesh.receiveShadow = true;
   return mesh;

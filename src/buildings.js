@@ -26,6 +26,7 @@ import {
   createHipRoof,
   createPediment,
   createPerimeterBand,
+  createPolygonHipRoof,
   findSouthWallZAtX,
   findWallEdgeFacing,
   ringArea,
@@ -85,6 +86,20 @@ import {
   buildWenhuiluTeaching023,
   buildWenhuiluTianyuanCanteen,
 } from './hero-wenhuilu-jiangyang.js';
+import {
+  buildHehuachiAlumniHall,
+  buildJybAnatomyHall,
+  buildJybPharmacyLab,
+  buildJynArtDesignHall,
+  buildJynHydraulicAdmin,
+  buildJynHydraulicHall,
+  buildShouxiHongqiaoHotel,
+  buildShouxiLinfangHall,
+  buildShouxiTenghuaHall,
+  buildWenhuiluAgriLab,
+  buildWenhuiluAnimalHospital,
+  buildWenhuiluMusicHall,
+} from './hero-tier2.js';
 
 // 015老化学馆东西连廊圆拱过道（对照 12_老建筑连廊_红瓦灰墙圆拱过道.jpg 与官方 2.5D 底图）
 function createArchedCorridor(leftTop, leftBot, rightTop, rightBot, archClearW, mats, archWallMat) {
@@ -523,6 +538,9 @@ export function buildBuildings(parentGroup, data) {
       } else if (bName.includes('016中心食堂')) {
         heroRes = buildHehuachiCenterCanteen(bGroup, ring, obb, mats, darkPortalMat, stoneBump);
         heroTopY = 16.0;
+      } else if (bName.includes('003校友馆')) {
+        heroRes = buildHehuachiAlumniHall(bGroup, ring, obb, mats, darkPortalMat);
+        heroTopY = 12.2;
       }
     } else if (campusId === 'yangzijin') {
       if (bName.includes('014昭文图书馆')) {
@@ -584,6 +602,15 @@ export function buildBuildings(parentGroup, data) {
       } else if (bName.includes('065教育科学院')) {
         heroRes = buildShouxiEduScienceHall(bGroup, ring, obb, mats, darkPortalMat, stoneBump);
         heroTopY = 15.0;
+      } else if (bName.includes('036藤花馆')) {
+        heroRes = buildShouxiTenghuaHall(bGroup, ring, obb, mats, darkPortalMat, roofPbr);
+        heroTopY = 12.0;
+      } else if (bName.includes('037林芳馆')) {
+        heroRes = buildShouxiLinfangHall(bGroup, ring, obb, mats, darkPortalMat);
+        heroTopY = 9.4;
+      } else if (bName.includes('020虹桥专家楼')) {
+        heroRes = buildShouxiHongqiaoHotel(bGroup, ring, obb, mats, darkPortalMat, roofPbr);
+        heroTopY = 15.6;
       }
     } else if (campusId === 'wenhuilu') {
       if (bName.includes('024校史馆')) {
@@ -610,6 +637,15 @@ export function buildBuildings(parentGroup, data) {
       } else if (bName.includes('015原图书馆南楼')) {
         heroRes = buildWenhuiluOldLibSouth015(bGroup, ring, obb, mats, darkPortalMat, roofPbr);
         heroTopY = 12.0;
+      } else if (bName.includes('020音乐学院行政楼')) {
+        heroRes = buildWenhuiluMusicHall(bGroup, ring, obb, mats, darkPortalMat, roofPbr);
+        heroTopY = 12.6;
+      } else if (bName.includes('034动物医院')) {
+        heroRes = buildWenhuiluAnimalHospital(bGroup, ring, obb, mats, darkPortalMat, roofPbr);
+        heroTopY = 17.8;
+      } else if (bName.includes('029农牧实验楼')) {
+        heroRes = buildWenhuiluAgriLab(bGroup, ring, obb, mats, darkPortalMat);
+        heroTopY = 19.2;
       }
     } else if (campusId === 'jiangyangbei') {
       if (bName.includes('005新教学楼')) {
@@ -630,6 +666,12 @@ export function buildBuildings(parentGroup, data) {
       } else if (bName.includes('038食堂')) {
         heroRes = buildJybCanteen038(bGroup, ring, obb, mats, darkPortalMat);
         heroTopY = 13.0;
+      } else if (bName.includes('011解剖楼')) {
+        heroRes = buildJybAnatomyHall(bGroup, ring, obb, mats, darkPortalMat, roofPbr);
+        heroTopY = 10.6;
+      } else if (bName.includes('010药学实验楼')) {
+        heroRes = buildJybPharmacyLab(bGroup, ring, obb, mats, darkPortalMat);
+        heroTopY = 16.0;
       }
     } else if (campusId === 'jiangyangnan') {
       if (bName.includes('004老教学楼')) {
@@ -650,6 +692,15 @@ export function buildBuildings(parentGroup, data) {
       } else if (bName.includes('036食堂')) {
         heroRes = buildJynCanteen036(bGroup, ring, obb, mats, darkPortalMat);
         heroTopY = 13.5;
+      } else if (bName.includes('021水工试验大厅')) {
+        heroRes = buildJynHydraulicHall(bGroup, ring, obb, mats, darkPortalMat);
+        heroTopY = 13.5;
+      } else if (bName.includes('022水利行政楼')) {
+        heroRes = buildJynHydraulicAdmin(bGroup, ring, obb, mats, darkPortalMat);
+        heroTopY = 16.5;
+      } else if (bName.includes('017美术学院设计楼')) {
+        heroRes = buildJynArtDesignHall(bGroup, ring, obb, mats, darkPortalMat);
+        heroTopY = 20.5;
       }
     }
 
@@ -673,11 +724,17 @@ export function buildBuildings(parentGroup, data) {
       }
 
       if (roofType === 'hip') {
-        // 四坡瓦屋顶（严格按 2.5D 地图配红棕色或深青灰瓦顶）
-        const roof = createHipRoof(obb.length * 0.94, obb.width * 0.94, 3.3, mats.roofTileMat);
-        roof.position.set(obb.cx, topY + 0.28, obb.cz);
-        roof.rotation.y = -obb.angle;
-        bGroup.add(roof);
+        // 四坡瓦屋顶（凹形/L/U 型轮廓自动分区贴合屋脊，规避凹院悬挑穿帮）
+        if (fillRatio < 0.78 && ring.length >= 6) {
+          const roof = createPolygonHipRoof(ring, obb, 3.2, mats.roofTileMat);
+          roof.position.y = topY + 0.24;
+          bGroup.add(roof);
+        } else {
+          const roof = createHipRoof(obb.length * 0.94, obb.width * 0.94, 3.3, mats.roofTileMat);
+          roof.position.set(obb.cx, topY + 0.28, obb.cz);
+          roof.rotation.y = -obb.angle;
+          bGroup.add(roof);
+        }
       } else if (roofType === 'courtyard_slate') {
         // 传统合院青砖黛瓦建筑（038/040/044/045/020）：沿真实凹形/合院轮廓构建双层黛瓦檐口与收边屋脊（规避凹院悬空方盒）
         bGroup.add(createPerimeterBand(ring, topY + 0.06, 0.52, 0.72, mats.roofTileMat));
@@ -694,11 +751,17 @@ export function buildBuildings(parentGroup, data) {
           bGroup.add(crown);
         }
       } else if (roofType === 'dorm_hip' || roofType === 'dorm_solar') {
-        // 学生公寓与教工宿舍深灰坡屋顶（084-089及教工宿舍加装蓝色屋顶太阳能阵列）
-        const roof = createHipRoof(obb.length * 0.94, obb.width * 0.92, 2.3, dormRoofMat);
-        roof.position.set(obb.cx, topY + 0.28, obb.cz);
-        roof.rotation.y = -obb.angle;
-        bGroup.add(roof);
+        // 学生公寓与教工宿舍深灰坡屋顶（凹形转角宿舍自动分区贴合，084-089加装蓝色屋顶太阳能阵列）
+        if (fillRatio < 0.78 && ring.length >= 6) {
+          const roof = createPolygonHipRoof(ring, obb, 2.3, dormRoofMat);
+          roof.position.y = topY + 0.24;
+          bGroup.add(roof);
+        } else {
+          const roof = createHipRoof(obb.length * 0.94, obb.width * 0.92, 2.3, dormRoofMat);
+          roof.position.set(obb.cx, topY + 0.28, obb.cz);
+          roof.rotation.y = -obb.angle;
+          bGroup.add(roof);
+        }
 
         if (roofType === 'dorm_solar') {
           const solarGroup = new THREE.Group();

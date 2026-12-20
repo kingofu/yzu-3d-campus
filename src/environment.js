@@ -8,6 +8,7 @@ import * as THREE from 'three';
 import {
   getBasketballTexture,
   getChainLinkFenceTexture,
+  getGraniteTexture,
   getGroundBumpMap,
   getGroundTexture,
   getLawnTexture,
@@ -2136,115 +2137,323 @@ function addWatersAndPavilion(group, data, pickables, waterUniforms, foliageWind
     group.add(yPav);
   }
 
-  // 3) 通用湖心亭与滨水飞檐亭（修复 湖心亭 / 思源亭 / 春晖亭 长期未构建问题；为江阳南湖心亭配太湖石假山岛与汉白玉九曲桥）
+  // 3) 湖心亭与思源亭/春晖亭分型精修（对照 思源亭.jpg、春晖亭.jpg、11_湖心花园_360.jpg；合并静态子件严控 DrawCall）
   const taihuStoneMat = new THREE.MeshStandardMaterial({ color: '#c8c3b6', roughness: 0.9 });
+  const greyBrickBaseMat = new THREE.MeshStandardMaterial({ color: '#7e8487', roughness: 0.88 });
+  const darkLacquerWoodMat = new THREE.MeshStandardMaterial({ color: '#2b201b', roughness: 0.72 });
+  const ridgeGrayMat = new THREE.MeshStandardMaterial({ color: '#a5aaa8', roughness: 0.78 });
+  const squareTileDarkMat = new THREE.MeshStandardMaterial({
+    map: getRoofTexture('#2f353b'),
+    bumpMap: roofPbr.bumpMap,
+    bumpScale: 0.08,
+    roughnessMap: roofPbr.roughnessMap,
+    roughness: 0.82,
+  });
+  const squareTileWarmMat = new THREE.MeshStandardMaterial({
+    map: getRoofTexture('#5c534c'),
+    bumpMap: roofPbr.bumpMap,
+    bumpScale: 0.08,
+    roughnessMap: roofPbr.roughnessMap,
+    roughness: 0.84,
+  });
   const lakePavilions = (data.地标 || []).filter((l) => l.类型 === 'pavilion_lake' && l.位置);
   for (const lp of lakePavilions) {
     const [lx, lz] = lp.位置;
-    const isHuxin = campusId === 'jiangyangnan' || (lp.名称 || '').includes('湖心亭');
+    const lpName = lp.名称 || '';
+    const isSiyuan = lpName.includes('思源亭');
+    const isChunhui = lpName.includes('春晖亭');
+    const isHuxin = !isSiyuan && !isChunhui && (campusId === 'jiangyangnan' || lpName.includes('湖心亭'));
     const lpGroup = new THREE.Group();
     lpGroup.position.set(lx, 0, lz);
+    let pickDeck = null;
 
-    if (isHuxin) {
-      // 湖心岛太湖石假山绿丘基底
-      const island = new THREE.Mesh(new THREE.CylinderGeometry(6.8, 9.6, 1.35, 16), new THREE.MeshStandardMaterial({ color: '#4d7c3f', roughness: 0.94 }));
-      island.position.y = 0.65;
-      island.receiveShadow = true;
-      lpGroup.add(island);
-      const rockOffsets = [[-4.8, 0.9, 3.2, 1.7], [4.5, 1.0, 2.8, 1.5], [-3.6, 1.1, -4.1, 1.6], [3.8, 0.95, -3.5, 1.4], [0.5, 0.85, 5.4, 1.3]];
-      for (const [rx, ry, rz, rr] of rockOffsets) {
-        const rock = new THREE.Mesh(new THREE.DodecahedronGeometry(rr, 1), taihuStoneMat);
-        rock.position.set(rx, ry, rz);
-        rock.scale.set(1.25, 0.85, 1.05);
-        rock.castShadow = true;
-        rock.receiveShadow = true;
-        lpGroup.add(rock);
+    if (isSiyuan || isChunhui) {
+      // === 实景四角单檐攒尖亭（严格对照 思源亭.jpg & 春晖亭.jpg；估算台基 5.6m×5.6m、檐高 3.9m、总高 6.9m） ===
+      const halfSpan = 2.05; // 估算：四柱轴距 4.1m
+      const baseH = 0.56;
+      const colH = 3.28;
+      // 1) 合并台基、正面双级石阶、斜坡垂带与（思源亭）石圆桌四鼓凳为单个石作网格
+      const stoneGeos = [];
+      const addPart = (list, geo, x, y, z, rx = 0, ry = 0, rz = 0) => {
+        if (rx) geo.rotateX(rx);
+        if (ry) geo.rotateY(ry);
+        if (rz) geo.rotateZ(rz);
+        geo.translate(x, y, z);
+        list.push(geo);
+      };
+      addPart(stoneGeos, new THREE.BoxGeometry(5.6, baseH, 5.6), 0, baseH * 0.5, 0);
+      addPart(stoneGeos, new THREE.BoxGeometry(5.82, 0.14, 5.82), 0, baseH + 0.05, 0);
+      // 正面两级石阶 + 两侧垂带（朝 +Z 面向步道/湖岸）
+      addPart(stoneGeos, new THREE.BoxGeometry(2.1, 0.34, 0.55), 0, 0.17, 3.05);
+      addPart(stoneGeos, new THREE.BoxGeometry(2.1, 0.18, 0.48), 0, 0.09, 3.54);
+      for (const sx of [-1.18, 1.18]) {
+        addPart(stoneGeos, new THREE.BoxGeometry(0.24, 0.42, 1.02), sx, 0.21, 3.24);
       }
-    }
-
-    const baseY = isHuxin ? 1.35 : 0.45;
-    const deck = new THREE.Mesh(new THREE.CylinderGeometry(3.6, 4.1, 0.72, 6), marbleMat);
-    deck.position.y = baseY + 0.36;
-    deck.castShadow = true;
-    deck.receiveShadow = true;
-    lpGroup.add(deck);
-
-    for (let i = 0; i < 6; i += 1) {
-      const a = (i / 6) * Math.PI * 2;
-      const col = new THREE.Mesh(new THREE.CylinderGeometry(0.15, 0.17, 3.5, 8), darkWoodMat);
-      col.position.set(Math.cos(a) * 2.75, baseY + 2.45, Math.sin(a) * 2.75);
-      col.castShadow = true;
-      lpGroup.add(col);
-      // 汉白玉栏杆望柱
-      const post = new THREE.Mesh(new THREE.BoxGeometry(0.24, 0.92, 0.24), marbleMat);
-      post.position.set(Math.cos(a) * 3.35, baseY + 1.15, Math.sin(a) * 3.35);
-      lpGroup.add(post);
-    }
-
-    const eave1 = new THREE.Mesh(new THREE.ConeGeometry(4.9, 1.65, 6), slateRoofMat);
-    eave1.position.y = baseY + 4.9;
-    eave1.castShadow = true;
-    const eave2 = new THREE.Mesh(new THREE.ConeGeometry(3.1, 1.75, 6), slateRoofMat);
-    eave2.position.y = baseY + 6.3;
-    eave2.castShadow = true;
-    const finial = new THREE.Mesh(new THREE.SphereGeometry(0.28, 10, 10), goldMat);
-    finial.position.y = baseY + 7.35;
-    lpGroup.add(eave1, eave2, finial);
-
-    // 江阳路南湖心亭配经典汉白玉九曲桥，由南岸亲水平台折向湖心岛（对照 11_湖心花园_360.jpg）
-    if (isHuxin) {
-      const bridgePts = [
-        [lx - 8, lz + 25],
-        [lx - 2, lz + 18],
-        [lx - 7, lz + 11],
-        [lx - 1, lz + 5],
-      ];
-      for (let bi = 0; bi < bridgePts.length - 1; bi += 1) {
-        const [x1, z1] = bridgePts[bi];
-        const [x2, z2] = bridgePts[bi + 1];
-        const dx = x2 - x1;
-        const dz = z2 - z1;
-        const segLen = Math.hypot(dx, dz);
-        const rotY = Math.atan2(dx, dz);
-        const mx = (x1 + x2) * 0.5;
-        const mz = (z1 + z2) * 0.5;
-        const span = new THREE.Mesh(new THREE.BoxGeometry(2.35, 0.28, segLen + 0.45), marbleMat);
-        span.position.set(mx, 0.74, mz);
-        span.rotation.y = rotY;
-        span.castShadow = true;
-        span.receiveShadow = true;
-        group.add(span);
-        // 两侧汉白玉雕花护栏与桥墩
-        const nx = dz / (segLen || 1);
-        const nz = -dx / (segLen || 1);
-        for (const side of [-1, 1]) {
-          const rail = new THREE.Mesh(new THREE.BoxGeometry(0.14, 0.72, segLen), marbleMat);
-          rail.position.set(mx + nx * side * 1.05, 1.18, mz + nz * side * 1.05);
-          rail.rotation.y = rotY;
-          rail.castShadow = true;
-          group.add(rail);
+      if (isSiyuan) {
+        // 思源亭居中浅灰石圆桌 + 四只鼓形石凳（对照 思源亭.jpg）
+        addPart(stoneGeos, new THREE.CylinderGeometry(0.68, 0.64, 0.12, 14), 0, baseH + 0.78, 0);
+        addPart(stoneGeos, new THREE.CylinderGeometry(0.26, 0.34, 0.72, 10), 0, baseH + 0.36, 0);
+        for (let si = 0; si < 4; si += 1) {
+          const sa = (si / 4) * Math.PI * 2 + Math.PI * 0.25;
+          addPart(stoneGeos, new THREE.CylinderGeometry(0.22, 0.24, 0.46, 10), Math.cos(sa) * 1.15, baseH + 0.23, Math.sin(sa) * 1.15);
         }
-        const pier = new THREE.Mesh(new THREE.BoxGeometry(0.45, 0.9, 0.45), marbleMat);
-        pier.position.set(x1, 0.35, z1);
-        group.add(pier);
+      }
+      const stoneMesh = new THREE.Mesh(mergeSimpleGeometries(stoneGeos), greyBrickBaseMat);
+      stoneMesh.castShadow = true;
+      stoneMesh.receiveShadow = true;
+      lpGroup.add(stoneMesh);
+      pickDeck = stoneMesh;
+
+      // 2) 合并全部深褐近黑木构（4 圆柱、4 额枋、花格挂落横框竖棂、三面靠背栏杆/坐凳）为 1 个 DrawCall
+      const woodGeos = [];
+      for (const cx of [-halfSpan, halfSpan]) {
+        for (const cz of [-halfSpan, halfSpan]) {
+          addPart(woodGeos, new THREE.CylinderGeometry(0.145, 0.165, colH, 10), cx, baseH + colH * 0.5, cz);
+          // 柱脚石磉微垫（木构内简化）
+          addPart(woodGeos, new THREE.CylinderGeometry(0.22, 0.24, 0.16, 10), cx, baseH + 0.08, cz);
+        }
+      }
+      // 四面顶额枋 + 镂空花格挂落（上/下横枋 + 节奏短竖棂 + 雀替斜撑）
+      const spanLen = halfSpan * 2;
+      const eaveY = baseH + colH;
+      for (const side of [
+        { x: 0, z: halfSpan, ry: 0 },
+        { x: 0, z: -halfSpan, ry: Math.PI },
+        { x: halfSpan, z: 0, ry: Math.PI * 0.5 },
+        { x: -halfSpan, z: 0, ry: -Math.PI * 0.5 },
+      ]) {
+        addPart(woodGeos, new THREE.BoxGeometry(spanLen + 0.35, 0.22, 0.2), side.x, eaveY - 0.06, side.z, 0, side.ry);
+        addPart(woodGeos, new THREE.BoxGeometry(spanLen - 0.28, 0.1, 0.1), side.x, eaveY - 0.62, side.z, 0, side.ry);
+        // 挂落花格短竖棂（每面 6 根）
+        for (let gi = -2.5; gi <= 2.5; gi += 1) {
+          const lxOff = gi * 0.56;
+          const gx = side.x + Math.cos(side.ry) * lxOff;
+          const gz = side.z - Math.sin(side.ry) * lxOff;
+          addPart(woodGeos, new THREE.BoxGeometry(0.06, 0.48, 0.06), gx, eaveY - 0.36, gz, 0, side.ry);
+        }
+        // 转角雀替
+        for (const qSide of [-1, 1]) {
+          const qOff = qSide * (halfSpan - 0.42);
+          const qx = side.x + Math.cos(side.ry) * qOff;
+          const qz = side.z - Math.sin(side.ry) * qOff;
+          addPart(woodGeos, new THREE.BoxGeometry(0.46, 0.26, 0.08), qx, eaveY - 0.72, qz, 0, side.ry);
+        }
+      }
+      // 三面（北/东/西）木靠背栏杆（美人靠/长椅，正面 +Z 敞开通行）
+      const railTilt = isSiyuan ? -0.18 : 0.0;
+      for (const rSide of [
+        { x: 0, z: -halfSpan, ry: 0 },
+        { x: halfSpan, z: 0, ry: -Math.PI * 0.5 },
+        { x: -halfSpan, z: 0, ry: Math.PI * 0.5 },
+      ]) {
+        // 坐凳面
+        addPart(woodGeos, new THREE.BoxGeometry(spanLen - 0.32, 0.08, 0.46), rSide.x, baseH + 0.5, rSide.z, 0, rSide.ry);
+        // 上扶手
+        const backOff = isSiyuan ? -0.22 : -0.18;
+        const bx = rSide.x + Math.sin(rSide.ry) * backOff;
+        const bz = rSide.z + Math.cos(rSide.ry) * backOff;
+        addPart(woodGeos, new THREE.BoxGeometry(spanLen - 0.32, 0.09, 0.12), bx, baseH + 1.04, bz, railTilt, rSide.ry);
+        // 靠背竖格栅
+        for (let ri = -3; ri <= 3; ri += 1) {
+          const rOff = ri * 0.48;
+          const rx = bx + Math.cos(rSide.ry) * rOff;
+          const rz = bz - Math.sin(rSide.ry) * rOff;
+          addPart(woodGeos, new THREE.BoxGeometry(0.055, 0.54, 0.055), rx, baseH + 0.76, rz, railTilt, rSide.ry);
+        }
+      }
+      const woodMesh = new THREE.Mesh(mergeSimpleGeometries(woodGeos), darkLacquerWoodMat);
+      woodMesh.castShadow = true;
+      woodMesh.receiveShadow = true;
+      lpGroup.add(woodMesh);
+
+      // 3) 四角单檐攒尖筒瓦顶（遵守四棱锥先 rotateY(PI/4) 规范！）
+      const roofGeo = new THREE.ConeGeometry(4.35, 2.35, 4);
+      roofGeo.rotateY(Math.PI / 4);
+      const roofMesh = new THREE.Mesh(roofGeo, isSiyuan ? squareTileDarkMat : squareTileWarmMat);
+      roofMesh.position.y = eaveY + 1.24;
+      roofMesh.castShadow = true;
+      roofMesh.receiveShadow = true;
+      lpGroup.add(roofMesh);
+
+      // 4) 合并四条浅灰垂脊、起翘飞檐尖与圆柱形石宝顶为 1 个 DrawCall
+      const ridgeGeos = [];
+      for (let i = 0; i < 4; i += 1) {
+        const a = (i / 4) * Math.PI * 2 + Math.PI * 0.25;
+        const rx = Math.cos(a) * 2.15;
+        const rz = Math.sin(a) * 2.15;
+        const ridge = new THREE.BoxGeometry(0.16, 0.16, 4.45);
+        ridge.rotateX(0.49);
+        ridge.rotateY(-a + Math.PI * 0.5);
+        ridge.translate(rx, eaveY + 1.26, rz);
+        ridgeGeos.push(ridge);
+        // 起翘飞角翘尖
+        const tip = new THREE.BoxGeometry(0.2, 0.14, 0.72);
+        tip.rotateX(-0.28);
+        tip.rotateY(-a + Math.PI * 0.5);
+        tip.translate(Math.cos(a) * 4.22, eaveY + 0.24, Math.sin(a) * 4.22);
+        ridgeGeos.push(tip);
+      }
+      // 圆柱形石质宝顶（春晖亭带多节环纹）
+      addPart(ridgeGeos, new THREE.CylinderGeometry(0.28, 0.36, 0.22, 10), 0, eaveY + 2.46, 0);
+      addPart(ridgeGeos, new THREE.CylinderGeometry(0.18, 0.21, 0.62, 10), 0, eaveY + 2.84, 0);
+      addPart(ridgeGeos, new THREE.SphereGeometry(0.2, 10, 8), 0, eaveY + 3.22, 0);
+      const ridgeMesh = new THREE.Mesh(mergeSimpleGeometries(ridgeGeos), ridgeGrayMat);
+      lpGroup.add(ridgeMesh);
+
+      // 5) 前檐正中黑底金字横匾 + 前两柱竖向楹联匾（复用缓存纹理）
+      const plaqueTex = getSignTexture(isSiyuan ? '思源亭' : '春晖亭', 'black_gold');
+      const plaqueMesh = new THREE.Mesh(
+        new THREE.BoxGeometry(1.48, 0.5, 0.08),
+        new THREE.MeshStandardMaterial({ map: plaqueTex, roughness: 0.38 })
+      );
+      plaqueMesh.position.set(0, eaveY - 0.34, halfSpan + 0.16);
+      lpGroup.add(plaqueMesh);
+
+      const coupletTexts = isSiyuan ? ['饮水思源', '厚德载物'] : ['春风化雨', '晖映湖光'];
+      for (const [ci, cx] of [[-halfSpan, coupletTexts[0]], [halfSpan, coupletTexts[1]]].map((v, i) => [i, v])) {
+        const cTex = getSignTexture(cx[1], 'vertical_black_gold');
+        const cMesh = new THREE.Mesh(
+          new THREE.PlaneGeometry(0.26, 1.48),
+          new THREE.MeshStandardMaterial({ map: cTex, roughness: 0.4 })
+        );
+        cMesh.position.set(cx[0], baseH + 1.95, halfSpan + 0.175);
+        lpGroup.add(cMesh);
+        void ci;
+      }
+
+      // 春晖亭前左侧草坪刻红字天然景观石碑（对照 春晖亭.jpg）
+      if (isChunhui) {
+        const rockGeo = new THREE.DodecahedronGeometry(0.75, 1);
+        rockGeo.scale(0.85, 1.38, 0.58);
+        const rock = new THREE.Mesh(rockGeo, taihuStoneMat);
+        rock.position.set(-3.9, 0.85, 3.6);
+        rock.rotation.y = 0.25;
+        rock.castShadow = true;
+        const steleTex = getSignTexture('春晖园', 'transparent_red');
+        const steleFace = new THREE.Mesh(
+          new THREE.PlaneGeometry(0.72, 0.38),
+          new THREE.MeshStandardMaterial({ map: steleTex, transparent: true, roughness: 0.55 })
+        );
+        steleFace.position.set(-3.78, 0.96, 4.04);
+        steleFace.rotation.y = 0.25;
+        lpGroup.add(rock, steleFace);
+      }
+
+      if (isSiyuan) {
+        // 面向昭文东湖与北岸步道（+Z 转向西北偏西）
+        lpGroup.rotation.y = -0.35;
+      }
+    } else {
+      if (isHuxin) {
+        // 湖心岛太湖石假山绿丘基底（对照 11_湖心花园_360.jpg）
+        const island = new THREE.Mesh(new THREE.CylinderGeometry(6.8, 9.6, 1.35, 16), new THREE.MeshStandardMaterial({ color: '#4d7c3f', roughness: 0.94 }));
+        island.position.y = 0.65;
+        island.receiveShadow = true;
+        lpGroup.add(island);
+        const rockGeos = [];
+        const rockOffsets = [[-4.8, 0.9, 3.2, 1.7], [4.5, 1.0, 2.8, 1.5], [-3.6, 1.1, -4.1, 1.6], [3.8, 0.95, -3.5, 1.4], [0.5, 0.85, 5.4, 1.3]];
+        for (const [rx, ry, rz, rr] of rockOffsets) {
+          const rg = new THREE.DodecahedronGeometry(rr, 1);
+          rg.scale(1.25, 0.85, 1.05);
+          rg.translate(rx, ry, rz);
+          rockGeos.push(rg);
+        }
+        const rockMesh = new THREE.Mesh(mergeSimpleGeometries(rockGeos), taihuStoneMat);
+        rockMesh.castShadow = true;
+        rockMesh.receiveShadow = true;
+        lpGroup.add(rockMesh);
+      }
+
+      const baseY = isHuxin ? 1.35 : 0.45;
+      const deck = new THREE.Mesh(new THREE.CylinderGeometry(3.6, 4.1, 0.72, 6), marbleMat);
+      deck.position.y = baseY + 0.36;
+      deck.castShadow = true;
+      deck.receiveShadow = true;
+      lpGroup.add(deck);
+      pickDeck = deck;
+
+      const colGeos = [];
+      const postGeos = [];
+      for (let i = 0; i < 6; i += 1) {
+        const a = (i / 6) * Math.PI * 2;
+        const cg = new THREE.CylinderGeometry(0.15, 0.17, 3.5, 8);
+        cg.translate(Math.cos(a) * 2.75, baseY + 2.45, Math.sin(a) * 2.75);
+        colGeos.push(cg);
+        const pg = new THREE.BoxGeometry(0.24, 0.92, 0.24);
+        pg.translate(Math.cos(a) * 3.35, baseY + 1.15, Math.sin(a) * 3.35);
+        postGeos.push(pg);
+      }
+      const colsMesh = new THREE.Mesh(mergeSimpleGeometries(colGeos), darkWoodMat);
+      colsMesh.castShadow = true;
+      lpGroup.add(colsMesh, new THREE.Mesh(mergeSimpleGeometries(postGeos), marbleMat));
+
+      const eave1 = new THREE.Mesh(new THREE.ConeGeometry(4.9, 1.65, 6), slateRoofMat);
+      eave1.position.y = baseY + 4.9;
+      eave1.castShadow = true;
+      const eave2 = new THREE.Mesh(new THREE.ConeGeometry(3.1, 1.75, 6), slateRoofMat);
+      eave2.position.y = baseY + 6.3;
+      eave2.castShadow = true;
+      const finial = new THREE.Mesh(new THREE.SphereGeometry(0.28, 10, 10), goldMat);
+      finial.position.y = baseY + 7.35;
+      lpGroup.add(eave1, eave2, finial);
+
+      // 江阳路南湖心亭配经典汉白玉九曲桥，由南岸亲水平台折向湖心岛（对照 11_湖心花园_360.jpg，合并桥面栏杆减少 DrawCall）
+      if (isHuxin) {
+        const bridgePts = [
+          [lx - 8, lz + 25],
+          [lx - 2, lz + 18],
+          [lx - 7, lz + 11],
+          [lx - 1, lz + 5],
+        ];
+        const bGeos = [];
+        for (let bi = 0; bi < bridgePts.length - 1; bi += 1) {
+          const [x1, z1] = bridgePts[bi];
+          const [x2, z2] = bridgePts[bi + 1];
+          const dx = x2 - x1;
+          const dz = z2 - z1;
+          const segLen = Math.hypot(dx, dz);
+          const rotY = Math.atan2(dx, dz);
+          const mx = (x1 + x2) * 0.5;
+          const mz = (z1 + z2) * 0.5;
+          const spanG = new THREE.BoxGeometry(2.35, 0.28, segLen + 0.45);
+          spanG.rotateY(rotY);
+          spanG.translate(mx, 0.74, mz);
+          bGeos.push(spanG);
+          const nx = dz / (segLen || 1);
+          const nz = -dx / (segLen || 1);
+          for (const side of [-1, 1]) {
+            const railG = new THREE.BoxGeometry(0.14, 0.72, segLen);
+            railG.rotateY(rotY);
+            railG.translate(mx + nx * side * 1.05, 1.18, mz + nz * side * 1.05);
+            bGeos.push(railG);
+          }
+          const pierG = new THREE.BoxGeometry(0.45, 0.9, 0.45);
+          pierG.translate(x1, 0.35, z1);
+          bGeos.push(pierG);
+        }
+        const bridgeMesh = new THREE.Mesh(mergeSimpleGeometries(bGeos), marbleMat);
+        bridgeMesh.castShadow = true;
+        bridgeMesh.receiveShadow = true;
+        group.add(bridgeMesh);
       }
     }
 
-    deck.userData.pickMeta = {
+    const pBaseY = isHuxin ? 1.35 : 0.55;
+    pickDeck.userData.pickMeta = {
       kind: 'landmark',
-      id: `landmark/${lp.名称}`,
-      name: lp.名称,
+      id: `landmark/${lpName}`,
+      name: lpName,
       category: '校门水景',
       major: Boolean(lp.核心地标),
       journal: Boolean(lp.手账收录),
       source: '扬州大学官方电子地图坐标 + 实景还原（估算）',
       photo: lp.实景图 || '',
       description: lp.简介 || `扬州大学${campusName}滨水古典亭台。`,
-      center: { x: lx, y: baseY + 3, z: lz },
-      topY: baseY + 8.0,
+      center: { x: lx, y: pBaseY + 3, z: lz },
+      topY: pBaseY + 7.2,
       span: 22,
     };
-    pickables.push(deck);
+    pickables.push(pickDeck);
     group.add(lpGroup);
   }
 
@@ -3121,97 +3330,265 @@ function addGates(group, data, pickables) {
         gGroup.add(plaque);
       }
     } else if (gate.类型 === 'plaza_sign_gate') {
-      // === 敞开式现代景墙/挑檐传达室校门（无跨路高大拱梁，支持 gate.镜像 左右互换） ===
+      // === 敞开式现代景墙/石碑/门廊传达室校门（严格对照 6 校区 360° 全景图一门一策精修，合批小件严控 DrawCall） ===
       const styleMode = gate.门房样式 || 'sloped_canopy';
       const dir = gate.镜像 ? -1 : 1;
       const driveW = Math.max(12, Math.min(20, w * 0.54));
-      const boothMat = new THREE.MeshStandardMaterial({ color: '#dcd6ca', roughness: 0.78 });
+      const boothMat = new THREE.MeshStandardMaterial({ color: gate.门房材质色 || '#dcd6ca', roughness: 0.78 });
       const metalMat = new THREE.MeshStandardMaterial({ color: '#b4bcc2', roughness: 0.35, metalness: 0.55 });
-      const signWallMat = new THREE.MeshStandardMaterial({ color: gate.景墙色 || '#5c332e', roughness: 0.72 });
-      const redTrimMat = new THREE.MeshStandardMaterial({ color: '#9c4b40', roughness: 0.7 });
+      const isBlackWall = gate.景墙材质 === 'black';
+      const signWallMat = new THREE.MeshStandardMaterial({
+        map: getGraniteTexture(isBlackWall ? 'black' : 'red'),
+        color: gate.景墙色 || (isBlackWall ? '#24282e' : '#6c3a32'),
+        roughness: isBlackWall ? 0.28 : 0.58,
+        metalness: isBlackWall ? 0.14 : 0.06,
+      });
+      const redTrimMat = new THREE.MeshStandardMaterial({ color: '#9c4b40', roughness: 0.72 });
+      const darkTrimMat = new THREE.MeshStandardMaterial({ color: '#384048', roughness: 0.55, metalness: 0.22 });
       const ironMat = new THREE.MeshStandardMaterial({ color: '#39434b', roughness: 0.5, metalness: 0.5 });
+      const hedgeMat = new THREE.MeshStandardMaterial({ color: '#3f7240', roughness: 0.92 });
+      const flowerMat = new THREE.MeshStandardMaterial({ color: '#c43b3b', roughness: 0.86 });
 
-      // 门房传达室（默认在左侧 -X，镜像时在右侧 +X）
-      const bx = -dir * (driveW * 0.5 + 3.6);
-      const bW = 6.8;
-      const bD = 4.2;
-      const bH = 3.5;
-      const booth = new THREE.Mesh(new THREE.BoxGeometry(bW, bH, bD), boothMat);
-      booth.position.set(bx, bH / 2, -0.8);
-      booth.castShadow = true;
-      booth.receiveShadow = true;
-      gGroup.add(booth);
+      const bx = -dir * (driveW * 0.5 + 3.8);
+      const bW = 7.2;
+      const bD = 4.4;
+      const bH = 3.6;
 
-      const boothWin = new THREE.Mesh(new THREE.PlaneGeometry(3.8, 1.5), darkGlassMat);
-      boothWin.position.set(bx, 1.9, bD * 0.5 - 0.77);
-      gGroup.add(boothWin);
-
-      if (styleMode === 'sloped_canopy') {
-        // 向前上方倾斜的挑檐金属雨棚 + 两根银灰圆柱（严格对照 001北门传达室_01.jpg / 02.jpg）
-        const canopy = new THREE.Mesh(new THREE.BoxGeometry(bW + 1.4, 0.38, bD + 2.8), metalMat);
-        canopy.position.set(bx + dir * 0.5, bH + 0.55, 0.15);
-        canopy.rotation.x = -0.11;
-        canopy.castShadow = true;
-        gGroup.add(canopy);
-        for (const pz of [-0.6, 1.8]) {
-          const col = new THREE.Mesh(new THREE.CylinderGeometry(0.24, 0.24, bH + 0.85, 12), metalMat);
-          col.position.set(bx + dir * (bW * 0.5 + 0.5), (bH + 0.85) / 2, pz);
-          col.castShadow = true;
-          gGroup.add(col);
+      if (styleMode === 'twin_stone_boulder') {
+        // 扬子津东南大门/西南大门（严格对照 47_扬子津校区南门_360.jpg）：
+        // 双侧浅灰干挂石材平顶门卫室 + 水平外挑雨棚 + 侧墙竖向窄条镂空窗洞 + 右侧天然灰褐巨石校名碑 + 石球路障
+        const stoneBoothGeos = [];
+        const canopyGeos = [];
+        for (const side of [-1, 1]) {
+          const sxPos = side * (driveW * 0.5 + 4.2);
+          const bodyG = new THREE.BoxGeometry(6.8, 3.6, 4.4);
+          bodyG.translate(sxPos, 1.8, -0.8);
+          stoneBoothGeos.push(bodyG);
+          // 水平外挑石材雨棚与檐口
+          const canG = new THREE.BoxGeometry(8.2, 0.44, 6.0);
+          canG.translate(sxPos - side * 0.4, 3.82, -0.4);
+          canopyGeos.push(canG);
+          // 门廊前柱
+          const colG = new THREE.BoxGeometry(0.55, 3.6, 0.55);
+          colG.translate(sxPos - side * 3.6, 1.8, 1.8);
+          stoneBoothGeos.push(colG);
+          // 前面大窗 + 侧墙竖向窄条镂空窗洞
+          const frontWin = new THREE.Mesh(new THREE.PlaneGeometry(4.0, 1.65), darkGlassMat);
+          frontWin.position.set(sxPos, 1.95, 1.43);
+          gGroup.add(frontWin);
+          for (const slz of [-1.8, -0.8, 0.2]) {
+            const slit = new THREE.Mesh(new THREE.PlaneGeometry(0.28, 2.2), darkGlassMat);
+            slit.rotation.y = side > 0 ? -Math.PI * 0.5 : Math.PI * 0.5;
+            slit.position.set(sxPos - side * 3.43, 1.9, slz);
+            gGroup.add(slit);
+          }
         }
-      } else if (styleMode === 'curved_booth') {
-        // 弧形门房挑檐 + 红棕边线 + 道路中央小岗亭（对照 006北门传达室（左右）_01.jpg）
-        const bay = new THREE.Mesh(new THREE.CylinderGeometry(2.1, 2.1, bH - 0.2, 16, 1, false, 0, Math.PI), darkGlassMat);
-        bay.rotation.y = dir === 1 ? 0 : Math.PI;
-        bay.position.set(bx + dir * (bW * 0.5 - 0.2), (bH - 0.2) / 2, -0.4);
-        const roofRim = new THREE.Mesh(new THREE.CylinderGeometry(2.8, 2.9, 0.55, 18), redTrimMat);
-        roofRim.position.set(bx + dir * (bW * 0.45), bH + 0.28, -0.4);
-        const kiosk = new THREE.Mesh(new THREE.BoxGeometry(2.2, 2.8, 2.2), whiteWallMat);
-        kiosk.position.set(dir * 0.4, 1.4, -0.5);
-        const kioskTop = new THREE.Mesh(new THREE.ConeGeometry(2.0, 0.8, 4), redTrimMat);
-        kioskTop.rotation.y = Math.PI / 4;
-        kioskTop.position.set(dir * 0.4, 3.15, -0.5);
-        gGroup.add(bay, roofRim, kiosk, kioskTop);
+        const boothsMesh = new THREE.Mesh(mergeSimpleGeometries(stoneBoothGeos), graniteMat);
+        boothsMesh.castShadow = true;
+        boothsMesh.receiveShadow = true;
+        const canMesh = new THREE.Mesh(mergeSimpleGeometries(canopyGeos), graniteTrimMat);
+        canMesh.castShadow = true;
+        gGroup.add(boothsMesh, canMesh);
+
+        // 主道右侧绿篱中大型不规则灰褐色天然景观石校名碑（对照 47_扬子津校区南门_360.jpg）
+        const rockX = dir * (driveW * 0.5 + 3.2);
+        const rockGeo = new THREE.DodecahedronGeometry(2.35, 1);
+        const rp = rockGeo.attributes.position;
+        for (let vi = 0; vi < rp.count; vi += 1) {
+          const vx = rp.getX(vi);
+          const vy = rp.getY(vi);
+          const vz = rp.getZ(vi);
+          const wave = 1 + 0.08 * Math.sin(vx * 2.1 + vy * 1.7) + 0.06 * Math.cos(vz * 2.5);
+          rp.setXYZ(vi, vx * 1.68 * wave, Math.max(-0.85, vy * 0.88 * wave), vz * 0.72 * wave);
+        }
+        rockGeo.computeVertexNormals();
+        const boulderMat = new THREE.MeshStandardMaterial({
+          map: getGraniteTexture('taupe'),
+          bumpMap: stoneBump,
+          bumpScale: 0.08,
+          roughness: 0.86,
+        });
+        const boulder = new THREE.Mesh(rockGeo, boulderMat);
+        boulder.position.set(rockX, 1.32, 3.2);
+        boulder.castShadow = true;
+        boulder.receiveShadow = true;
+        const hedgeBed = new THREE.Mesh(new THREE.BoxGeometry(8.8, 0.52, 2.4), hedgeMat);
+        hedgeBed.position.set(rockX, 0.26, 3.2);
+        gGroup.add(hedgeBed, boulder);
+        pickMesh = boulder;
+
+        const goldRockTex = getSignTexture(gate.题字 || '扬州大学', 'granite_gold');
+        const goldRockMat = new THREE.MeshStandardMaterial({ map: goldRockTex, transparent: true, roughness: 0.34, metalness: 0.35 });
+        const rockSign = new THREE.Mesh(new THREE.PlaneGeometry(5.6, 1.45), goldRockMat);
+        rockSign.position.set(rockX, 1.52, 4.92);
+        gGroup.add(rockSign);
+
+        // 广场边缘石球路障（合批为 1 个 DrawCall）
+        const ballGeos = [];
+        for (let bi = -3; bi <= 3; bi += 1) {
+          if (Math.abs(bi) <= 1) continue;
+          const bg = new THREE.SphereGeometry(0.32, 8, 6);
+          bg.translate(bi * 2.6, 0.32, 4.6);
+          ballGeos.push(bg);
+        }
+        gGroup.add(new THREE.Mesh(mergeSimpleGeometries(ballGeos), graniteTrimMat));
       } else {
-        // 平顶厚实门房 + 门侧分段方形花岗岩门墩（对照江阳北 001南门传达室_01.jpg / 扬子津 46_东门_360.jpg）
-        const flatRoof = new THREE.Mesh(new THREE.BoxGeometry(bW + 1.2, 0.45, bD + 1.2), graniteTrimMat);
-        flatRoof.position.set(bx, bH + 0.22, -0.6);
-        flatRoof.castShadow = true;
-        const pier = new THREE.Mesh(new THREE.BoxGeometry(2.4, 4.9, 2.4), graniteMat);
-        pier.position.set(dir * (driveW * 0.5 + 1.5), 2.45, 0);
-        pier.castShadow = true;
-        const pierCap = new THREE.Mesh(new THREE.BoxGeometry(2.8, 0.38, 2.8), graniteTrimMat);
-        pierCap.position.set(dir * (driveW * 0.5 + 1.5), 5.05, 0);
-        gGroup.add(flatRoof, pier, pierCap);
+        // 标准门卫主体
+        const booth = new THREE.Mesh(new THREE.BoxGeometry(bW, bH, bD), boothMat);
+        booth.position.set(bx, bH / 2, -0.8);
+        booth.castShadow = true;
+        booth.receiveShadow = true;
+        gGroup.add(booth);
+
+        const boothWin = new THREE.Mesh(new THREE.PlaneGeometry(4.2, 1.55), darkGlassMat);
+        boothWin.position.set(bx, 1.95, bD * 0.5 - 0.77);
+        gGroup.add(boothWin);
+
+        if (styleMode === 'west_black_wall') {
+          // 扬子津西门（严格对照 48_扬子津校区西门_360.jpg）：粉红褐石材平顶传达室 + 蓝底白字门头标牌 + 沿路石球路障
+          const flatTop = new THREE.Mesh(new THREE.BoxGeometry(bW + 0.9, 0.38, bD + 1.1), graniteTrimMat);
+          flatTop.position.set(bx, bH + 0.19, -0.6);
+          flatTop.castShadow = true;
+          const headSignTex = getSignTexture(gate.门头标牌 || '扬子津校区西门', 'dorm_blue_plaque');
+          const headSign = new THREE.Mesh(
+            new THREE.PlaneGeometry(5.4, 0.68),
+            new THREE.MeshStandardMaterial({ map: headSignTex, roughness: 0.36 })
+          );
+          headSign.position.set(bx, bH + 0.22, bD * 0.5 - 0.02);
+          gGroup.add(flatTop, headSign);
+          const ballGeos = [];
+          for (let bi = -2; bi <= 2; bi += 1) {
+            const bg = new THREE.SphereGeometry(0.3, 8, 6);
+            bg.translate(bx + bi * 1.65, 0.3, 2.35);
+            ballGeos.push(bg);
+          }
+          gGroup.add(new THREE.Mesh(mergeSimpleGeometries(ballGeos), graniteTrimMat));
+        } else if (styleMode === 'sloped_canopy') {
+          // 向前上方倾斜挑檐金属雨棚 + 两根银灰圆柱
+          const canopy = new THREE.Mesh(new THREE.BoxGeometry(bW + 1.4, 0.38, bD + 2.8), metalMat);
+          canopy.position.set(bx + dir * 0.5, bH + 0.55, 0.15);
+          canopy.rotation.x = -0.11;
+          canopy.castShadow = true;
+          gGroup.add(canopy);
+          for (const pz of [-0.6, 1.8]) {
+            const col = new THREE.Mesh(new THREE.CylinderGeometry(0.24, 0.24, bH + 0.85, 12), metalMat);
+            col.position.set(bx + dir * (bW * 0.5 + 0.5), (bH + 0.85) / 2, pz);
+            col.castShadow = true;
+            gGroup.add(col);
+          }
+        } else if (styleMode === 'curved_booth') {
+          // 荷花池北门（严格对照 0_荷花池校区北门_360.jpg）：米灰传达室覆连续红瓦挑檐坡顶 + 粗壮米色圆柱拐角门廊 + 中央红顶亭式岗亭
+          const hipGeo = new THREE.ConeGeometry(5.8, 1.75, 4);
+          hipGeo.rotateY(Math.PI / 4);
+          const hipRoof = new THREE.Mesh(hipGeo, redTrimMat);
+          hipRoof.scale.set(1.25, 1, 0.82);
+          hipRoof.position.set(bx + dir * 0.6, bH + 0.92, -0.5);
+          hipRoof.castShadow = true;
+          const colGeos = [];
+          for (const pz of [-1.6, 1.4]) {
+            const cg = new THREE.CylinderGeometry(0.32, 0.34, bH, 10);
+            cg.translate(bx + dir * (bW * 0.5 + 0.75), bH * 0.5, pz);
+            colGeos.push(cg);
+          }
+          const porchCols = new THREE.Mesh(mergeSimpleGeometries(colGeos), boothMat);
+          porchCols.castShadow = true;
+          const kiosk = new THREE.Mesh(new THREE.BoxGeometry(2.2, 2.75, 2.2), whiteWallMat);
+          kiosk.position.set(dir * 0.3, 1.38, -0.5);
+          const kRoofGeo = new THREE.ConeGeometry(2.1, 0.95, 4);
+          kRoofGeo.rotateY(Math.PI / 4);
+          const kioskTop = new THREE.Mesh(kRoofGeo, redTrimMat);
+          kioskTop.position.set(dir * 0.3, 3.22, -0.5);
+          gGroup.add(hipRoof, porchCols, kiosk, kioskTop);
+        } else if (styleMode === 'colonnade_booth') {
+          // 江阳北南门 / 江阳南北门 / 扬子津东门（对照 9_/12_/46_360.jpg）：浅灰干挂石材平顶门廊 + 厚实水平挑檐带深色凹槽饰条 + 方柱
+          const colParts = [];
+          const fascia = new THREE.BoxGeometry(bW + 3.2, 0.72, bD + 2.2);
+          fascia.translate(bx + dir * 0.9, bH + 0.36, -0.3);
+          colParts.push(fascia);
+          for (const pz of [-1.6, 1.3]) {
+            const cp = new THREE.BoxGeometry(0.68, bH, 0.68);
+            cp.translate(bx + dir * (bW * 0.5 + 1.55), bH * 0.5, pz);
+            colParts.push(cp);
+          }
+          if (gate.双侧门房) {
+            const auxX = dir * (driveW * 0.5 + 3.6);
+            const auxB = new THREE.BoxGeometry(5.6, 3.4, 3.8);
+            auxB.translate(auxX, 1.7, -1.0);
+            const auxR = new THREE.BoxGeometry(6.4, 0.52, 4.6);
+            auxR.translate(auxX, 3.65, -1.0);
+            colParts.push(auxB, auxR);
+          }
+          const colonnadeMesh = new THREE.Mesh(mergeSimpleGeometries(colParts), graniteMat);
+          colonnadeMesh.castShadow = true;
+          colonnadeMesh.receiveShadow = true;
+          const grooveStrip = new THREE.Mesh(new THREE.BoxGeometry(bW + 3.26, 0.14, bD + 2.26), darkTrimMat);
+          grooveStrip.position.set(bx + dir * 0.9, bH + 0.36, -0.3);
+          gGroup.add(colonnadeMesh, grooveStrip);
+          if (gate.带深灰岗亭) {
+            const kiosk = new THREE.Mesh(new THREE.BoxGeometry(2.0, 2.6, 2.0), darkTrimMat);
+            kiosk.position.set(0, 1.3, -1.2);
+            const kCapGeo = new THREE.ConeGeometry(1.9, 0.65, 4);
+            kCapGeo.rotateY(Math.PI / 4);
+            const kCap = new THREE.Mesh(kCapGeo, darkTrimMat);
+            kCap.position.set(0, 2.92, -1.2);
+            gGroup.add(kiosk, kCap);
+          }
+        } else {
+          // 经典平顶厚实门房 + 方形花岗岩门墩
+          const flatRoof = new THREE.Mesh(new THREE.BoxGeometry(bW + 1.2, 0.45, bD + 1.2), graniteTrimMat);
+          flatRoof.position.set(bx, bH + 0.22, -0.6);
+          flatRoof.castShadow = true;
+          const pier = new THREE.Mesh(new THREE.BoxGeometry(2.4, 4.9, 2.4), graniteMat);
+          pier.position.set(dir * (driveW * 0.5 + 1.5), 2.45, 0);
+          pier.castShadow = true;
+          const pierCap = new THREE.Mesh(new THREE.BoxGeometry(2.8, 0.38, 2.8), graniteTrimMat);
+          pierCap.position.set(dir * (driveW * 0.5 + 1.5), 5.05, 0);
+          gGroup.add(flatRoof, pier, pierCap);
+        }
+
+        // 独立校名石碑景墙（支持黑石银边 / 红褐花坛基座 / 中英文副标题）
+        const sx = dir * (driveW * 0.5 + (styleMode === 'pier_booth' || styleMode === 'colonnade_booth' ? 6.4 : 4.6));
+        const wallLen = styleMode === 'curved_booth' ? 9.4 : 8.2;
+        const wallBase = new THREE.Mesh(new THREE.BoxGeometry(wallLen + 0.5, 0.44, 1.15), graniteTrimMat);
+        wallBase.position.set(sx, 0.22, 0.6);
+        const signWall = new THREE.Mesh(new THREE.BoxGeometry(wallLen, 2.45, 0.72), signWallMat);
+        signWall.position.set(sx, 1.65, 0.6);
+        signWall.castShadow = true;
+        signWall.receiveShadow = true;
+        gGroup.add(wallBase, signWall);
+        pickMesh = signWall;
+
+        if (isBlackWall) {
+          // 扬子津西门黑石校名墙顶部银灰金属饰条 + 墙前低矮绿篱（对照 48_扬子津校区西门_360.jpg）
+          const topTrim = new THREE.Mesh(new THREE.BoxGeometry(wallLen + 0.08, 0.14, 0.78), metalMat);
+          topTrim.position.set(sx, 2.94, 0.6);
+          const hedge = new THREE.Mesh(new THREE.BoxGeometry(wallLen + 0.8, 0.45, 0.9), hedgeMat);
+          hedge.position.set(sx, 0.22, 1.55);
+          gGroup.add(topTrim, hedge);
+        } else if (styleMode === 'curved_booth') {
+          // 荷花池北门校名墙基环绕鲜红花坛（对照 0_荷花池校区北门_360.jpg）
+          const bed = new THREE.Mesh(new THREE.BoxGeometry(wallLen + 1.4, 0.36, 2.1), flowerMat);
+          bed.position.set(sx, 0.18, 0.6);
+          gGroup.add(bed);
+        }
+
+        const labelStr = gate.副标题 ? `${gate.题字 || '扬州大学'}|${gate.副标题}` : (gate.题字 || '扬州大学');
+        const wallSignTex = getSignTexture(labelStr, isBlackWall ? 'sign_wall_black' : 'sign_wall_maroon');
+        const wallSignMat = new THREE.MeshStandardMaterial({ map: wallSignTex, roughness: 0.38 });
+        for (const side of [-1, 1]) {
+          const plaque = new THREE.Mesh(new THREE.PlaneGeometry(wallLen - 0.7, 1.82), wallSignMat);
+          plaque.position.set(sx, 1.68, 0.6 + side * 0.39);
+          if (side < 0) plaque.rotation.y = Math.PI;
+          gGroup.add(plaque);
+        }
       }
 
-      // 独立校名石碑景墙（默认在右侧 +X，镜像时在左侧 -X）
-      const sx = dir * (driveW * 0.5 + (styleMode === 'pier_booth' ? 6.8 : 4.5));
-      const wallBase = new THREE.Mesh(new THREE.BoxGeometry(8.4, 0.42, 1.1), graniteTrimMat);
-      wallBase.position.set(sx, 0.21, 0.2);
-      const signWall = new THREE.Mesh(new THREE.BoxGeometry(8.0, 2.45, 0.72), signWallMat);
-      signWall.position.set(sx, 1.62, 0.2);
-      signWall.castShadow = true;
-      signWall.receiveShadow = true;
-      gGroup.add(wallBase, signWall);
-      pickMesh = signWall;
-
-      const labelStr = gate.副标题 ? `${gate.题字 || '扬州大学'}|${gate.副标题}` : (gate.题字 || '扬州大学');
-      const wallSignTex = getSignTexture(labelStr, 'sign_wall_maroon');
-      const wallSignMat = new THREE.MeshStandardMaterial({ map: wallSignTex, roughness: 0.4 });
-      for (const side of [-1, 1]) {
-        const plaque = new THREE.Mesh(new THREE.PlaneGeometry(7.2, 1.8), wallSignMat);
-        plaque.position.set(sx, 1.68, 0.2 + side * 0.39);
-        if (side < 0) plaque.rotation.y = Math.PI;
-        gGroup.add(plaque);
-      }
-
-      // 敞开道路一侧收敛的伸缩围栏小段
-      const gateFence = new THREE.Mesh(new THREE.BoxGeometry(driveW * 0.42, 1.15, 0.22), ironMat);
-      gateFence.position.set(dir * driveW * 0.26, 0.58, 0);
+      // 敞开道路一侧收敛的黑色电动伸缩门小段（不阻挡中线通行）
+      const gateFence = new THREE.Mesh(new THREE.BoxGeometry(driveW * 0.36, 1.15, 0.22), ironMat);
+      gateFence.position.set(dir * driveW * 0.3, 0.58, 0);
       gGroup.add(gateFence);
     } else if (gate.类型 === 'twin_booth_gate') {
-      // === 敞开式单/双侧门卫平房校门（支持 gate.镜像 左右互换） ===
+      // === 敞开式单/双侧门卫平房校门（对照 1_荷花池东门_360 / 31_文汇路南门_360 / 2_荷花池南门_360） ===
       const dir = gate.镜像 ? -1 : 1;
       const driveW = Math.max(10, Math.min(18, w * 0.58));
       const isRed = gate.屋顶色 === 'red';
@@ -3251,10 +3628,48 @@ function addGates(group, data, pickables) {
       if (gate.带中亭) {
         const kiosk = new THREE.Mesh(new THREE.BoxGeometry(2.1, 2.7, 2.2), whiteWallMat);
         kiosk.position.set(0, 1.35, -0.5);
-        const kRoof = new THREE.Mesh(new THREE.ConeGeometry(1.9, 0.85, 4), roofMat);
-        kRoof.rotation.y = Math.PI / 4;
+        const kRoofGeo = new THREE.ConeGeometry(1.9, 0.85, 4);
+        kRoofGeo.rotateY(Math.PI / 4);
+        const kRoof = new THREE.Mesh(kRoofGeo, roofMat);
         kRoof.position.set(0, 3.12, -0.5);
-        gGroup.add(kiosk, kRoof);
+        // 文汇路南门双侧微抬起落杆（不挡通道，对照 31_文汇路校区南门_360.jpg）
+        const barGeos = [];
+        for (const side of [-1, 1]) {
+          const boxG = new THREE.BoxGeometry(0.32, 0.95, 0.32);
+          boxG.translate(side * 1.45, 0.48, 0.4);
+          barGeos.push(boxG);
+          const armG = new THREE.BoxGeometry(3.4, 0.1, 0.08);
+          armG.rotateZ(side * 0.42);
+          armG.translate(side * 3.0, 1.52, 0.4);
+          barGeos.push(armG);
+        }
+        const bars = new THREE.Mesh(mergeSimpleGeometries(barGeos), roofMat);
+        gGroup.add(kiosk, kRoof, bars);
+      }
+
+      if (gate.球灯门柱) {
+        // 荷花池东门白砖方墩 + 柱顶暖黄球形灯具（对照 1_荷花池校区东门_360.jpg）
+        const pierGeos = [];
+        const lampGeos = [];
+        for (const side of [-1, 1]) {
+          const px = side * (driveW * 0.5 + 0.55);
+          const pg = new THREE.BoxGeometry(1.3, 3.1, 1.3);
+          pg.translate(px, 1.55, 0.8);
+          pierGeos.push(pg);
+          const lg = new THREE.SphereGeometry(0.34, 10, 8);
+          lg.translate(px, 3.42, 0.8);
+          lampGeos.push(lg);
+        }
+        const lampMat = new THREE.MeshStandardMaterial({
+          color: '#ffe29a',
+          emissive: '#f5b841',
+          emissiveIntensity: 0.45,
+          roughness: 0.3,
+        });
+        gGroup.add(
+          new THREE.Mesh(mergeSimpleGeometries(pierGeos), whiteWallMat),
+          new THREE.Mesh(mergeSimpleGeometries(lampGeos), lampMat)
+        );
       }
 
       if (gate.带碑柱 || gate.单侧) {
@@ -3448,19 +3863,85 @@ function addSpecialLandmarks(group, data, pickables) {
       continue;
     }
     if (item.类型 === 'farmland') {
+      // 农科科研试验田（对照文汇路/扬子津 2.5D 底图田块与科研温室大棚；同类构件合批仅 5 DrawCall，估算尺寸）
       const [fx, fz] = item.位置;
       const fGroup = new THREE.Group();
-      fGroup.position.set(fx, 0.08, fz);
-      const soilMat = new THREE.MeshStandardMaterial({ color: '#6b4f38', roughness: 0.96 });
-      const cropMat = new THREE.MeshStandardMaterial({ color: '#66a84f', roughness: 0.86 });
-      const plot = new THREE.Mesh(new THREE.BoxGeometry(22, 0.2, 14), soilMat);
+      fGroup.position.set(fx, 0.06, fz);
+      const soilMat = new THREE.MeshStandardMaterial({ color: '#6b513b', roughness: 0.95 });
+      const bundMat = new THREE.MeshStandardMaterial({ color: '#b5afa2', roughness: 0.88 });
+      const cropGreenMat = new THREE.MeshStandardMaterial({ color: '#5c9e47', roughness: 0.88 });
+      const cropGoldMat = new THREE.MeshStandardMaterial({ color: '#b8a54c', roughness: 0.88 });
+      const canalMat = new THREE.MeshStandardMaterial({ color: '#3b889c', roughness: 0.22, metalness: 0.12 });
+      const glassArchMat = new THREE.MeshStandardMaterial({
+        color: '#d8ebf2',
+        roughness: 0.22,
+        metalness: 0.1,
+        transparent: true,
+        opacity: 0.68,
+      });
+
+      const plot = new THREE.Mesh(new THREE.BoxGeometry(24, 0.18, 16), soilMat);
+      plot.position.y = 0.09;
       plot.receiveShadow = true;
       fGroup.add(plot);
-      for (let r = -5; r <= 5; r += 2.5) {
-        const ridge = new THREE.Mesh(new THREE.BoxGeometry(20, 0.45, 0.9), cropMat);
-        ridge.position.set(0, 0.25, r);
-        fGroup.add(ridge);
+
+      const bundGeos = [];
+      const addB = (geo, x, y, z) => { geo.translate(x, y, z); bundGeos.push(geo); };
+      addB(new THREE.BoxGeometry(24.4, 0.28, 0.45), 0, 0.14, -8.0);
+      addB(new THREE.BoxGeometry(24.4, 0.28, 0.45), 0, 0.14, 8.0);
+      addB(new THREE.BoxGeometry(0.45, 0.28, 16.2), -12.0, 0.14, 0);
+      addB(new THREE.BoxGeometry(0.45, 0.28, 16.2), 12.0, 0.14, 0);
+      addB(new THREE.BoxGeometry(0.95, 0.24, 15.6), 0, 0.12, 0);
+      addB(new THREE.BoxGeometry(23.6, 0.24, 0.85), 0, 0.12, 0);
+      addB(new THREE.BoxGeometry(0.14, 1.8, 0.14), -9.6, 0.9, 8.2);
+      addB(new THREE.BoxGeometry(0.14, 1.8, 0.14), -7.4, 0.9, 8.2);
+      const bundMesh = new THREE.Mesh(mergeSimpleGeometries(bundGeos), bundMat);
+      bundMesh.receiveShadow = true;
+      fGroup.add(bundMesh);
+
+      const canal = new THREE.Mesh(new THREE.PlaneGeometry(23.2, 0.56), canalMat);
+      canal.rotation.x = -Math.PI * 0.5;
+      canal.position.set(0, 0.245, 0);
+      fGroup.add(canal);
+
+      const greenGeos = [];
+      const goldGeos = [];
+      for (const rz of [-6.0, -4.4, -2.8, -1.4]) {
+        const g1 = new THREE.BoxGeometry(10.2, 0.42, 0.88);
+        g1.translate(-6.0, 0.34, rz);
+        greenGeos.push(g1);
       }
+      for (const rz of [1.4, 2.8, 4.4, 6.0]) {
+        const g2 = new THREE.BoxGeometry(10.2, 0.46, 0.88);
+        g2.translate(-6.0, 0.36, rz);
+        goldGeos.push(g2);
+        const g3 = new THREE.BoxGeometry(10.2, 0.4, 0.88);
+        g3.translate(6.0, 0.33, rz);
+        greenGeos.push(g3);
+      }
+      const greenMesh = new THREE.Mesh(mergeSimpleGeometries(greenGeos), cropGreenMat);
+      const goldMesh = new THREE.Mesh(mergeSimpleGeometries(goldGeos), cropGoldMat);
+      greenMesh.receiveShadow = true;
+      goldMesh.receiveShadow = true;
+      fGroup.add(greenMesh, goldMesh);
+
+      // 东北象限轻型拱形科研塑料/玻璃温室大棚（估算长 10m×宽 5.2m×高 2.7m）
+      const archGeo = new THREE.CylinderGeometry(2.55, 2.55, 9.8, 12, 1, false, 0, Math.PI);
+      archGeo.rotateZ(Math.PI * 0.5);
+      archGeo.rotateX(Math.PI * 0.5);
+      const greenhouse = new THREE.Mesh(archGeo, glassArchMat);
+      greenhouse.position.set(6.0, 0.22, -4.1);
+      greenhouse.scale.set(1, 0.96, 1);
+      fGroup.add(greenhouse);
+
+      const signTex = getSignTexture(item.名称.slice(0, 8), 'dorm_blue_plaque');
+      const signBoard = new THREE.Mesh(
+        new THREE.BoxGeometry(2.5, 0.72, 0.08),
+        new THREE.MeshStandardMaterial({ map: signTex, roughness: 0.36 })
+      );
+      signBoard.position.set(-8.5, 1.55, 8.2);
+      fGroup.add(signBoard);
+
       plot.userData.pickMeta = {
         kind: 'landmark',
         id: `farmland/${item.名称}`,
@@ -3472,8 +3953,8 @@ function addSpecialLandmarks(group, data, pickables) {
         photo: item.实景图 || '',
         description: item.简介,
         center: { x: fx, y: 0.8, z: fz },
-        topY: 3.5,
-        span: 24,
+        topY: 3.8,
+        span: 26,
       };
       pickables.push(plot);
       group.add(fGroup);
@@ -3563,38 +4044,75 @@ function addSpecialLandmarks(group, data, pickables) {
     group.add(markerGroup);
   }
 
-  // 6 株官方实测坐标名木古树（带石质树池与特色树冠，可点击查看官方图文简介）
-  const treeWellMat = new THREE.MeshStandardMaterial({ color: '#cfc8ba', roughness: 0.85 });
-  const ancientTrunkMat = new THREE.MeshStandardMaterial({ color: '#5c4330', roughness: 0.95 });
+  // 官方实测坐标名木古树（八角石树池 + 分枝苍劲树干 + 多球簇蓬松树冠 + 古树保护铭牌，仅 4 DrawCall/株）
+  const treeWellMat = new THREE.MeshStandardMaterial({ color: '#cbc4b6', roughness: 0.86 });
+  const ancientTrunkMat = new THREE.MeshStandardMaterial({ color: '#58412f', roughness: 0.94 });
+  const ancientCrownGeo = buildFluffyClusterGeo([
+    { x: 0, y: 6.6, z: 0, r: 3.1, sx: 1.15, sy: 0.82, sz: 1.12, seed: 1.1 },
+    { x: -2.1, y: 6.1, z: 1.4, r: 2.35, sx: 1.08, sy: 0.84, sz: 1.05, seed: 2.3 },
+    { x: 2.2, y: 6.2, z: -1.2, r: 2.4, sx: 1.1, sy: 0.86, sz: 1.08, seed: 3.7 },
+    { x: 0.8, y: 8.6, z: -0.3, r: 2.5, sx: 1.08, sy: 0.82, sz: 1.06, seed: 4.9 },
+    { x: -1.4, y: 7.8, z: -1.6, r: 2.05, sx: 1.05, sy: 0.85, sz: 1.05, seed: 6.1 },
+    { x: 1.6, y: 5.9, z: 1.8, r: 2.0, sx: 1.06, sy: 0.82, sz: 1.06, seed: 7.4 },
+  ], 6.8, { detail: 1, swayBottom: 4.0, aoStrength: 0.34 });
+  const trunkGeosShared = [];
+  const mainT = new THREE.CylinderGeometry(0.36, 0.62, 4.6, 8);
+  mainT.translate(0, 2.4, 0);
+  trunkGeosShared.push(mainT);
+  for (const [bx, by, bz, rx, rz] of [
+    [-0.75, 4.7, 0.45, 0.38, 0.48],
+    [0.82, 4.8, -0.4, -0.32, -0.46],
+    [0.25, 5.1, 0.65, 0.42, -0.18],
+  ]) {
+    const br = new THREE.CylinderGeometry(0.14, 0.26, 2.3, 6);
+    br.rotateX(rx);
+    br.rotateZ(rz);
+    br.translate(bx, by, bz);
+    trunkGeosShared.push(br);
+  }
+  const ancientTrunkGeo = mergeSimpleGeometries(trunkGeosShared);
+  const wellGeosShared = [];
+  const wellBase = new THREE.CylinderGeometry(2.15, 2.35, 0.48, 8);
+  wellBase.translate(0, 0.24, 0);
+  const wellRim = new THREE.CylinderGeometry(2.3, 2.32, 0.14, 8);
+  wellRim.translate(0, 0.52, 0);
+  const lectern = new THREE.BoxGeometry(0.75, 0.85, 0.36);
+  lectern.translate(0, 0.42, 2.55);
+  wellGeosShared.push(wellBase, wellRim, lectern);
+  const ancientWellGeo = mergeSimpleGeometries(wellGeosShared);
+
   for (const tree of data.名木古树 || []) {
     const [tx, tz] = tree.位置;
     const tGroup = new THREE.Group();
     tGroup.position.set(tx, 0, tz);
 
-    const well = new THREE.Mesh(new THREE.CylinderGeometry(2.1, 2.3, 0.5, 12), treeWellMat);
-    well.position.y = 0.25;
+    const well = new THREE.Mesh(ancientWellGeo, treeWellMat);
     well.receiveShadow = true;
     tGroup.add(well);
 
-    const trunk = new THREE.Mesh(new THREE.CylinderGeometry(0.38, 0.58, 4.6, 8), ancientTrunkMat);
-    trunk.position.y = 2.5;
+    const trunk = new THREE.Mesh(ancientTrunkGeo, ancientTrunkMat);
     trunk.castShadow = true;
     tGroup.add(trunk);
 
     const species = tree.树种 || '';
-    const crownColor = species.includes('银杏') ? '#d8b243'
-      : species.includes('紫薇') ? '#c97698'
-      : species.includes('罗汉松') || species.includes('圆柏') ? '#2d6342'
-      : '#3e7f48';
-    const crownMat = new THREE.MeshStandardMaterial({ color: crownColor, roughness: 0.85, flatShading: true });
-    const mainCrown = new THREE.Mesh(new THREE.DodecahedronGeometry(3.9, 1), crownMat);
-    mainCrown.position.y = 6.4;
-    mainCrown.scale.set(1.1, 0.88, 1.1);
+    const crownColor = species.includes('银杏') ? '#dfb844'
+      : species.includes('紫薇') ? '#cf7aa0'
+      : species.includes('罗汉松') || species.includes('圆柏') ? '#2f6b47'
+      : '#42874c';
+    const crownMat = new THREE.MeshStandardMaterial({ color: crownColor, vertexColors: true, roughness: 0.86 });
+    const mainCrown = new THREE.Mesh(ancientCrownGeo, crownMat);
     mainCrown.castShadow = true;
-    const topCrown = new THREE.Mesh(new THREE.DodecahedronGeometry(2.8, 1), crownMat);
-    topCrown.position.set(0.6, 8.6, -0.4);
-    topCrown.castShadow = true;
-    tGroup.add(mainCrown, topCrown);
+    mainCrown.receiveShadow = true;
+    tGroup.add(mainCrown);
+
+    const plaqueTex = getSignTexture(tree.名称.replace(/^古树·/, '古树 ') || '名木古树', 'black_gold');
+    const plaque = new THREE.Mesh(
+      new THREE.PlaneGeometry(0.68, 0.36),
+      new THREE.MeshStandardMaterial({ map: plaqueTex, roughness: 0.38 })
+    );
+    plaque.position.set(0, 0.88, 2.66);
+    plaque.rotation.x = -0.55;
+    tGroup.add(plaque);
 
     mainCrown.userData.pickMeta = {
       kind: 'ancient_tree',

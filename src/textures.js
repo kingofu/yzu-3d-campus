@@ -1152,7 +1152,7 @@ export function getSignTexture(text = '扬州大学', style = 'granite_gold') {
   const key = `sign:${text}:${style}`;
   if (textureCache.has(key)) return textureCache.get(key);
   const canvas = document.createElement('canvas');
-  const isVert = style === 'vertical_gold' || style === 'transparent_gold_vert' || style === 'transparent_dark_vert';
+  const isVert = style === 'vertical_gold' || style === 'vertical_black_gold' || style === 'transparent_gold_vert' || style === 'transparent_dark_vert';
   const isSquare = style === 'yzu_emblem';
   canvas.width = isSquare ? 256 : isVert ? 128 : 512;
   canvas.height = isSquare ? 256 : isVert ? 384 : 128;
@@ -1304,10 +1304,11 @@ export function getSignTexture(text = '扬州大学', style = 'granite_gold') {
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
     ctx.fillText(text, 256, 66, 460);
-  } else if (style === 'sign_wall_maroon') {
-    ctx.fillStyle = '#5c332e';
+  } else if (style === 'sign_wall_maroon' || style === 'sign_wall_black') {
+    const isBlack = style === 'sign_wall_black';
+    ctx.fillStyle = isBlack ? '#1d2025' : '#5c332e';
     ctx.fillRect(0, 0, 512, 128);
-    ctx.strokeStyle = 'rgba(218, 175, 86, 0.36)';
+    ctx.strokeStyle = isBlack ? 'rgba(210, 214, 220, 0.34)' : 'rgba(218, 175, 86, 0.36)';
     ctx.lineWidth = 3;
     ctx.strokeRect(10, 10, 492, 108);
     ctx.font = 'bold 64px "KaiTi", "STKaiti", "FangSong", serif';
@@ -1318,13 +1319,28 @@ export function getSignTexture(text = '扬州大学', style = 'granite_gold') {
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
     const [mainTxt, subTxt] = String(text).split('|');
-    ctx.fillText(mainTxt || '扬州大学', 256, subTxt ? 50 : 66, 460);
+    ctx.fillText(mainTxt || '扬州大学', 256, subTxt ? 48 : 66, 460);
     if (subTxt) {
       ctx.shadowBlur = 0;
-      ctx.font = '600 22px "Microsoft YaHei", sans-serif';
+      ctx.font = '600 20px "Microsoft YaHei", sans-serif';
       ctx.fillStyle = '#e8cf8a';
-      ctx.fillText(subTxt, 256, 96, 440);
+      ctx.fillText(subTxt, 256, 95, 456);
     }
+  } else if (style === 'vertical_black_gold') {
+    const chars = [...String(text || '饮水思源')];
+    ctx.fillStyle = '#1e2124';
+    ctx.fillRect(0, 0, canvas.width, canvas.height);
+    ctx.strokeStyle = '#d4af58';
+    ctx.lineWidth = 5;
+    ctx.strokeRect(7, 7, canvas.width - 14, canvas.height - 14);
+    ctx.font = 'bold 46px "KaiTi", "STKaiti", serif';
+    ctx.fillStyle = '#e8c468';
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    const step = (canvas.height - 40) / Math.max(1, chars.length);
+    chars.forEach((ch, idx) => {
+      ctx.fillText(ch, canvas.width / 2, 20 + step * (idx + 0.5));
+    });
   } else if (style === 'vertical_gold') {
     const chars = [...String(text || '扬州大学')];
     ctx.fillStyle = '#b48a3e';
