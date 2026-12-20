@@ -1,0 +1,1761 @@
+{
+  "yzu/37f700e4": {
+    "model": "campuses/shouxi/assets/models/jingwen.glb",
+    "textures": [
+      "embedded"
+    ],
+    "orientation": "C 主门南偏东",
+    "modelHeight": 20.9,
+    "lod": "175/200m",
+    "collision": "porch + steps + ramp",
+    "visual": "passed",
+    "functional": "passed",
+    "issues": [
+      "单张照片拟合，门廊右端偏差约50像素。采光顶为推测。"
+    ],
+    "bytes": 2056016,
+    "triangles": 20748,
+    "sha256": "aa0531a0904df84aa0e0be17af1f70d07b972f28c8cc5c2f46f42c979c7f5b3a"
+  },
+  "yzu/a02ffa7c": {
+    "model": "campuses/shouxi/assets/models/a02ffa7c.glb",
+    "entry": [
+      76.01,
+      101.81,
+      0.05893,
+      0.99826
+    ],
+    "orientation": "D 入口推定轮廓边 10",
+    "lod": "90/115m",
+    "issues": [
+      "实景可见石柱和成排长窗。三跨拱券、侧翼高差与主楼山花按轮廓推算，尚缺无遮挡正面。",
+      "层高和开间按比例推算，入口、屋面与遮挡面均非实测。"
+    ],
+    "textures": [
+      "campuses/shouxi/assets/finishes"
+    ],
+    "visual": "review",
+    "collision": "分段拱廊与四柱",
+    "modelHeight": 14.02,
+    "bytes": 1439340,
+    "triangles": 24417,
+    "sha256": "929d36431cca93597936e1e2e754fe508c7c8c8bafb33861eb165d9edfd9bb51"
+  },
+  "yzu/0fdf3092": {
+    "model": "campuses/shouxi/assets/models/0fdf3092.glb",
+    "entry": [
+      -128.16,
+      121.01,
+      0.02832,
+      0.9996
+    ],
+    "orientation": "D 入口推定轮廓边 6",
+    "lod": "90/115m",
+    "issues": [
+      "连排高窗与红色檐带可辨。照片是内角视图，入口转折、横幅和高低馆关系未完全对应。",
+      "层高和开间按比例推算，入口、屋面与遮挡面均非实测。"
+    ],
+    "textures": [
+      "campuses/shouxi/assets/finishes"
+    ],
+    "visual": "review",
+    "modelHeight": 11.35,
+    "bytes": 1008896,
+    "triangles": 17770,
+    "sha256": "7bca6c7b1409414bc60938fefb19534011632c5d221ba9cec1ae9d9048547ff4",
+    "collision": "门前旧阻挡仅回退时启用"
+  },
+  "yzu/ec1a0969": {
+    "model": "campuses/shouxi/assets/models/ec1a0969.glb",
+    "entry": [
+      267.09,
+      30.80563,
+      0.01447,
+      0.9999
+    ],
+    "orientation": "D 入口推定轮廓边 2",
+    "lod": "90/115m",
+    "issues": [
+      "灰瓦、白墙、短檐及转角竖排金字有实景依据。墙角方位、字体尺寸、附属入口及屋面高差均为估算。"
+    ],
+    "textures": [
+      "campuses/shouxi/assets/finishes"
+    ],
+    "visual": "review",
+    "collision": "沿用底图墙体",
+    "modelHeight": 13.11,
+    "bytes": 1579228,
+    "triangles": 26382,
+    "sha256": "ce641b5973e54b49a4367fb9c91a1a4084b0171929e90b6b4ef3a75b2682a04c"
+  },
+  "yzu/63e810b8": {
+    "model": "campuses/shouxi/assets/models/63e810b8.glb",
+    "entry": [
+      234.38499,
+      -38.595,
+      -0.06126,
+      0.99812
+    ],
+    "orientation": "D 入口推定轮廓边 6",
+    "lod": "90/115m",
+    "issues": [
+      "红色女儿墙和密格窗与照片相符。可见面按单层檐高 5.3 米估算，底图为两层 7.2 米，后部体量未确认。",
+      "层高和开间按比例推算，入口、屋面与遮挡面均非实测。"
+    ],
+    "textures": [
+      "campuses/shouxi/assets/finishes"
+    ],
+    "visual": "review",
+    "modelHeight": 6.24,
+    "bytes": 524784,
+    "triangles": 8679,
+    "sha256": "22ab7d1904e58ab5e11de32b28e170f19103b6d4ddbd3e82b85654fb620a84fe",
+    "collision": "沿用底图墙体"
+  },
+  "yzu/b08ff1d5": {
+    "model": "campuses/shouxi/assets/models/b08ff1d5.glb",
+    "entry": [
+      223.5625,
+      59.97,
+      0.01702,
+      0.99986
+    ],
+    "orientation": "D 入口推定轮廓边 14",
+    "lod": "90/115m",
+    "issues": [
+      "无对应实景。按地图与用途估算外观，未通过实景比对。",
+      "层高和开间按比例推算，入口、屋面与遮挡面均非实测。"
+    ],
+    "textures": [
+      "campuses/shouxi/assets/finishes"
+    ],
+    "visual": "missing",
+    "modelHeight": 13.01,
+    "bytes": 775252,
+    "triangles": 13692,
+    "sha256": "26d80730238f908caab03c4f7e7d4db6054be784a3e370d2653427856c540db1",
+    "collision": "沿用底图墙体"
+  },
+  "yzu/f3296d86": {
+    "model": "campuses/shouxi/assets/models/f3296d86.glb",
+    "entry": [
+      278.69751,
+      -16.1125,
+      -0.99951,
+      0.0312
+    ],
+    "orientation": "D 入口推定轮廓边 7",
+    "lod": "90/115m",
+    "issues": [
+      "已采用浅色墙及赭红门。实景只清晰显示低矮前部，二层体量、门窗数量仍待核。",
+      "层高和开间按比例推算，入口、屋面与遮挡面均非实测。"
+    ],
+    "textures": [
+      "campuses/shouxi/assets/finishes"
+    ],
+    "visual": "review",
+    "modelHeight": 7.75,
+    "bytes": 276696,
+    "triangles": 4692,
+    "sha256": "fe2638ea77e519bf29098226854972063a8838de0f9d2f2a2031d5734edcc67b",
+    "collision": "沿用底图墙体"
+  },
+  "yzu/8ced158e": {
+    "model": "campuses/shouxi/assets/models/8ced158e.glb",
+    "entry": [
+      216.46251,
+      -37.37,
+      -0.0,
+      1.0
+    ],
+    "orientation": "D 入口推定轮廓边 5",
+    "lod": "90/115m",
+    "issues": [
+      "红墙、白框和实墙外梯有照片依据。18 级与平台落点按墙长估算，前场石台未完整复原。",
+      "层高和开间按比例推算，入口、屋面与遮挡面均非实测。"
+    ],
+    "textures": [
+      "campuses/shouxi/assets/finishes"
+    ],
+    "visual": "review",
+    "collision": "18 级外梯、平台与侧墙",
+    "modelHeight": 7.75,
+    "bytes": 436500,
+    "triangles": 7467,
+    "sha256": "e3b967aa84c175c51627d3af8f6ec14573104e2adba21e78873a5448592ba41b"
+  },
+  "yzu/5772976f": {
+    "model": "campuses/shouxi/assets/models/5772976f.glb",
+    "entry": [
+      2.44,
+      125.525,
+      -0.07577,
+      -0.99713
+    ],
+    "orientation": "D 入口推定轮廓边 0",
+    "lod": "90/115m",
+    "issues": [
+      "实景竖向窗带较强，散布的空调机位与分格密度待校。",
+      "层高和开间按比例推算，入口、屋面与遮挡面均非实测。"
+    ],
+    "textures": [
+      "campuses/shouxi/assets/finishes"
+    ],
+    "visual": "review",
+    "modelHeight": 18.55,
+    "bytes": 2877300,
+    "triangles": 50966,
+    "sha256": "6283360c2bbc3dcfa857c14d720a69f3e4c9b507790b3e1b99cebcc7971f29b0",
+    "collision": "沿用底图墙体"
+  },
+  "yzu/dabf85dc": {
+    "model": "campuses/shouxi/assets/models/dabf85dc.glb",
+    "entry": [
+      -174.155,
+      52.3,
+      0.99663,
+      -0.082
+    ],
+    "orientation": "D 入口推定轮廓边 3",
+    "lod": "90/115m",
+    "issues": [
+      "补了侧向外梯和平台门，20 级与朝向为估算。实景台底为局部架空，模型仍用实心支撑。",
+      "层高和开间按比例推算，入口、屋面与遮挡面均非实测。"
+    ],
+    "textures": [
+      "campuses/shouxi/assets/finishes"
+    ],
+    "visual": "review",
+    "modelHeight": 11.35,
+    "bytes": 1166524,
+    "triangles": 20407,
+    "sha256": "db9722498935b15957915147eab1ca19effbc5278f0ed8675a059780d752beed",
+    "collision": "20 级外梯、平台与护栏"
+  },
+  "yzu/e8ed1f79": {
+    "model": "campuses/shouxi/assets/models/e8ed1f79.glb",
+    "entry": [
+      -45.97775,
+      240.24376,
+      0.05479,
+      0.9985
+    ],
+    "orientation": "D 入口推定轮廓边 12",
+    "lod": "90/115m",
+    "issues": [
+      "无对应实景。按地图与用途估算外观，未通过实景比对。",
+      "层高和开间按比例推算，入口、屋面与遮挡面均非实测。"
+    ],
+    "textures": [
+      "campuses/shouxi/assets/finishes"
+    ],
+    "visual": "missing",
+    "modelHeight": 14.95,
+    "bytes": 3784988,
+    "triangles": 62433,
+    "sha256": "455340a109de21c244a39225147d1faf139e21296b13ead5fb60d7ac87badcea",
+    "collision": "底图墙体与门前双柱"
+  },
+  "yzu/cd72efe9": {
+    "model": "campuses/shouxi/assets/models/cd72efe9.glb",
+    "entry": [
+      148.10501,
+      44.575,
+      0.00904,
+      0.99996
+    ],
+    "orientation": "D 入口推定轮廓边 8",
+    "lod": "90/115m",
+    "issues": [
+      "宽窗、门柱与楼牌可见。照片显示入口深处透景，现保留实体墙碰撞，连廊是否贯通待确认。",
+      "层高和开间按比例推算，入口、屋面与遮挡面均非实测。"
+    ],
+    "textures": [
+      "campuses/shouxi/assets/finishes"
+    ],
+    "visual": "review",
+    "modelHeight": 13.46,
+    "bytes": 983924,
+    "triangles": 17190,
+    "sha256": "51116977ad8072b319143769f639b28d12c623cf6aafea4c3f32e7a81b19513f",
+    "collision": "底图墙体与门前双柱"
+  },
+  "yzu/ea5aea36": {
+    "model": "campuses/shouxi/assets/models/ea5aea36.glb",
+    "entry": [
+      -2.36875,
+      58.79625,
+      0.0713,
+      0.99746
+    ],
+    "orientation": "D 入口推定轮廓边 14",
+    "lod": "90/115m",
+    "issues": [
+      "外廊遮挡较多，栏板高度、端部进深和底层柱距待核。",
+      "层高和开间按比例推算，入口、屋面与遮挡面均非实测。"
+    ],
+    "textures": [
+      "campuses/shouxi/assets/finishes"
+    ],
+    "visual": "review",
+    "modelHeight": 13.66,
+    "bytes": 1248916,
+    "triangles": 22340,
+    "sha256": "47b6177eab76533597cfa6e5f2075de7f67b5f16242a795898a91bb13941c0de",
+    "collision": "沿用底图墙体"
+  },
+  "yzu/40825895": {
+    "model": "campuses/shouxi/assets/models/40825895.glb",
+    "entry": [
+      140.61166,
+      -113.24292,
+      -0.00694,
+      0.99998
+    ],
+    "orientation": "D 入口推定轮廓边 6",
+    "lod": "90/115m",
+    "issues": [
+      "连续挑板和水平廊带可辨，树后窗格、栏杆疏密与楼梯位置待核。",
+      "层高和开间按比例推算，入口、屋面与遮挡面均非实测。"
+    ],
+    "textures": [
+      "campuses/shouxi/assets/finishes"
+    ],
+    "visual": "review",
+    "modelHeight": 18.55,
+    "bytes": 1668340,
+    "triangles": 29618,
+    "sha256": "4243dc0930b7437924dc2188ea71ed7c7e7cd3d4c194b1411572124032904dd2",
+    "collision": "沿用底图墙体"
+  },
+  "yzu/a504161d": {
+    "model": "campuses/shouxi/assets/models/a504161d.glb",
+    "entry": [
+      -9.97964,
+      -101.79214,
+      0.02488,
+      0.99969
+    ],
+    "orientation": "D 入口推定轮廓边 2",
+    "lod": "90/115m",
+    "issues": [
+      "已表现横向外廊。底层附属小屋和树后入口关系尚不清晰。",
+      "层高和开间按比例推算，入口、屋面与遮挡面均非实测。"
+    ],
+    "textures": [
+      "campuses/shouxi/assets/finishes"
+    ],
+    "visual": "review",
+    "modelHeight": 18.55,
+    "bytes": 1778580,
+    "triangles": 31840,
+    "sha256": "0b0fa0bc742e0ddba671c438bf1b9bd9c82d4963c47c8477e339c32581056f49",
+    "collision": "底图墙体与门前双柱"
+  },
+  "yzu/a84f2f48": {
+    "model": "campuses/shouxi/assets/models/a84f2f48.glb",
+    "entry": [
+      23.75458,
+      -161.64291,
+      -0.04298,
+      -0.99908
+    ],
+    "orientation": "D 入口推定轮廓边 28",
+    "lod": "90/115m",
+    "issues": [
+      "顶层拱形窗框及竖向分隔可辨，背面窗距与屋顶附属物未确认。",
+      "层高和开间按比例推算，入口、屋面与遮挡面均非实测。"
+    ],
+    "textures": [
+      "campuses/shouxi/assets/finishes"
+    ],
+    "visual": "review",
+    "modelHeight": 14.95,
+    "bytes": 2840948,
+    "triangles": 47206,
+    "sha256": "ad843d7132d00f1447ea9de82ab04dc92a24769ba45fda2877d67c121fead997",
+    "collision": "沿用底图墙体"
+  },
+  "yzu/5b8b26e6": {
+    "model": "campuses/shouxi/assets/models/5b8b26e6.glb",
+    "entry": [
+      142.33083,
+      201.78,
+      0.01964,
+      0.99981
+    ],
+    "orientation": "D 入口推定轮廓边 2",
+    "lod": "90/115m",
+    "issues": [
+      "无对应实景。按地图与用途估算外观，未通过实景比对。",
+      "层高和开间按比例推算，入口、屋面与遮挡面均非实测。"
+    ],
+    "textures": [
+      "campuses/shouxi/assets/finishes"
+    ],
+    "visual": "missing",
+    "modelHeight": 11.35,
+    "bytes": 412176,
+    "triangles": 7075,
+    "sha256": "9dfe2672031cd329ca481c2033bf7769275bc772593ae97bd2bafdec7923fa65",
+    "collision": "沿用底图墙体"
+  },
+  "yzu/ffee8d27": {
+    "model": "campuses/shouxi/assets/models/ffee8d27.glb",
+    "entry": [
+      -175.53937,
+      127.71124,
+      -0.99996,
+      0.00908
+    ],
+    "orientation": "D 入口推定轮廓边 9",
+    "lod": "90/115m",
+    "issues": [
+      "浅墙与线脚可辨，设备机位、实景围墙及院内立面未核。",
+      "层高和开间按比例推算，入口、屋面与遮挡面均非实测。"
+    ],
+    "textures": [
+      "campuses/shouxi/assets/finishes"
+    ],
+    "visual": "review",
+    "modelHeight": 11.35,
+    "bytes": 615200,
+    "triangles": 10690,
+    "sha256": "283906ca2812a59223176bdb5a583228d7e9c64aff32a268aa88498a26f42cfb",
+    "collision": "沿用底图墙体"
+  },
+  "yzu/da8063ad": {
+    "model": "campuses/shouxi/assets/models/da8063ad.glb",
+    "entry": [
+      -176.70438,
+      93.7975,
+      0.04106,
+      0.99916
+    ],
+    "orientation": "D 入口推定轮廓边 6",
+    "lod": "90/115m",
+    "issues": [
+      "长廊与浅色横带可辨，底层退距及两端转角尚需校准。",
+      "层高和开间按比例推算，入口、屋面与遮挡面均非实测。"
+    ],
+    "textures": [
+      "campuses/shouxi/assets/finishes"
+    ],
+    "visual": "review",
+    "modelHeight": 11.35,
+    "bytes": 610656,
+    "triangles": 10618,
+    "sha256": "44bb666a540f9ed6b726023f2906d30843798318c5735aedef9ed8a849a3dcb5",
+    "collision": "沿用底图墙体"
+  },
+  "yzu/e87c0488": {
+    "model": "campuses/shouxi/assets/models/e87c0488.glb",
+    "entry": [
+      163.67,
+      8.84,
+      -1.0,
+      0.0
+    ],
+    "orientation": "D 入口推定轮廓边 9",
+    "lod": "90/115m",
+    "issues": [
+      "圆弧挑檐和防护栅来自实景，弧面曲率、马赛克分缝和入口标高待核。",
+      "层高和开间按比例推算，入口、屋面与遮挡面均非实测。"
+    ],
+    "textures": [
+      "campuses/shouxi/assets/finishes"
+    ],
+    "visual": "review",
+    "modelHeight": 11.35,
+    "bytes": 577276,
+    "triangles": 10154,
+    "sha256": "73126ed1ae815d5f86df9e18e7f835969732aece5f00c36842103b7185178572",
+    "collision": "沿用底图墙体"
+  },
+  "25d/西北角传达室": {
+    "model": "campuses/shouxi/assets/models/西北角传达室.glb",
+    "entry": [
+      -316.04501,
+      -225.9375,
+      -0.13904,
+      0.99029
+    ],
+    "orientation": "D 入口推定轮廓边 2",
+    "lod": "90/115m",
+    "issues": [
+      "无对应实景。按地图与用途估算外观，未通过实景比对。",
+      "层高和开间按比例推算，入口、屋面与遮挡面均非实测。"
+    ],
+    "textures": [
+      "campuses/shouxi/assets/finishes"
+    ],
+    "visual": "missing",
+    "modelHeight": 5.61,
+    "bytes": 86736,
+    "triangles": 1318,
+    "sha256": "433019015f04d01026f2d3b9bc0fd94b125b2061067a511448fd08c5a2f97460",
+    "collision": "沿用底图墙体"
+  },
+  "yzu/9bce6db4": {
+    "model": "campuses/shouxi/assets/models/9bce6db4.glb",
+    "entry": [
+      140.16501,
+      -51.66,
+      0.04382,
+      0.99904
+    ],
+    "orientation": "D 入口推定轮廓边 6",
+    "lod": "90/115m",
+    "issues": [
+      "内院柱廊与深檐可辨，现有树木遮挡，立面中部红色横幅未复原。",
+      "层高和开间按比例推算，入口、屋面与遮挡面均非实测。"
+    ],
+    "textures": [
+      "campuses/shouxi/assets/finishes"
+    ],
+    "visual": "review",
+    "modelHeight": 9.79,
+    "bytes": 987628,
+    "triangles": 17034,
+    "sha256": "8e62dad26208f827cca70ad1a19a4396c0c12e071f7cea094b165911c091261b",
+    "collision": "沿用底图墙体"
+  },
+  "yzu/1339ea4f": {
+    "model": "campuses/shouxi/assets/models/1339ea4f.glb",
+    "entry": [
+      -13.67,
+      -41.28,
+      -0.0012,
+      1.0
+    ],
+    "orientation": "D 入口推定轮廓边 6",
+    "lod": "90/115m",
+    "issues": [
+      "侧拍可见暗色端墙。端墙开窗、檐口高度和庭院进深待核。",
+      "层高和开间按比例推算，入口、屋面与遮挡面均非实测。"
+    ],
+    "textures": [
+      "campuses/shouxi/assets/finishes"
+    ],
+    "visual": "review",
+    "modelHeight": 9.79,
+    "bytes": 980032,
+    "triangles": 17140,
+    "sha256": "1affd462bd8c35cffc03825446c53c7deef855ae25f4f3931d0cee4bd2e3c7dc",
+    "collision": "沿用底图墙体"
+  },
+  "yzu/c543965d": {
+    "model": "campuses/shouxi/assets/models/c543965d.glb",
+    "entry": [
+      139.77499,
+      -81.535,
+      -0.016,
+      0.99987
+    ],
+    "orientation": "D 入口推定轮廓边 6",
+    "lod": "90/115m",
+    "issues": [
+      "照片可见双层柱廊，栏杆、灰砖柱脚及楼牌待核。",
+      "层高和开间按比例推算，入口、屋面与遮挡面均非实测。"
+    ],
+    "textures": [
+      "campuses/shouxi/assets/finishes"
+    ],
+    "visual": "review",
+    "modelHeight": 9.79,
+    "bytes": 989060,
+    "triangles": 17106,
+    "sha256": "6f242e79224ada817432ff3e5250ffff965b0e2c25f7a3226b5d5fe5cfa57910",
+    "collision": "沿用底图墙体"
+  },
+  "yzu/0f6b172e": {
+    "model": "campuses/shouxi/assets/models/0f6b172e.glb",
+    "entry": [
+      -13.53,
+      -67.56,
+      0.02976,
+      0.99956
+    ],
+    "orientation": "D 入口推定轮廓边 6",
+    "lod": "90/115m",
+    "issues": [
+      "实景以封闭灰色端墙为主，现有窗数可能偏多。",
+      "层高和开间按比例推算，入口、屋面与遮挡面均非实测。"
+    ],
+    "textures": [
+      "campuses/shouxi/assets/finishes"
+    ],
+    "visual": "review",
+    "modelHeight": 9.79,
+    "bytes": 976064,
+    "triangles": 17046,
+    "sha256": "063bb2b0dcc2c445ea7a050d7d257d65940694881d26849adccca68b5e90867c",
+    "collision": "沿用底图墙体"
+  },
+  "yzu/60ddaff6": {
+    "model": "campuses/shouxi/assets/models/60ddaff6.glb",
+    "entry": [
+      -481.0,
+      98.275,
+      0.00502,
+      0.99999
+    ],
+    "orientation": "D 入口推定轮廓边 44",
+    "lod": "90/115m",
+    "issues": [
+      "无对应实景。按地图与用途估算外观，未通过实景比对。 位于主战斗边界外，普通漫步可达。",
+      "层高和开间按比例推算，入口、屋面与遮挡面均非实测。"
+    ],
+    "textures": [
+      "campuses/shouxi/assets/finishes"
+    ],
+    "visual": "missing",
+    "modelHeight": 22.15,
+    "bytes": 3409716,
+    "triangles": 56070,
+    "sha256": "e954f88f51276b99c195462e1c73f6c55b42535ebd958406a2714bf631725fcb",
+    "collision": "沿用底图墙体"
+  },
+  "yzu/1b0dd33b": {
+    "model": "campuses/shouxi/assets/models/1b0dd33b.glb",
+    "entry": [
+      184.69701,
+      134.5145,
+      0.00604,
+      0.99998
+    ],
+    "orientation": "D 入口推定轮廓边 4",
+    "lod": "90/115m",
+    "issues": [
+      "封阳台已按开间分组，阳台封闭比例、色差、首层车库及机位与照片仍有差异。",
+      "层高和开间按比例推算，入口、屋面与遮挡面均非实测。"
+    ],
+    "textures": [
+      "campuses/shouxi/assets/finishes"
+    ],
+    "visual": "review",
+    "modelHeight": 18.55,
+    "bytes": 1150876,
+    "triangles": 20154,
+    "sha256": "5b84da985b4f30e9a5ea614b8f7be0a8642d5e31b668b2b332e65df6df39aeac",
+    "collision": "沿用底图墙体"
+  },
+  "yzu/df9b7587": {
+    "model": "campuses/shouxi/assets/models/df9b7587.glb",
+    "entry": [
+      178.79999,
+      161.72,
+      0.00571,
+      0.99998
+    ],
+    "orientation": "D 入口推定轮廓边 6",
+    "lod": "90/115m",
+    "issues": [
+      "宽窗、门柱与楼牌可见。照片显示入口深处透景，现保留实体墙碰撞，连廊是否贯通待确认。",
+      "层高和开间按比例推算，入口、屋面与遮挡面均非实测。"
+    ],
+    "textures": [
+      "campuses/shouxi/assets/finishes"
+    ],
+    "visual": "review",
+    "modelHeight": 18.55,
+    "bytes": 1316352,
+    "triangles": 23142,
+    "sha256": "cc88946d0bf63dbbd2bdc300a51424b6d6f2562966b2ca716982f1944a36a7a9",
+    "collision": "沿用底图墙体"
+  },
+  "yzu/754f999f": {
+    "model": "campuses/shouxi/assets/models/754f999f.glb",
+    "entry": [
+      179.83499,
+      188.765,
+      -0.00077,
+      1.0
+    ],
+    "orientation": "D 入口推定轮廓边 8",
+    "lod": "90/115m",
+    "issues": [
+      "外廊遮挡较多，栏板高度、端部进深和底层柱距待核。",
+      "层高和开间按比例推算，入口、屋面与遮挡面均非实测。"
+    ],
+    "textures": [
+      "campuses/shouxi/assets/finishes"
+    ],
+    "visual": "review",
+    "modelHeight": 18.55,
+    "bytes": 1274624,
+    "triangles": 22432,
+    "sha256": "73848d4c23224f4fe717aea02a1b856b20472a9b3e99fecb334882c9554e8895",
+    "collision": "沿用底图墙体"
+  },
+  "yzu/d945c570": {
+    "model": "campuses/shouxi/assets/models/d945c570.glb",
+    "entry": [
+      221.41,
+      188.09874,
+      0.03382,
+      0.99943
+    ],
+    "orientation": "D 入口推定轮廓边 2",
+    "lod": "90/115m",
+    "issues": [
+      "封阳台已按开间分组，阳台封闭比例、色差、首层车库及机位与照片仍有差异。",
+      "层高和开间按比例推算，入口、屋面与遮挡面均非实测。"
+    ],
+    "textures": [
+      "campuses/shouxi/assets/finishes"
+    ],
+    "visual": "review",
+    "modelHeight": 20.01,
+    "bytes": 958744,
+    "triangles": 16830,
+    "sha256": "0a7f3cb6fe9d39152b011619833772a10c73825fc805ed99c64c6f7cc1a9dd48",
+    "collision": "沿用底图墙体"
+  },
+  "yzu/c6b1ee20": {
+    "model": "campuses/shouxi/assets/models/c6b1ee20.glb",
+    "entry": [
+      256.64563,
+      186.17438,
+      0.03292,
+      0.99946
+    ],
+    "orientation": "D 入口推定轮廓边 2",
+    "lod": "90/115m",
+    "issues": [
+      "补了侧向外梯和平台门，20 级与朝向为估算。实景台底为局部架空，模型仍用实心支撑。",
+      "层高和开间按比例推算，入口、屋面与遮挡面均非实测。"
+    ],
+    "textures": [
+      "campuses/shouxi/assets/finishes"
+    ],
+    "visual": "review",
+    "modelHeight": 18.55,
+    "bytes": 980992,
+    "triangles": 17204,
+    "sha256": "65d2b10584174611b8b4d9dbaf576a639b91cf46342abd32b20333acdcc50340",
+    "collision": "沿用底图墙体"
+  },
+  "yzu/198f95f3": {
+    "model": "campuses/shouxi/assets/models/198f95f3.glb",
+    "entry": [
+      232.92532,
+      157.59718,
+      0.06079,
+      0.99815
+    ],
+    "orientation": "D 入口推定轮廓边 4",
+    "lod": "90/115m",
+    "issues": [
+      "封阳台已按开间分组，阳台封闭比例、色差、首层车库及机位与照片仍有差异。",
+      "层高和开间按比例推算，入口、屋面与遮挡面均非实测。"
+    ],
+    "textures": [
+      "campuses/shouxi/assets/finishes"
+    ],
+    "visual": "review",
+    "modelHeight": 20.01,
+    "bytes": 1653172,
+    "triangles": 28946,
+    "sha256": "45b1befaefabb1198a3cdd33133cd8952bf331e66d1161ad9b60f039f1ce0a35",
+    "collision": "沿用底图墙体"
+  },
+  "yzu/00de797b": {
+    "model": "campuses/shouxi/assets/models/00de797b.glb",
+    "entry": [
+      234.23468,
+      132.1925,
+      0.02072,
+      0.99979
+    ],
+    "orientation": "D 入口推定轮廓边 6",
+    "lod": "90/115m",
+    "issues": [
+      "已采用浅色墙及赭红门。实景只清晰显示低矮前部，二层体量、门窗数量仍待核。",
+      "层高和开间按比例推算，入口、屋面与遮挡面均非实测。"
+    ],
+    "textures": [
+      "campuses/shouxi/assets/finishes"
+    ],
+    "visual": "review",
+    "modelHeight": 18.55,
+    "bytes": 1777816,
+    "triangles": 31344,
+    "sha256": "5c6dfa303dd4b33c7df71a2bbb4e353c53e6f50137214add98e3b997a089ea54",
+    "collision": "沿用底图墙体"
+  },
+  "yzu/4c53b2b0": {
+    "model": "campuses/shouxi/assets/models/4c53b2b0.glb",
+    "entry": [
+      274.23376,
+      -99.81313,
+      -0.99997,
+      -0.00731
+    ],
+    "orientation": "D 入口推定轮廓边 9",
+    "lod": "90/115m",
+    "issues": [
+      "沿街店面被树冠遮挡，遮棚长度、招牌和营业窗口未确认。",
+      "层高和开间按比例推算，入口、屋面与遮挡面均非实测。"
+    ],
+    "textures": [
+      "campuses/shouxi/assets/finishes"
+    ],
+    "visual": "review",
+    "modelHeight": 7.75,
+    "bytes": 423804,
+    "triangles": 7324,
+    "sha256": "e5726a22fcfb11f537c5b8d159a582295691b78e18d879131c35fc2e4da21bbe",
+    "collision": "沿用底图墙体"
+  },
+  "yzu/5667e56b": {
+    "model": "campuses/shouxi/assets/models/5667e56b.glb",
+    "entry": [
+      250.09625,
+      -102.01625,
+      -0.99982,
+      0.01884
+    ],
+    "orientation": "D 入口推定轮廓边 3",
+    "lod": "90/115m",
+    "issues": [
+      "黄色外墙可见，树后阳台与楼层关系待核。",
+      "层高和开间按比例推算，入口、屋面与遮挡面均非实测。"
+    ],
+    "textures": [
+      "campuses/shouxi/assets/finishes"
+    ],
+    "visual": "review",
+    "modelHeight": 16.41,
+    "bytes": 369144,
+    "triangles": 6348,
+    "sha256": "b1d6abe72b6cf1c983fa8768c35e0cab05e128ab75ac4471ae8ea12f0de98190",
+    "collision": "沿用底图墙体"
+  },
+  "yzu/67824a41": {
+    "model": "campuses/shouxi/assets/models/67824a41.glb",
+    "entry": [
+      236.285,
+      -97.06,
+      -0.00165,
+      1.0
+    ],
+    "orientation": "D 入口推定轮廓边 2",
+    "lod": "90/115m",
+    "issues": [
+      "封阳台已按开间分组，阳台封闭比例、色差、首层车库及机位与照片仍有差异。",
+      "层高和开间按比例推算，入口、屋面与遮挡面均非实测。"
+    ],
+    "textures": [
+      "campuses/shouxi/assets/finishes"
+    ],
+    "visual": "review",
+    "modelHeight": 16.41,
+    "bytes": 397320,
+    "triangles": 6798,
+    "sha256": "917188c44ceef24cd443f8d745575bdb879df48da7fcbcaabd9d9d66bb56c8ef",
+    "collision": "沿用底图墙体"
+  },
+  "yzu/03abdaa5": {
+    "model": "campuses/shouxi/assets/models/03abdaa5.glb",
+    "entry": [
+      203.20001,
+      -97.17,
+      -0.00842,
+      0.99996
+    ],
+    "orientation": "D 入口推定轮廓边 14",
+    "lod": "90/115m",
+    "issues": [
+      "封阳台已按开间分组，阳台封闭比例、色差、首层车库及机位与照片仍有差异。",
+      "层高和开间按比例推算，入口、屋面与遮挡面均非实测。"
+    ],
+    "textures": [
+      "campuses/shouxi/assets/finishes"
+    ],
+    "visual": "review",
+    "modelHeight": 14.95,
+    "bytes": 1009200,
+    "triangles": 17650,
+    "sha256": "85349adb490acbff21ac6f2fcd12f06069d5da3b96a8ba6feeed7d36ce272202",
+    "collision": "沿用底图墙体"
+  },
+  "yzu/f6540b56": {
+    "model": "campuses/shouxi/assets/models/f6540b56.glb",
+    "entry": [
+      199.96928,
+      -113.16536,
+      -0.00613,
+      0.99998
+    ],
+    "orientation": "D 入口推定轮廓边 2",
+    "lod": "90/115m",
+    "issues": [
+      "照片前景是低矮灰砖坡顶房，地图为多层楼。保留地图体量，入口西移一跨以避开隔壁 054 凸台，待确认照片归属。",
+      "层高和开间按比例推算，入口、屋面与遮挡面均非实测。"
+    ],
+    "textures": [
+      "campuses/shouxi/assets/finishes"
+    ],
+    "visual": "review",
+    "modelHeight": 16.41,
+    "bytes": 965032,
+    "triangles": 16750,
+    "sha256": "389d8e09ac74754b435f8e7d9e0bf00ac4ddafadce0e20ebed7c53aace583b31",
+    "collision": "沿用底图墙体"
+  },
+  "yzu/b6ec86e0": {
+    "model": "campuses/shouxi/assets/models/b6ec86e0.glb",
+    "entry": [
+      271.34,
+      -141.44501,
+      -0.03549,
+      0.99937
+    ],
+    "orientation": "D 入口推定轮廓边 2",
+    "lod": "90/115m",
+    "issues": [
+      "植被严重遮挡，窗楣颜色与入户位置置信度低。",
+      "层高和开间按比例推算，入口、屋面与遮挡面均非实测。"
+    ],
+    "textures": [
+      "campuses/shouxi/assets/finishes"
+    ],
+    "visual": "review",
+    "modelHeight": 12.81,
+    "bytes": 302604,
+    "triangles": 5202,
+    "sha256": "bd5762b4368e435047b31518e33f47caf8050789c34ad57cca075e4270d049fd",
+    "collision": "沿用底图墙体"
+  },
+  "yzu/6b68ac1f": {
+    "model": "campuses/shouxi/assets/models/6b68ac1f.glb",
+    "entry": [
+      251.015,
+      -141.92999,
+      -0.01986,
+      0.9998
+    ],
+    "orientation": "D 入口推定轮廓边 2",
+    "lod": "90/115m",
+    "issues": [
+      "植被遮挡，端墙色块与门廊进深待核。",
+      "层高和开间按比例推算，入口、屋面与遮挡面均非实测。"
+    ],
+    "textures": [
+      "campuses/shouxi/assets/finishes"
+    ],
+    "visual": "review",
+    "modelHeight": 12.81,
+    "bytes": 302420,
+    "triangles": 5202,
+    "sha256": "bcb53969fed064734303e87b7c01a359aed33adce975b4bf0d59649b1cff4521",
+    "collision": "沿用底图墙体"
+  },
+  "yzu/4955c8a3": {
+    "model": "campuses/shouxi/assets/models/4955c8a3.glb",
+    "entry": [
+      226.56874,
+      -146.7175,
+      -0.9991,
+      0.04239
+    ],
+    "orientation": "D 入口推定轮廓边 3",
+    "lod": "90/115m",
+    "issues": [
+      "黄色外墙可见，树后楼层及底层门厅无法定标。",
+      "层高和开间按比例推算，入口、屋面与遮挡面均非实测。"
+    ],
+    "textures": [
+      "campuses/shouxi/assets/finishes"
+    ],
+    "visual": "review",
+    "modelHeight": 16.41,
+    "bytes": 396240,
+    "triangles": 6798,
+    "sha256": "1fa4985c5703335c9cc92a7380635c19db146131f11c2f637d92ea3e4d3be9ae",
+    "collision": "沿用底图墙体"
+  },
+  "yzu/9d537f36": {
+    "model": "campuses/shouxi/assets/models/9d537f36.glb",
+    "entry": [
+      200.60072,
+      -133.97072,
+      -0.01141,
+      0.99993
+    ],
+    "orientation": "D 入口推定轮廓边 2",
+    "lod": "90/115m",
+    "issues": [
+      "照片是低矮灰砖坡顶房，与多层地图记录冲突，保留底图体量，待确认照片归属。",
+      "层高和开间按比例推算，入口、屋面与遮挡面均非实测。"
+    ],
+    "textures": [
+      "campuses/shouxi/assets/finishes"
+    ],
+    "visual": "review",
+    "modelHeight": 16.41,
+    "bytes": 952440,
+    "triangles": 16316,
+    "sha256": "adb24e69cee4005c0be6488c9fc943fe4c3f0c6b5d6e5f83579ed2436c2ecf79",
+    "collision": "沿用底图墙体"
+  },
+  "yzu/edbf6e05": {
+    "model": "campuses/shouxi/assets/models/edbf6e05.glb",
+    "entry": [
+      197.14857,
+      -156.54071,
+      -0.01129,
+      0.99994
+    ],
+    "orientation": "D 入口推定轮廓边 2",
+    "lod": "90/115m",
+    "issues": [
+      "无对应实景。按地图与用途估算外观，未通过实景比对。",
+      "层高和开间按比例推算，入口、屋面与遮挡面均非实测。"
+    ],
+    "textures": [
+      "campuses/shouxi/assets/finishes"
+    ],
+    "visual": "missing",
+    "modelHeight": 16.41,
+    "bytes": 948912,
+    "triangles": 16316,
+    "sha256": "ee4238e9d41c8b233dbc04d73fa3a148c08e972ac4369804f4261db2707ffae1",
+    "collision": "沿用底图墙体"
+  },
+  "yzu/36f2979d": {
+    "model": "campuses/shouxi/assets/models/36f2979d.glb",
+    "entry": [
+      22.175,
+      -170.905,
+      0.0452,
+      0.99898
+    ],
+    "orientation": "D 入口推定轮廓边 2",
+    "lod": "90/115m",
+    "issues": [
+      "无对应实景。按地图与用途估算外观，未通过实景比对。",
+      "层高和开间按比例推算，入口、屋面与遮挡面均非实测。"
+    ],
+    "textures": [
+      "campuses/shouxi/assets/finishes"
+    ],
+    "visual": "missing",
+    "modelHeight": 5.61,
+    "bytes": 86644,
+    "triangles": 1345,
+    "sha256": "3fb9c7fe97189dc677d2fba2f5c07d7ef067f8a35e0b90dec8e937242b5b49bf",
+    "collision": "沿用底图墙体"
+  },
+  "yzu/1ad3872f": {
+    "model": "campuses/shouxi/assets/models/1ad3872f.glb",
+    "entry": [
+      -371.96832,
+      -189.61917,
+      0.05735,
+      0.99835
+    ],
+    "orientation": "D 入口推定轮廓边 2",
+    "lod": "90/115m",
+    "issues": [
+      "无对应实景。按地图与用途估算外观，未通过实景比对。",
+      "层高和开间按比例推算，入口、屋面与遮挡面均非实测。"
+    ],
+    "textures": [
+      "campuses/shouxi/assets/finishes"
+    ],
+    "visual": "missing",
+    "modelHeight": 5.61,
+    "bytes": 136592,
+    "triangles": 2194,
+    "sha256": "36558c9a72ff5af4f8bafc6cd2cf412fbc2a851b9fc291668827cf60ed63ec83",
+    "collision": "沿用底图墙体"
+  },
+  "yzu/18e577fc": {
+    "model": "campuses/shouxi/assets/models/18e577fc.glb",
+    "entry": [
+      -85.5125,
+      -31.80833,
+      -0.04063,
+      -0.99917
+    ],
+    "orientation": "D 入口推定轮廓边 0",
+    "lod": "90/115m",
+    "issues": [
+      "底商和檐下分区可辨，招牌内容、店铺宽度与空调位置未实测。",
+      "层高和开间按比例推算，入口、屋面与遮挡面均非实测。"
+    ],
+    "textures": [
+      "campuses/shouxi/assets/finishes"
+    ],
+    "visual": "review",
+    "modelHeight": 14.95,
+    "bytes": 828920,
+    "triangles": 14298,
+    "sha256": "79173e413436139faf116853838e04a4d38de5a456124158a1cad821bcd13ca4",
+    "collision": "沿用底图墙体"
+  },
+  "yzu/86b51549": {
+    "model": "campuses/shouxi/assets/models/86b51549.glb",
+    "entry": [
+      -126.74084,
+      -18.82083,
+      0.02417,
+      0.99971
+    ],
+    "orientation": "D 入口推定轮廓边 2",
+    "lod": "90/115m",
+    "issues": [
+      "底商和檐下分区可辨，招牌内容、店铺宽度与空调位置未实测。",
+      "层高和开间按比例推算，入口、屋面与遮挡面均非实测。"
+    ],
+    "textures": [
+      "campuses/shouxi/assets/finishes"
+    ],
+    "visual": "review",
+    "modelHeight": 16.41,
+    "bytes": 945348,
+    "triangles": 16248,
+    "sha256": "2c539191237fbc6c213ee1828b75433ab8fea5a767db3436bbbb57071b63f8a0",
+    "collision": "沿用底图墙体"
+  },
+  "yzu/4c1a73fd": {
+    "model": "campuses/shouxi/assets/models/4c1a73fd.glb",
+    "entry": [
+      -73.64,
+      -46.315,
+      0.07997,
+      0.9968
+    ],
+    "orientation": "D 入口推定轮廓边 10",
+    "lod": "90/115m",
+    "issues": [
+      "已表现开敞走廊与栏板，凹廊进深、顶层遮檐与实景存在差异。",
+      "层高和开间按比例推算，入口、屋面与遮挡面均非实测。"
+    ],
+    "textures": [
+      "campuses/shouxi/assets/finishes"
+    ],
+    "visual": "review",
+    "modelHeight": 14.95,
+    "bytes": 296316,
+    "triangles": 5178,
+    "sha256": "13377f3e8f3ebbf597feefe206ffed0ebb62cd0386f79aceb4d9c7e2ddf68370",
+    "collision": "沿用底图墙体"
+  },
+  "yzu/67362cda": {
+    "model": "campuses/shouxi/assets/models/67362cda.glb",
+    "entry": [
+      -124.88499,
+      -43.29,
+      0.05868,
+      0.99828
+    ],
+    "orientation": "D 入口推定轮廓边 9",
+    "lod": "90/115m",
+    "issues": [
+      "已表现开敞走廊与栏板，凹廊进深、顶层遮檐与实景存在差异。",
+      "层高和开间按比例推算，入口、屋面与遮挡面均非实测。"
+    ],
+    "textures": [
+      "campuses/shouxi/assets/finishes"
+    ],
+    "visual": "review",
+    "modelHeight": 14.95,
+    "bytes": 298300,
+    "triangles": 5196,
+    "sha256": "2b24504314f57855a622416145611e2fa4196015bbe0ee2b4009022f003c1803",
+    "collision": "沿用底图墙体"
+  },
+  "yzu/434e29d0": {
+    "model": "campuses/shouxi/assets/models/434e29d0.glb",
+    "entry": [
+      -83.53917,
+      -75.29333,
+      0.05994,
+      0.9982
+    ],
+    "orientation": "D 入口推定轮廓边 2",
+    "lod": "90/115m",
+    "issues": [
+      "核对了浅色墙体、窗列、机位和防护栏。设备间距仍偏规则，灰色墙裙与窗侧格栅需进一步对齐。",
+      "层高和开间按比例推算，入口、屋面与遮挡面均非实测。"
+    ],
+    "textures": [
+      "campuses/shouxi/assets/finishes"
+    ],
+    "visual": "review",
+    "modelHeight": 16.41,
+    "bytes": 999824,
+    "triangles": 17326,
+    "sha256": "69c034c8e19fd6b7bbe4008f540ab496b35cd10850dbf7bab47074d2f373fa02",
+    "collision": "沿用底图墙体"
+  },
+  "yzu/bac5a656": {
+    "model": "campuses/shouxi/assets/models/bac5a656.glb",
+    "entry": [
+      -132.90083,
+      -70.34084,
+      0.03026,
+      0.99954
+    ],
+    "orientation": "D 入口推定轮廓边 2",
+    "lod": "90/115m",
+    "issues": [
+      "核对了浅色墙体、窗列、机位和防护栏。设备间距仍偏规则，灰色墙裙与窗侧格栅需进一步对齐。",
+      "层高和开间按比例推算，入口、屋面与遮挡面均非实测。"
+    ],
+    "textures": [
+      "campuses/shouxi/assets/finishes"
+    ],
+    "visual": "review",
+    "modelHeight": 16.41,
+    "bytes": 967476,
+    "triangles": 16758,
+    "sha256": "5a41fa27631c0cdd360b100b7b3d8cceed802639d1056aebd18a439013e6051b",
+    "collision": "沿用底图墙体"
+  },
+  "yzu/13b5d7ee": {
+    "model": "campuses/shouxi/assets/models/13b5d7ee.glb",
+    "entry": [
+      -84.28292,
+      -105.16084,
+      0.02917,
+      0.99957
+    ],
+    "orientation": "D 入口推定轮廓边 2",
+    "lod": "90/115m",
+    "issues": [
+      "核对了浅色墙体、窗列、机位和防护栏。设备间距仍偏规则，灰色墙裙与窗侧格栅需进一步对齐。",
+      "层高和开间按比例推算，入口、屋面与遮挡面均非实测。"
+    ],
+    "textures": [
+      "campuses/shouxi/assets/finishes"
+    ],
+    "visual": "review",
+    "modelHeight": 16.41,
+    "bytes": 969592,
+    "triangles": 16758,
+    "sha256": "eb24b014643f5c90a44a495ce24c89e0c197910b3b682ba85f0d8f09baf3f4c5",
+    "collision": "沿用底图墙体"
+  },
+  "yzu/b404c2d0": {
+    "model": "campuses/shouxi/assets/models/b404c2d0.glb",
+    "entry": [
+      -134.9975,
+      -102.18625,
+      0.03493,
+      0.99939
+    ],
+    "orientation": "D 入口推定轮廓边 2",
+    "lod": "90/115m",
+    "issues": [
+      "核对了浅色墙体、窗列、机位和防护栏。设备间距仍偏规则，灰色墙裙与窗侧格栅需进一步对齐。",
+      "层高和开间按比例推算，入口、屋面与遮挡面均非实测。"
+    ],
+    "textures": [
+      "campuses/shouxi/assets/finishes"
+    ],
+    "visual": "review",
+    "modelHeight": 16.41,
+    "bytes": 969768,
+    "triangles": 16758,
+    "sha256": "58c7a1cdee2de1fb8001cff182f05a02194bf0b5d76216471a69910695b816df",
+    "collision": "沿用底图墙体"
+  },
+  "yzu/71f030d6": {
+    "model": "campuses/shouxi/assets/models/71f030d6.glb",
+    "entry": [
+      -88.24291,
+      -134.5025,
+      0.05272,
+      0.99861
+    ],
+    "orientation": "D 入口推定轮廓边 5",
+    "lod": "90/115m",
+    "issues": [
+      "核对了浅色墙体、窗列、机位和防护栏。设备间距仍偏规则，灰色墙裙与窗侧格栅需进一步对齐。",
+      "层高和开间按比例推算，入口、屋面与遮挡面均非实测。"
+    ],
+    "textures": [
+      "campuses/shouxi/assets/finishes"
+    ],
+    "visual": "review",
+    "modelHeight": 14.95,
+    "bytes": 1048928,
+    "triangles": 18241,
+    "sha256": "da6d390497cf8a5df61cca2a3f54b6a707087c1401b57438e875012790dbed96",
+    "collision": "沿用底图墙体"
+  },
+  "yzu/11cc3239": {
+    "model": "campuses/shouxi/assets/models/11cc3239.glb",
+    "entry": [
+      -134.55916,
+      -131.98541,
+      0.02348,
+      0.99972
+    ],
+    "orientation": "D 入口推定轮廓边 2",
+    "lod": "90/115m",
+    "issues": [
+      "核对了浅色墙体、窗列、机位和防护栏。设备间距仍偏规则，灰色墙裙与窗侧格栅需进一步对齐。",
+      "层高和开间按比例推算，入口、屋面与遮挡面均非实测。"
+    ],
+    "textures": [
+      "campuses/shouxi/assets/finishes"
+    ],
+    "visual": "review",
+    "modelHeight": 14.95,
+    "bytes": 1056888,
+    "triangles": 18289,
+    "sha256": "7e681886385a7479f366f14743edd1bd6d8726c0329029d81b3c923fdbd12da0",
+    "collision": "沿用底图墙体"
+  },
+  "yzu/7a4acab0": {
+    "model": "campuses/shouxi/assets/models/7a4acab0.glb",
+    "entry": [
+      -88.48792,
+      -167.78542,
+      0.02468,
+      0.9997
+    ],
+    "orientation": "D 入口推定轮廓边 4",
+    "lod": "90/115m",
+    "issues": [
+      "核对了浅色墙体、窗列、机位和防护栏。设备间距仍偏规则，灰色墙裙与窗侧格栅需进一步对齐。",
+      "层高和开间按比例推算，入口、屋面与遮挡面均非实测。"
+    ],
+    "textures": [
+      "campuses/shouxi/assets/finishes"
+    ],
+    "visual": "review",
+    "modelHeight": 18.55,
+    "bytes": 1140088,
+    "triangles": 19966,
+    "sha256": "7f820163e7c9097ed5caa433d76e3be22c7c7aec0163fd95c6940bbd38c28690",
+    "collision": "沿用底图墙体"
+  },
+  "yzu/5b626bae": {
+    "model": "campuses/shouxi/assets/models/5b626bae.glb",
+    "entry": [
+      -139.41542,
+      -165.24542,
+      0.02391,
+      0.99971
+    ],
+    "orientation": "D 入口推定轮廓边 4",
+    "lod": "90/115m",
+    "issues": [
+      "核对了浅色墙体、窗列、机位和防护栏。设备间距仍偏规则，灰色墙裙与窗侧格栅需进一步对齐。",
+      "层高和开间按比例推算，入口、屋面与遮挡面均非实测。"
+    ],
+    "textures": [
+      "campuses/shouxi/assets/finishes"
+    ],
+    "visual": "review",
+    "modelHeight": 18.55,
+    "bytes": 1298792,
+    "triangles": 22700,
+    "sha256": "0ee5ce9964e7d7468e40e916870a17056480020b8c0922ebee8980f205c603cf",
+    "collision": "沿用底图墙体"
+  },
+  "yzu/d4eeb99f": {
+    "model": "campuses/shouxi/assets/models/d4eeb99f.glb",
+    "entry": [
+      -188.31,
+      -20.955,
+      0.05082,
+      0.99871
+    ],
+    "orientation": "D 入口推定轮廓边 6",
+    "lod": "90/115m",
+    "issues": [
+      "核对了浅色墙体、窗列、机位和防护栏。设备间距仍偏规则，灰色墙裙与窗侧格栅需进一步对齐。",
+      "层高和开间按比例推算，入口、屋面与遮挡面均非实测。"
+    ],
+    "textures": [
+      "campuses/shouxi/assets/finishes"
+    ],
+    "visual": "review",
+    "modelHeight": 18.55,
+    "bytes": 1580892,
+    "triangles": 27576,
+    "sha256": "9fa9cd55f085d5ab827823729bfb1fae33318c2e5b0b8c15d16602d45ba67b16",
+    "collision": "沿用底图墙体"
+  },
+  "yzu/12532903": {
+    "model": "campuses/shouxi/assets/models/12532903.glb",
+    "entry": [
+      -191.38501,
+      -60.995,
+      0.04997,
+      0.99875
+    ],
+    "orientation": "D 入口推定轮廓边 6",
+    "lod": "90/115m",
+    "issues": [
+      "核对了浅色墙体、窗列、机位和防护栏。设备间距仍偏规则，灰色墙裙与窗侧格栅需进一步对齐。",
+      "层高和开间按比例推算，入口、屋面与遮挡面均非实测。"
+    ],
+    "textures": [
+      "campuses/shouxi/assets/finishes"
+    ],
+    "visual": "review",
+    "modelHeight": 18.55,
+    "bytes": 1559760,
+    "triangles": 27172,
+    "sha256": "88079fdfc446e0a432e70d091add94f224187199de318d0a1f3c55138bc8c2fc",
+    "collision": "沿用底图墙体"
+  },
+  "yzu/f23f1ee1": {
+    "model": "campuses/shouxi/assets/models/f23f1ee1.glb",
+    "entry": [
+      -194.01282,
+      -97.76937,
+      0.04096,
+      0.99916
+    ],
+    "orientation": "D 入口推定轮廓边 2",
+    "lod": "90/115m",
+    "issues": [
+      "核对了浅色墙体、窗列、机位和防护栏。设备间距仍偏规则，灰色墙裙与窗侧格栅需进一步对齐。",
+      "层高和开间按比例推算，入口、屋面与遮挡面均非实测。"
+    ],
+    "textures": [
+      "campuses/shouxi/assets/finishes"
+    ],
+    "visual": "review",
+    "modelHeight": 20.01,
+    "bytes": 1552656,
+    "triangles": 27180,
+    "sha256": "0da2f975f2896d6f08c3437bf10110b649bbc6690449f8f550fd48c49ee8fd43",
+    "collision": "沿用底图墙体"
+  },
+  "yzu/5a07e68d": {
+    "model": "campuses/shouxi/assets/models/5a07e68d.glb",
+    "entry": [
+      -200.245,
+      -137.995,
+      0.04215,
+      0.99911
+    ],
+    "orientation": "D 入口推定轮廓边 6",
+    "lod": "90/115m",
+    "issues": [
+      "核对了浅色墙体、窗列、机位和防护栏。设备间距仍偏规则，灰色墙裙与窗侧格栅需进一步对齐。",
+      "层高和开间按比例推算，入口、屋面与遮挡面均非实测。"
+    ],
+    "textures": [
+      "campuses/shouxi/assets/finishes"
+    ],
+    "visual": "review",
+    "modelHeight": 18.55,
+    "bytes": 1428720,
+    "triangles": 24532,
+    "sha256": "0cf59ed85e47717659b5f35fa9badb4711b7883ce503f49e4684e65f788ae655",
+    "collision": "沿用底图墙体"
+  },
+  "yzu/ffce1f15": {
+    "model": "campuses/shouxi/assets/models/ffce1f15.glb",
+    "entry": [
+      -282.97186,
+      -32.82375,
+      -0.09062,
+      -0.99589
+    ],
+    "orientation": "D 入口推定轮廓边 0",
+    "lod": "90/115m",
+    "issues": [
+      "实景端部较封闭，突出楼梯间与侧面开窗仍需对齐。",
+      "层高和开间按比例推算，入口、屋面与遮挡面均非实测。"
+    ],
+    "textures": [
+      "campuses/shouxi/assets/finishes"
+    ],
+    "visual": "review",
+    "modelHeight": 7.75,
+    "bytes": 506964,
+    "triangles": 8691,
+    "sha256": "7edac53829f39401d34f4472cfcc904f3bc98efaf047832325df2233cfa43466",
+    "collision": "沿用底图墙体"
+  },
+  "yzu/caf1df10": {
+    "model": "campuses/shouxi/assets/models/caf1df10.glb",
+    "entry": [
+      -473.94501,
+      68.8,
+      0.03329,
+      0.99945
+    ],
+    "orientation": "D 入口推定轮廓边 21",
+    "lod": "90/115m",
+    "issues": [
+      "无对应实景。按地图与用途估算外观，未通过实景比对。 位于主战斗边界外，普通漫步可达。",
+      "层高和开间按比例推算，入口、屋面与遮挡面均非实测。"
+    ],
+    "textures": [
+      "campuses/shouxi/assets/finishes"
+    ],
+    "visual": "missing",
+    "modelHeight": 22.15,
+    "bytes": 1990764,
+    "triangles": 34778,
+    "sha256": "7ccc6eceaff8a380677628773c7337bb6d95c081a2c641caf9f6bcc9bb371da6",
+    "collision": "沿用底图墙体"
+  },
+  "yzu/802b5390": {
+    "model": "campuses/shouxi/assets/models/802b5390.glb",
+    "entry": [
+      -488.30002,
+      37.68,
+      0.00821,
+      0.99997
+    ],
+    "orientation": "D 入口推定轮廓边 0",
+    "lod": "90/115m",
+    "issues": [
+      "无对应实景。按地图与用途估算外观，未通过实景比对。 位于主战斗边界外，普通漫步可达。",
+      "层高和开间按比例推算，入口、屋面与遮挡面均非实测。"
+    ],
+    "textures": [
+      "campuses/shouxi/assets/finishes"
+    ],
+    "visual": "missing",
+    "modelHeight": 22.15,
+    "bytes": 1642320,
+    "triangles": 28652,
+    "sha256": "8db980771144bdcd5788d7d53b6b132ef30f68869ba498c06e115bfd2d643837",
+    "collision": "沿用底图墙体"
+  },
+  "yzu/456547f8": {
+    "model": "campuses/shouxi/assets/models/456547f8.glb",
+    "entry": [
+      -418.78003,
+      34.59,
+      -0.00068,
+      1.0
+    ],
+    "orientation": "D 入口推定轮廓边 17",
+    "lod": "90/115m",
+    "issues": [
+      "无对应实景。按地图与用途估算外观，未通过实景比对。 位于主战斗边界外，普通漫步可达。",
+      "层高和开间按比例推算，入口、屋面与遮挡面均非实测。"
+    ],
+    "textures": [
+      "campuses/shouxi/assets/finishes"
+    ],
+    "visual": "missing",
+    "modelHeight": 22.15,
+    "bytes": 1632836,
+    "triangles": 28572,
+    "sha256": "954a6f2e0421f6fc1c1aa7fb17f9cb906795c651a8c776d90314a7e7d4aa7ca8",
+    "collision": "沿用底图墙体"
+  },
+  "yzu/ba5bbf5d": {
+    "model": "campuses/shouxi/assets/models/ba5bbf5d.glb",
+    "entry": [
+      -416.76501,
+      61.875,
+      -0.99968,
+      0.02545
+    ],
+    "orientation": "D 入口推定轮廓边 0",
+    "lod": "90/115m",
+    "issues": [
+      "无对应实景。按地图与用途估算外观，未通过实景比对。 位于主战斗边界外，普通漫步可达。",
+      "层高和开间按比例推算，入口、屋面与遮挡面均非实测。"
+    ],
+    "textures": [
+      "campuses/shouxi/assets/finishes"
+    ],
+    "visual": "missing",
+    "modelHeight": 9.21,
+    "bytes": 260032,
+    "triangles": 4400,
+    "sha256": "38ce6b209558960254bc35515c7e49e9ad58f917445d51db0de38e59b560d875",
+    "collision": "沿用底图墙体"
+  },
+  "25d/西北角印刷南附楼": {
+    "model": "campuses/shouxi/assets/models/西北角印刷南附楼.glb",
+    "entry": [
+      -353.31937,
+      -229.42876,
+      -0.15633,
+      0.98771
+    ],
+    "orientation": "D 入口推定轮廓边 2",
+    "lod": "90/115m",
+    "issues": [
+      "无对应实景。按地图与用途估算外观，未通过实景比对。",
+      "层高和开间按比例推算，入口、屋面与遮挡面均非实测。"
+    ],
+    "textures": [
+      "campuses/shouxi/assets/finishes"
+    ],
+    "visual": "missing",
+    "modelHeight": 8.56,
+    "bytes": 157540,
+    "triangles": 2592,
+    "sha256": "2cfed34c2b506640506dc61e7b0587a9d56f17456d4732cd6ed6939085053abc",
+    "collision": "沿用底图墙体"
+  },
+  "yzu/e36cd243": {
+    "model": "campuses/shouxi/assets/models/e36cd243.glb",
+    "entry": [
+      -248.10625,
+      37.675,
+      -0.99661,
+      0.08232
+    ],
+    "orientation": "D 入口推定轮廓边 5",
+    "lod": "90/115m",
+    "issues": [
+      "无对应实景。按地图与用途估算外观，未通过实景比对。",
+      "层高和开间按比例推算，入口、屋面与遮挡面均非实测。"
+    ],
+    "textures": [
+      "campuses/shouxi/assets/finishes"
+    ],
+    "visual": "missing",
+    "modelHeight": 7.75,
+    "bytes": 191068,
+    "triangles": 3179,
+    "sha256": "8858e02a5d67c383a395992a7b5d60acf1f7b3b8697008698e660655a5516da3",
+    "collision": "沿用底图墙体"
+  },
+  "yzu/cfdd8cc8": {
+    "model": "campuses/shouxi/assets/models/cfdd8cc8.glb",
+    "entry": [
+      -48.5,
+      -186.04001,
+      -0.02268,
+      0.99974
+    ],
+    "orientation": "D 入口推定轮廓边 2",
+    "lod": "90/115m",
+    "issues": [
+      "无对应实景。按地图与用途估算外观，未通过实景比对。",
+      "层高和开间按比例推算，入口、屋面与遮挡面均非实测。"
+    ],
+    "textures": [
+      "campuses/shouxi/assets/finishes"
+    ],
+    "visual": "missing",
+    "modelHeight": 4.96,
+    "bytes": 89144,
+    "triangles": 1372,
+    "sha256": "3183a308ca5638a85fc8581386dbff7b965c6abcb1d364f9f7e0651cca8cf9bc",
+    "collision": "沿用底图墙体"
+  },
+  "yzu/b6684435": {
+    "model": "campuses/shouxi/assets/models/b6684435.glb",
+    "entry": [
+      -201.005,
+      -192.69499,
+      -0.00382,
+      -0.99999
+    ],
+    "orientation": "D 入口推定轮廓边 0",
+    "lod": "90/115m",
+    "issues": [
+      "无对应实景。按地图与用途估算外观，未通过实景比对。",
+      "层高和开间按比例推算，入口、屋面与遮挡面均非实测。"
+    ],
+    "textures": [
+      "campuses/shouxi/assets/finishes"
+    ],
+    "visual": "missing",
+    "modelHeight": 4.15,
+    "bytes": 159336,
+    "triangles": 2555,
+    "sha256": "dff4759b57fa6f516d043df2fda0f7acaaec6b59976ddb5c151cb28fd15efbea",
+    "collision": "沿用底图墙体"
+  },
+  "yzu/2747c92d": {
+    "model": "campuses/shouxi/assets/models/2747c92d.glb",
+    "entry": [
+      -256.44501,
+      -23.87,
+      -0.99775,
+      0.06709
+    ],
+    "orientation": "D 入口推定轮廓边 3",
+    "lod": "90/115m",
+    "issues": [
+      "无对应实景。按地图与用途估算外观，未通过实景比对。",
+      "层高和开间按比例推算，入口、屋面与遮挡面均非实测。"
+    ],
+    "textures": [
+      "campuses/shouxi/assets/finishes"
+    ],
+    "visual": "missing",
+    "modelHeight": 4.96,
+    "bytes": 80860,
+    "triangles": 1230,
+    "sha256": "41b91b0f5261c0ff2615489b0195f8c5a6dca24b39b583f5ea28b5c22ab5d77f",
+    "collision": "沿用底图墙体"
+  },
+  "yzu/c0c2d30a": {
+    "model": "campuses/shouxi/assets/models/c0c2d30a.glb",
+    "entry": null,
+    "orientation": "D 开放车棚",
+    "lod": "90/115m",
+    "issues": [
+      "无对应实景。按地图与用途估算外观，未通过实景比对。",
+      "层高和开间按比例推算，入口、屋面与遮挡面均非实测。"
+    ],
+    "textures": [
+      "campuses/shouxi/assets/finishes"
+    ],
+    "visual": "missing",
+    "modelHeight": 4.96,
+    "bytes": 21272,
+    "triangles": 334,
+    "sha256": "f7f1a34df8936794bc09ef9817526772c50a6d8a3361b743183c93115fdf114e",
+    "collision": "开放车棚与棚柱"
+  },
+  "25d/西北角蓝顶仓库": {
+    "model": "campuses/shouxi/assets/models/西北角蓝顶仓库.glb",
+    "entry": [
+      -360.185,
+      -210.94624,
+      -0.13953,
+      0.99022
+    ],
+    "orientation": "D 入口推定轮廓边 2",
+    "lod": "90/115m",
+    "issues": [
+      "无对应实景。按地图与用途估算外观，未通过实景比对。",
+      "层高和开间按比例推算，入口、屋面与遮挡面均非实测。"
+    ],
+    "textures": [
+      "campuses/shouxi/assets/finishes"
+    ],
+    "visual": "missing",
+    "modelHeight": 4.96,
+    "bytes": 76512,
+    "triangles": 1140,
+    "sha256": "929a6bc3639d85d193c08f6b7c704685bd5deaa4cac245cd210a1d4f754e885a",
+    "collision": "沿用底图墙体"
+  },
+  "25d/西北角蓝顶车棚": {
+    "model": "campuses/shouxi/assets/models/西北角蓝顶车棚.glb",
+    "entry": null,
+    "orientation": "D 开放车棚",
+    "lod": "90/115m",
+    "issues": [
+      "无对应实景。按地图与用途估算外观，未通过实景比对。",
+      "层高和开间按比例推算，入口、屋面与遮挡面均非实测。"
+    ],
+    "textures": [
+      "campuses/shouxi/assets/finishes"
+    ],
+    "visual": "missing",
+    "modelHeight": 4.96,
+    "bytes": 13416,
+    "triangles": 188,
+    "sha256": "bdfcf700fbacb06e6e67d047b093df46ae4fe1520a5d3c88011559ff3bdce1b5",
+    "collision": "开放车棚与棚柱"
+  }
+}

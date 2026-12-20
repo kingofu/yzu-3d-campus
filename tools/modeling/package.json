@@ -1,0 +1,11 @@
+{
+  "private": true,
+  "scripts": {
+    "model": "blender -b --factory-startup --python-exit-code 1 -P batch.py",
+    "test": "python3 register.py && node accept.mjs && node jingwen/verify.mjs",
+    "capture": "python3 register.py && node check.mjs"
+  },
+  "devDependencies": {
+    "playwright": "1.66.1"
+  }
+}

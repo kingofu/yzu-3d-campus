@@ -278,17 +278,18 @@ export function createControls(camera, renderer, initialView, bounds, signal = n
           : meta.focusDist
             ? 6.2
             : Math.max(26, (meta.span || 40) * 0.65);
+    const [targetX, targetZ] = meta.entry ?? [meta.center.x, meta.center.z];
     const [sx, sz] = findSafeWalkSpotAround(
-      meta.center.x,
-      meta.center.z,
-      baseDist,
+      targetX,
+      targetZ,
+      meta.entry ? 3 : baseDist,
       meta.frontYaw ?? 0,
       false
     );
     const eyeY = getEyeY(sx, sz);
     camera.position.set(sx, eyeY, sz);
-    const dx = meta.center.x - sx;
-    const dz = meta.center.z - sz;
+    const dx = targetX - sx;
+    const dz = targetZ - sz;
     walkState.yaw = Math.atan2(-dx, -dz);
     const targetY = meta.kind === 'cat'
       ? (meta.center.y ?? 0.26)

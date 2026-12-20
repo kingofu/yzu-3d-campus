@@ -64,13 +64,16 @@ function createPillLabel(text, accentColor, position, priority = 2) {
   return sprite;
 }
 
-export function createCampus(scene, data, bounds) {
+export function createCampus(scene, data, bounds, renderer) {
   const campus = new THREE.Group();
   campus.name = `扬州大学${data.元信息?.校区名称 || ''}`;
   scene.add(campus);
 
   const {
     buildingsGroup,
+    obstacleMeshes,
+    updateBuildingLOD,
+    setWindowIntensity,
     pickables,
     facadeMaterials,
     nightLightMats,
@@ -81,7 +84,7 @@ export function createCampus(scene, data, bounds) {
     setHover,
   } = buildBuildings(campus, data);
   const env = buildEnvironment(campus, data, bounds, pickables);
-  const life = createCampusLife(campus, data, pickables, bounds, env.bridges);
+  const life = createCampusLife(campus, data, pickables, bounds, buildingRecords, env.obstacles, env.bridges);
 
   // 分层中文标签组：严格由 JSON 的 核心地标: true 驱动
   const labelGroup = new THREE.Group();
@@ -113,6 +116,7 @@ export function createCampus(scene, data, bounds) {
   }
 
   function applyLightingPreset(preset, presetKey = 'afternoon') {
+    setWindowIntensity(preset.windowEmissive);
     for (const mat of facadeMaterials) {
       mat.emissiveIntensity = preset.windowEmissive;
     }
@@ -127,6 +131,7 @@ export function createCampus(scene, data, bounds) {
   }
 
   function update(elapsed, camera, dt = 0.016, playerPos = null, isFirstPerson = false) {
+    updateBuildingLOD(camera, renderer);
     env.update(elapsed, playerPos || camera?.position || null);
     life.update(dt, elapsed, playerPos);
     // 人视漫步与战斗模式下自动隐藏空中 3D 悬浮铭牌，保持画面纯净不遮挡雕像与建筑；鸟瞰模式正常显示
@@ -186,6 +191,7 @@ export function createCampus(scene, data, bounds) {
   return {
     campus,
     buildingsGroup,
+    obstacleMeshes,
     pickables,
     directory,
     buildingRecords,

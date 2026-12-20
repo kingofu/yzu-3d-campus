@@ -1,0 +1,10 @@
+node_modules/
+output/
+*.blend[0-9]*
+__pycache__/
+checks/
+asset_registry.json
+jingwen/*.blend
+jingwen/textures/
+jingwen/views/
+jingwen/web/

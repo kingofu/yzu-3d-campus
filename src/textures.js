@@ -2044,3 +2044,24 @@ export function getSoftGlowTexture() {
   textureCache.set('softGlow', tex);
   return tex;
 }
+
+// 敬文生成的 4 米平铺材质。底色只保留纹理变化，颜色由各栋 GLB 决定。
+export function facadeFinish(name) {
+  const key = 'finish:' + name;
+  if (!textureCache.has(key)) {
+    const loader = new THREE.TextureLoader();
+    const load = suffix => {
+      const tex = loader.load('./campuses/shouxi/assets/finishes/' + name + '-' + suffix + '.png');
+      tex.wrapS = tex.wrapT = THREE.RepeatWrapping;
+      tex.flipY = false;
+      tex.anisotropy = 4;
+      tex.userData.shared = true;
+      return tex;
+    };
+    const map = load('base');
+    map.colorSpace = THREE.SRGBColorSpace;
+    const orm = load('orm');
+    textureCache.set(key, { map, normalMap: load('normal'), roughnessMap: orm, aoMap: orm });
+  }
+  return textureCache.get(key);
+}

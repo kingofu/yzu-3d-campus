@@ -2,9 +2,12 @@
 // 核心工艺：
 // - 全部建筑采用“严格贴合真实多边形轮廓的石材台基 + 檐口线脚 + 女儿墙”（绝不用粗暴外接矩形盒造成穿模悬空）；
 // - 全 6 校区 33 座核心旗舰建筑由 hero-hehuachi.js / hero-yangzijin-shouxi.js / hero-wenhuilu-jiangyang.js 按真实朝向与实景造型独立精雕。
+import { models } from './models.js';
 import * as THREE from 'three';
+import { disposeObject3D } from './scene.js';
 import { BUILDING_PALETTES } from './config.js';
 import {
+  facadeFinish,
   getFacadeTextures,
   getFlatRoofBumpMap,
   getFlatRoofTexture,
@@ -330,6 +333,52 @@ function buildOldChemComplex(bGroup, ring, height, plinthH, mats, darkPortalMat,
   };
 }
 
+// r187 标准材质继续计算 PMREM 镜面反射和菲涅耳。每扇窗的 UV 整数部分为房间编号。
+function configureGlass(mat) {
+  mat.metalness = 0;
+  mat.roughness = 0.104;
+  mat.envMapIntensity = 2.25;
+  mat.emissive.set('#ffcb89');
+  mat.onBeforeCompile = shader => {
+    const varyings = 'varying vec2 pane; varying vec3 eyeRay;\n';
+    shader.vertexShader = varyings + shader.vertexShader.replace('#include <begin_vertex>', `
+      #include <begin_vertex>
+      vec3 n = normalize(mat3(modelMatrix)*normal);
+      vec3 ray = (modelMatrix*vec4(position,1.)).xyz-cameraPosition;
+      eyeRay = vec3(dot(ray,cross(vec3(0,1,0),n)),ray.y,-dot(ray,n));
+      pane = vec2(uv.x,1.-uv.y);
+    `);
+    shader.fragmentShader = varyings + shader.fragmentShader.replace('#include <emissivemap_fragment>', `
+      #include <emissivemap_fragment>
+      // 从玻璃后表面向单位盒求交，房间宽高深约为 4 × 3 × 5 米。
+      float seed = fract(sin(floor(pane.x)*37.73)*1743.27);
+      vec2 st = vec2(fract(pane.x),clamp(pane.y,0.,1.));
+      vec3 dir = normalize(eyeRay);
+      vec3 d = dir / vec3(4.,3.,5.);
+      vec3 o = vec3(st,0.);
+      vec3 t = (step(vec3(0.),d)-o)/(d+mix(vec3(-.00001),vec3(.00001),step(vec3(0.),d)));
+      vec3 hit = o + d*min(t.x,min(t.y,t.z));
+      float back = step(.999, hit.z);
+      float shelf = step(.74,fract(hit.y*7.)) * step(hit.y,.68) * back;
+      float room = (.26+.34*hit.y+.16*back-.14*shelf)*(.48+.52*seed);
+      float lit = smoothstep(.32,.4,seed);
+      float ceiling = step(.995,hit.y)*step(.83,fract(hit.z*3.))*step(.16,hit.x)*step(hit.x,.84);
+      vec2 shade = st+.04*dir.xy/max(.1,dir.z);
+      float blind = step(.62,seed)*step(1.-(seed-.58)*1.85,shade.y);
+      float curtain = step(seed,.29)*step(min(shade.x,1.-shade.x),.09+seed);
+      float slat = smoothstep(.15,.45,fract(shade.y*39.));
+      float fabric = .46+.15*sin(shade.x*97.);
+      room = mix(room,.56+.24*slat,blind);
+      room = mix(room,fabric,curtain);
+      float rim = smoothstep(.0,.06,min(min(st.x,1.-st.x),min(st.y,1.-st.y)));
+      float facing = clamp(dir.z,0.,1.);
+      float fresnel = .04+.96*pow(1.-facing,5.);
+      diffuseColor.rgb = vec3(.145,.188,.225)*room*(1.-fresnel)*mix(.6,1.,rim);
+      totalEmissiveRadiance *= (room+ceiling*.85)*lit*(1.-fresnel);
+    `);
+  };
+}
+
 export function buildBuildings(parentGroup, data) {
   const buildingsGroup = new THREE.Group();
   buildingsGroup.name = '校园建筑群';
@@ -476,6 +525,8 @@ export function buildBuildings(parentGroup, data) {
   }
 
   for (const building of data.建筑) {
+    // 全校合批的外挂机不会随单栋回退模型隐藏，独立 GLB 使用自身设备。
+    const hasDetail = Boolean(models[building.OSMid]) || building.OSMid === 'yzu/37f700e4';
     const styleKey = building.风格 || 'academic';
     const mats = getStyleMaterials(styleKey);
     const bGroup = new THREE.Group();
@@ -735,7 +786,7 @@ export function buildBuildings(parentGroup, data) {
         equipLouver.position.set(obb.cx, topY + equipH - 0.52, obb.cz);
         equipLouver.rotation.y = -obb.angle;
         bGroup.add(equip, equipLouver);
-        if (obb.length > 34 && obb.width > 14) {
+        if (!hasDetail && obb.length > 34 && obb.width > 14) {
           const cosA = Math.cos(-obb.angle);
           const sinA = Math.sin(-obb.angle);
           for (const f of [-0.28, 0.28]) {
@@ -907,7 +958,7 @@ export function buildBuildings(parentGroup, data) {
           const cosA = Math.cos(-obb.angle);
           const sinA = Math.sin(-obb.angle);
           const unitPairs = obb.length > 48 ? [-0.30, 0.30] : [0.28];
-          for (const f of unitPairs) {
+          for (const f of hasDetail ? [] : unitPairs) {
             const lx = f * obb.length;
             const wx = obb.cx + lx * cosA;
             const wz = obb.cz - lx * sinA;
@@ -933,7 +984,10 @@ export function buildBuildings(parentGroup, data) {
       // 为全部 6 校区学生宿舍/教工公寓批量生成 3D 外挑阳台、金属护栏、分户隔板、入口雨篷与扬大蓝底白字楼栋牌
       const dormUpgraded = isDormBuilding(building);
       if (dormUpgraded) {
-        collectDormDetails(dormCollector, bGroup, building, ring, obb, height, plinthH, mats, darkPortalMat, data.道路);
+        // 精模对应的阳台挂在回退组内，切换时与墙体同步显隐。
+        const collector = hasDetail ? createDormDetailCollector() : dormCollector;
+        collectDormDetails(collector, bGroup, building, ring, obb, height, plinthH, mats, darkPortalMat, data.道路);
+        if (hasDetail) facadeMaterials.push(...finalizeDormInstancedMeshes(bGroup, collector));
       } else if (isTeachingEntranceEligible(building) && !extras.has('canteen_porch')) {
         // 为其余高频公共教学/学院楼统一补建贴墙入口雨篷与醒目枣红金字楼名牌（人视漫步清晰辨楼）
         addTeachingBuildingEntrance(bGroup, building, ring, obb, height, plinthH, mats, darkPortalMat, data.道路);
@@ -942,7 +996,7 @@ export function buildBuildings(parentGroup, data) {
       // 为普通多层教学/办公楼沿外墙采集中近景白色空调外机点位（宿舍外机已由 dormitories.js 精准避开阳台门合批）
       const floors = Math.max(1, Math.round((height - plinthH) / 3.6));
       if (
-        !dormUpgraded
+        !dormUpgraded && !hasDetail
         && floors >= 2
         && styleKey !== 'historic_grand'
         && styleKey !== 'historic'
@@ -1052,6 +1106,11 @@ export function buildBuildings(parentGroup, data) {
       pm.userData.pickMeta = meta;
       pickables.push(pm);
     }
+    const entry = models[building.OSMid]?.entry;
+    if (entry) {
+      meta.entry = entry;
+      meta.frontYaw = Math.atan2(entry[2], entry[3]);
+    }
     buildingRecords.set(building.OSMid, { group: bGroup, bodyMesh, highlightMeshes, meta });
     buildingsGroup.add(bGroup);
   }
@@ -1112,6 +1171,7 @@ export function buildBuildings(parentGroup, data) {
     const meshes = rec.highlightMeshes || [rec.bodyMesh];
     for (const m of meshes) {
       if (!m || !m.parent) continue;
+      if (rec === library && detail?.visible && !wallFinishes.has(m.material.name)) continue;
       const edge = new THREE.LineSegments(new THREE.EdgesGeometry(m.geometry, 25), edgeMat);
       edge.position.copy(m.position);
       edge.rotation.copy(m.rotation);
@@ -1154,8 +1214,214 @@ export function buildBuildings(parentGroup, data) {
     applyOverlay(buildingRecords.get(hoveredId), hoverTintMat, hoverEdgeMat, hoverOverlays);
   }
 
+  // 只替换可见模型。原组保留给 FPS / 凌晨模式初始化时收集的遮挡网格。
+  const library = buildingRecords.get('yzu/37f700e4');
+  // 从记录中心朝南门廊中点漫步，避开正南方的道路指示牌。
+  if (library) {
+    const { center } = library.meta;
+    library.meta.frontYaw = Math.atan2(68.42 - center.x, 8.715 - center.z);
+  }
+  // 两个战斗模式共享稳定数组。切换时只收集当前可见实体，不收集高亮层。
+  const obstacleMeshes = [];
+  const baseMeshes = new Map();
+  for (const rec of buildingRecords.values()) {
+    const list = [];
+    rec.group.traverse(obj => { if (obj.isMesh) list.push(obj); });
+    baseMeshes.set(rec, list);
+  }
+  function refreshObstacles() {
+    obstacleMeshes.length = 0;
+    for (const [rec, list] of baseMeshes) {
+      obstacleMeshes.push(...(rec.group.visible ? list : rec.highlightMeshes));
+    }
+  }
+  refreshObstacles();
+
+  const assets = [...buildingRecords.values()].filter(rec => models[rec.meta.id]).map(rec => ({
+    rec, original: rec.highlightMeshes, meshes: [], distance: Infinity,
+  }));
+  let loading = 0;
+  async function fetchModel(asset) {
+    loading++;
+    asset.requested = true;
+    const { rec, meshes } = asset;
+    try {
+      const { GLTFLoader } = await import('../vendor/loaders/GLTFLoader.js');
+      const { scene } = await new GLTFLoader().loadAsync('./' + models[rec.meta.id].path);
+      if (!parentGroup.parent) {
+        disposeObject3D(scene);
+        return;
+      }
+      scene.traverse(obj => {
+        if (!obj.isMesh) return;
+        meshes.push(obj);
+        obj.userData.pickMeta = rec.meta;
+        obj.castShadow = obj.receiveShadow = true;
+        const mat = obj.material;
+        if (mat.name === 'Glass') {
+          configureGlass(mat);
+          mat.emissiveIntensity = windowIntensity;
+          asset.glass = mat;
+        } else if (mat.name === 'Wall' || mat.name === 'Stone' || mat.name === 'Slate') {
+          const [name, tint] = mat.name === 'Wall' ? ['Porcelain', 0xd5d3cc]
+            : mat.name === 'Stone' ? ['Granite', 0x8b8684] : ['Roof', 0x777d85];
+          Object.assign(mat, facadeFinish(name));
+          const base = new THREE.Color(tint);
+          mat.color.setRGB(mat.color.r / base.r, mat.color.g / base.g, mat.color.b / base.b);
+          mat.roughness = 1;
+          if (mat.name !== 'Slate') applyGroundContactAO(mat);
+        }
+      });
+      if (!meshes.length) {
+        disposeObject3D(scene);
+        throw new Error('模型为空');
+      }
+      scene.visible = false;
+      buildingsGroup.add(scene);
+      asset.scene = scene;
+    } catch (error) {
+      asset.failed = true;
+      console.error(rec.meta.name, '加载失败，保留原建筑', error);
+    } finally {
+      loading--;
+    }
+  }
+
+  function swap(rec, scene, next, near) {
+    scene.visible = near;
+    rec.group.visible = !near;
+    const previous = rec.highlightMeshes;
+    pickables.splice(pickables.indexOf(previous[0]), previous.length, ...next);
+    rec.highlightMeshes = next;
+    refreshObstacles();
+    if (selectedId === rec.meta.id) {
+      clearOverlays(highlightOverlays);
+      applyOverlay(rec, selectTintMat, selectEdgeMat, highlightOverlays);
+    }
+    if (hoveredId === rec.meta.id) {
+      clearOverlays(hoverOverlays);
+      applyOverlay(rec, hoverTintMat, hoverEdgeMat, hoverOverlays);
+    }
+  }
+  const anchor = new THREE.Vector3(66, 0, -21);
+  const wallFinishes = new Set(['Porcelain', 'Granite', 'Grey tile']);
+  let requested = false;
+  let detail = null;
+  const meshes = [];
+  const windows = [];
+  let windowIntensity = 0;
+
+  async function loadLibrary() {
+    const { GLTFLoader } = await import('../vendor/loaders/GLTFLoader.js');
+    const { scene } = await new GLTFLoader().loadAsync('./campuses/shouxi/assets/models/jingwen.glb');
+    // GLTFLoader 的位图由本次载入独占，随校区纹理一起释放。
+    const images = new Set();
+    scene.traverse((obj) => {
+      if (!obj.isMesh) return;
+      for (const tex of Object.values(obj.material)) {
+        if (!tex?.isTexture || !tex.image?.close || images.has(tex.image)) continue;
+        images.add(tex.image);
+        tex.addEventListener('dispose', () => tex.image.close());
+      }
+      obj.castShadow = obj.receiveShadow = true;
+      obj.userData.pickMeta = library.meta;
+      meshes.push(obj);
+      if (obj.material.map) obj.material.map.anisotropy = 4;
+      if (wallFinishes.has(obj.material.name) || obj.material.name === 'Concrete') {
+        applyGroundContactAO(obj.material, 2.3, 0.65);
+      }
+      if (/glass/i.test(obj.material.name)) {
+        configureGlass(obj.material);
+        obj.material.emissiveIntensity = windowIntensity;
+        windows.push(obj.material);
+      }
+    });
+    if (!parentGroup.parent) {
+      disposeObject3D(scene);
+      return;
+    }
+    if (!windows.length || meshes.some(m => wallFinishes.has(m.material.name) && !m.material.map)) {
+      disposeObject3D(scene);
+      throw new Error('精模缺少网格或外墙贴图');
+    }
+    scene.position.copy(anchor);
+    scene.visible = false;
+    buildingsGroup.add(scene);
+    detail = scene;
+  }
+
+  // 只在近景首次出现或时段改变时采集场景。隐藏馆体，避免玻璃采到自身。
+  let probe, environment;
+  function updateBuildingLOD(camera, renderer) {
+    for (const asset of assets) {
+      const { rec, scene } = asset;
+      asset.distance = camera.position.distanceTo(rec.meta.center);
+      if (asset.failed && asset.distance > 240) {
+        asset.failed = asset.requested = false;
+      }
+      if (!scene) continue;
+      const near = asset.distance < (scene.visible ? 115 : 90);
+      if (near !== scene.visible) swap(rec, scene, near ? asset.meshes : asset.original, near);
+      // 远离后释放 GPU 缓冲，返回时仍可利用浏览器 HTTP 缓存。
+      if (asset.distance > 240) {
+        buildingsGroup.remove(scene);
+        disposeObject3D(scene);
+        asset.scene = asset.glass = null;
+        asset.meshes.length = 0;
+        asset.requested = false;
+      }
+    }
+    if (loading < 2) {
+      const queue = assets.filter(a => !a.requested && a.distance < 135);
+      queue.sort((a, b) => a.distance - b.distance);
+      for (const a of queue.slice(0, 2 - loading)) fetchModel(a);
+    }
+    if (!library) return;
+    const distance = camera.position.distanceTo(anchor);
+    if (!requested && distance < 230) {
+      requested = true;
+      loadLibrary().catch(error => console.error('敬文图书馆精模加载失败，保留原建筑', error));
+    }
+    if (!detail) return;
+    const near = distance < (detail.visible ? 200 : 175);
+    const scene = parentGroup.parent;
+    if (near && renderer && environment !== scene.environment) {
+      if (!probe) {
+        const type = renderer.extensions.has('EXT_color_buffer_float') ? THREE.HalfFloatType : THREE.UnsignedByteType;
+        const target = new THREE.WebGLCubeRenderTarget(128, { type });
+        probe = new THREE.CubeCamera(0.5, 5200, target);
+        probe.position.set(66, 7, -21);
+        windows[0].addEventListener('dispose', () => target.dispose());
+        for (const mat of windows) mat.envMap = target.texture;
+      }
+      const auto = renderer.shadowMap.autoUpdate;
+      renderer.shadowMap.autoUpdate = false;
+      const visible = detail.visible;
+      library.group.visible = detail.visible = false;
+      try {
+        probe.update(renderer, scene);
+        environment = scene.environment;
+      } finally {
+        renderer.shadowMap.autoUpdate = auto;
+        detail.visible = visible;
+        library.group.visible = !visible;
+      }
+    }
+    if (near === detail.visible) return;
+    swap(library, detail, near ? meshes : [library.bodyMesh], near);
+  }
+
   return {
     buildingsGroup,
+    obstacleMeshes,
+    updateBuildingLOD,
+    setWindowIntensity(value) {
+      windowIntensity = value * 0.58;
+      for (const mat of windows) mat.emissiveIntensity = windowIntensity;
+      for (const asset of assets) {
+        if (asset.glass) asset.glass.emissiveIntensity = windowIntensity;
+      }
+    },
     pickables,
     facadeMaterials,
     nightLightMats,

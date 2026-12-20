@@ -1,0 +1,488 @@
+{
+  "25d/西北角传达室": {
+    "name": "西北角传达室",
+    "type": "service",
+    "edge": 2,
+    "pitch": 4.2,
+    "ratio": 0.62,
+    "wall": "d5cfbe",
+    "basis": "D 地图类型推演，缺直接照片"
+  },
+  "yzu/9bce6db4": {
+    "name": "038原数学楼",
+    "type": "court",
+    "edge": 6,
+    "pitch": 3.46,
+    "ratio": 0.58,
+    "wall": "665f55",
+    "basis": "C 照片与地图比例，D 未见面和入口"
+  },
+  "yzu/1339ea4f": {
+    "name": "040原外语楼（文学院）",
+    "type": "court",
+    "edge": 6,
+    "pitch": 3.46,
+    "ratio": 0.58,
+    "wall": "655f57",
+    "basis": "C 照片与地图比例，D 未见面和入口"
+  },
+  "yzu/c543965d": {
+    "name": "044原历史楼（社发学院）",
+    "type": "court",
+    "edge": 6,
+    "pitch": 3.46,
+    "ratio": 0.58,
+    "wall": "625d56",
+    "basis": "C 照片与地图比例，D 未见面和入口"
+  },
+  "yzu/0f6b172e": {
+    "name": "045中文楼",
+    "type": "court",
+    "edge": 6,
+    "pitch": 3.46,
+    "ratio": 0.58,
+    "wall": "6b665e",
+    "basis": "C 照片与地图比例，D 未见面和入口"
+  },
+  "yzu/60ddaff6": {
+    "name": "念泗1#(学生公寓)",
+    "type": "residence",
+    "edge": 44,
+    "pitch": 3.4,
+    "ratio": 0.54,
+    "wall": "e0d9c5",
+    "basis": "D 地图类型推演，缺直接照片"
+  },
+  "yzu/1b0dd33b": {
+    "name": "021教工宿舍",
+    "type": "enclosed",
+    "edge": 4,
+    "pitch": 3.65,
+    "ratio": 0.75,
+    "wall": "c4bfb5",
+    "basis": "C 照片与地图比例，D 未见面和入口"
+  },
+  "yzu/df9b7587": {
+    "name": "022教工宿舍",
+    "type": "enclosed",
+    "edge": 6,
+    "pitch": 3.65,
+    "ratio": 0.75,
+    "wall": "b09a88",
+    "basis": "C 照片与地图比例，D 未见面和入口"
+  },
+  "yzu/754f999f": {
+    "name": "023教工宿舍",
+    "type": "enclosed",
+    "edge": 8,
+    "pitch": 3.65,
+    "ratio": 0.75,
+    "wall": "b39a89",
+    "basis": "C 照片与地图比例，D 未见面和入口"
+  },
+  "yzu/d945c570": {
+    "name": "024教工宿舍",
+    "type": "enclosed",
+    "edge": 2,
+    "pitch": 3.65,
+    "ratio": 0.75,
+    "wall": "b99c91",
+    "basis": "C 照片与地图比例，D 未见面和入口"
+  },
+  "yzu/c6b1ee20": {
+    "name": "025教工宿舍",
+    "type": "enclosed",
+    "edge": 2,
+    "pitch": 3.65,
+    "ratio": 0.75,
+    "wall": "b3a399",
+    "basis": "C 照片与地图比例，D 未见面和入口"
+  },
+  "yzu/198f95f3": {
+    "name": "026教工宿舍",
+    "type": "enclosed",
+    "edge": 4,
+    "pitch": 3.65,
+    "ratio": 0.75,
+    "wall": "d4c694",
+    "basis": "C 照片与地图比例，D 未见面和入口"
+  },
+  "yzu/00de797b": {
+    "name": "027教工宿舍",
+    "type": "enclosed",
+    "edge": 6,
+    "pitch": 3.65,
+    "ratio": 0.75,
+    "wall": "bbb6a6",
+    "basis": "C 照片与地图比例，D 未见面和入口"
+  },
+  "yzu/4c53b2b0": {
+    "name": "043东苑餐厅",
+    "type": "service",
+    "edge": 9,
+    "pitch": 4.2,
+    "ratio": 0.62,
+    "wall": "d7d3c7",
+    "basis": "C 照片与地图比例，D 未见面和入口"
+  },
+  "yzu/5667e56b": {
+    "name": "052教工宿舍",
+    "type": "residence",
+    "edge": 3,
+    "pitch": 3.4,
+    "ratio": 0.54,
+    "wall": "c6a14c",
+    "basis": "C 照片与地图比例，D 未见面和入口"
+  },
+  "yzu/67824a41": {
+    "name": "053教工宿舍",
+    "type": "enclosed",
+    "edge": 2,
+    "pitch": 3.65,
+    "ratio": 0.75,
+    "wall": "ded6b7",
+    "basis": "C 照片与地图比例，D 未见面和入口"
+  },
+  "yzu/03abdaa5": {
+    "name": "054教工宿舍",
+    "type": "enclosed",
+    "edge": 14,
+    "pitch": 3.65,
+    "ratio": 0.75,
+    "wall": "b9a888",
+    "basis": "C 照片与地图比例，D 未见面和入口"
+  },
+  "yzu/f6540b56": {
+    "name": "055教工宿舍",
+    "type": "residence",
+    "edge": 2,
+    "pitch": 3.4,
+    "ratio": 0.54,
+    "wall": "938c7d",
+    "basis": "C 照片与地图比例，D 未见面和入口"
+  },
+  "yzu/b6ec86e0": {
+    "name": "058外籍专家楼",
+    "type": "service",
+    "edge": 2,
+    "pitch": 4.2,
+    "ratio": 0.62,
+    "wall": "d3cabc",
+    "basis": "C 照片与地图比例，D 未见面和入口"
+  },
+  "yzu/6b68ac1f": {
+    "name": "059外籍专家楼",
+    "type": "service",
+    "edge": 2,
+    "pitch": 4.2,
+    "ratio": 0.62,
+    "wall": "d9c8a9",
+    "basis": "C 照片与地图比例，D 未见面和入口"
+  },
+  "yzu/4955c8a3": {
+    "name": "060教工宿舍",
+    "type": "residence",
+    "edge": 3,
+    "pitch": 3.4,
+    "ratio": 0.54,
+    "wall": "c4aa72",
+    "basis": "C 照片与地图比例，D 未见面和入口"
+  },
+  "yzu/9d537f36": {
+    "name": "061教工宿舍",
+    "type": "residence",
+    "edge": 2,
+    "pitch": 3.4,
+    "ratio": 0.54,
+    "wall": "b4ab98",
+    "basis": "C 照片与地图比例，D 未见面和入口"
+  },
+  "yzu/edbf6e05": {
+    "name": "063教工宿舍",
+    "type": "residence",
+    "edge": 2,
+    "pitch": 3.4,
+    "ratio": 0.54,
+    "wall": "c7b99e",
+    "basis": "D 地图类型推演，缺直接照片"
+  },
+  "yzu/36f2979d": {
+    "name": "066印刷厂/化工平房",
+    "type": "service",
+    "edge": 2,
+    "pitch": 4.2,
+    "ratio": 0.62,
+    "wall": "b9b7b0",
+    "basis": "D 地图类型推演，缺直接照片"
+  },
+  "yzu/1ad3872f": {
+    "name": "077印刷厂",
+    "type": "service",
+    "edge": 2,
+    "pitch": 4.2,
+    "ratio": 0.62,
+    "wall": "a39e95",
+    "basis": "D 地图类型推演，缺直接照片"
+  },
+  "yzu/18e577fc": {
+    "name": "078学生公寓",
+    "type": "shop",
+    "edge": 0,
+    "pitch": 3.4,
+    "ratio": 0.57,
+    "wall": "e2dfcf",
+    "basis": "C 照片与地图比例，D 未见面和入口"
+  },
+  "yzu/86b51549": {
+    "name": "079学生公寓",
+    "type": "shop",
+    "edge": 2,
+    "pitch": 3.4,
+    "ratio": 0.57,
+    "wall": "dad5c2",
+    "basis": "C 照片与地图比例，D 未见面和入口"
+  },
+  "yzu/4c1a73fd": {
+    "name": "080学生公寓",
+    "type": "gallery",
+    "edge": 10,
+    "pitch": 3.7,
+    "ratio": 0.62,
+    "wall": "e2dbc2",
+    "basis": "C 照片与地图比例，D 未见面和入口"
+  },
+  "yzu/67362cda": {
+    "name": "081学生公寓",
+    "type": "gallery",
+    "edge": 9,
+    "pitch": 3.7,
+    "ratio": 0.62,
+    "wall": "e4ddc4",
+    "basis": "C 照片与地图比例，D 未见面和入口"
+  },
+  "yzu/434e29d0": {
+    "name": "082学生公寓",
+    "type": "residence",
+    "edge": 2,
+    "pitch": 3.4,
+    "ratio": 0.54,
+    "wall": "e3dfce",
+    "basis": "C 照片与地图比例，D 未见面和入口"
+  },
+  "yzu/bac5a656": {
+    "name": "083学生公寓",
+    "type": "residence",
+    "edge": 2,
+    "pitch": 3.4,
+    "ratio": 0.54,
+    "wall": "e0dcca",
+    "basis": "C 照片与地图比例，D 未见面和入口"
+  },
+  "yzu/13b5d7ee": {
+    "name": "084学生公寓",
+    "type": "residence",
+    "edge": 2,
+    "pitch": 3.4,
+    "ratio": 0.54,
+    "wall": "e4dfce",
+    "basis": "C 照片与地图比例，D 未见面和入口"
+  },
+  "yzu/b404c2d0": {
+    "name": "085学生公寓",
+    "type": "residence",
+    "edge": 2,
+    "pitch": 3.4,
+    "ratio": 0.54,
+    "wall": "e0ddcb",
+    "basis": "C 照片与地图比例，D 未见面和入口"
+  },
+  "yzu/71f030d6": {
+    "name": "086学生公寓",
+    "type": "residence",
+    "edge": 5,
+    "pitch": 3.4,
+    "ratio": 0.54,
+    "wall": "dedac7",
+    "basis": "C 照片与地图比例，D 未见面和入口"
+  },
+  "yzu/11cc3239": {
+    "name": "087学生公寓",
+    "type": "residence",
+    "edge": 2,
+    "pitch": 3.4,
+    "ratio": 0.54,
+    "wall": "e1dfcd",
+    "basis": "C 照片与地图比例，D 未见面和入口"
+  },
+  "yzu/7a4acab0": {
+    "name": "088学生公寓",
+    "type": "residence",
+    "edge": 4,
+    "pitch": 3.4,
+    "ratio": 0.54,
+    "wall": "d8d2bf",
+    "basis": "C 照片与地图比例，D 未见面和入口"
+  },
+  "yzu/5b626bae": {
+    "name": "089学生公寓",
+    "type": "residence",
+    "edge": 4,
+    "pitch": 3.4,
+    "ratio": 0.54,
+    "wall": "d9d5c5",
+    "basis": "C 照片与地图比例，D 未见面和入口"
+  },
+  "yzu/d4eeb99f": {
+    "name": "090学生公寓",
+    "type": "residence",
+    "edge": 6,
+    "pitch": 3.4,
+    "ratio": 0.54,
+    "wall": "e5e0cf",
+    "basis": "C 照片与地图比例，D 未见面和入口"
+  },
+  "yzu/12532903": {
+    "name": "091学生公寓",
+    "type": "residence",
+    "edge": 6,
+    "pitch": 3.4,
+    "ratio": 0.54,
+    "wall": "e1dfd1",
+    "basis": "C 照片与地图比例，D 未见面和入口"
+  },
+  "yzu/f23f1ee1": {
+    "name": "092学生公寓",
+    "type": "residence",
+    "edge": 2,
+    "pitch": 3.4,
+    "ratio": 0.54,
+    "wall": "e4e0d2",
+    "basis": "C 照片与地图比例，D 未见面和入口"
+  },
+  "yzu/5a07e68d": {
+    "name": "093学生公寓",
+    "type": "residence",
+    "edge": 6,
+    "pitch": 3.4,
+    "ratio": 0.54,
+    "wall": "e4dfd1",
+    "basis": "C 照片与地图比例，D 未见面和入口"
+  },
+  "yzu/ffce1f15": {
+    "name": "094浴室",
+    "type": "service",
+    "edge": 0,
+    "pitch": 4.2,
+    "ratio": 0.62,
+    "wall": "d5d2bf",
+    "basis": "C 照片与地图比例，D 未见面和入口"
+  },
+  "yzu/caf1df10": {
+    "name": "念泗2#(学生公寓)",
+    "type": "residence",
+    "edge": 21,
+    "pitch": 3.4,
+    "ratio": 0.54,
+    "wall": "ded8c6",
+    "basis": "D 地图类型推演，缺直接照片"
+  },
+  "yzu/802b5390": {
+    "name": "念泗3#(学生公寓)",
+    "type": "residence",
+    "edge": 0,
+    "pitch": 3.4,
+    "ratio": 0.54,
+    "wall": "dfd6c4",
+    "basis": "D 地图类型推演，缺直接照片"
+  },
+  "yzu/456547f8": {
+    "name": "念泗4#(学生公寓)",
+    "type": "residence",
+    "edge": 17,
+    "pitch": 3.4,
+    "ratio": 0.54,
+    "wall": "ded7bd",
+    "basis": "D 地图类型推演，缺直接照片"
+  },
+  "yzu/ba5bbf5d": {
+    "name": "念泗5#(生活服务楼)",
+    "type": "service",
+    "edge": 0,
+    "pitch": 4.2,
+    "ratio": 0.62,
+    "wall": "c5bba5",
+    "basis": "D 地图类型推演，缺直接照片"
+  },
+  "25d/西北角印刷南附楼": {
+    "name": "西北角印刷南附楼",
+    "type": "store",
+    "edge": 2,
+    "pitch": 5,
+    "ratio": 0.29,
+    "wall": "b3aca1",
+    "basis": "D 地图类型推演，缺直接照片"
+  },
+  "yzu/e36cd243": {
+    "name": "032锅炉房",
+    "type": "store",
+    "edge": 5,
+    "pitch": 5,
+    "ratio": 0.29,
+    "wall": "918c85",
+    "basis": "D 地图类型推演，缺直接照片"
+  },
+  "yzu/cfdd8cc8": {
+    "name": "070配电房",
+    "type": "store",
+    "edge": 2,
+    "pitch": 5,
+    "ratio": 0.29,
+    "wall": "c9c6be",
+    "basis": "D 地图类型推演，缺直接照片"
+  },
+  "yzu/b6684435": {
+    "name": "095原仓库",
+    "type": "store",
+    "edge": 0,
+    "pitch": 5,
+    "ratio": 0.29,
+    "wall": "b0b6b4",
+    "basis": "D 地图类型推演，缺直接照片"
+  },
+  "yzu/2747c92d": {
+    "name": "仓库",
+    "type": "store",
+    "edge": 3,
+    "pitch": 5,
+    "ratio": 0.29,
+    "wall": "a0abae",
+    "basis": "D 地图类型推演，缺直接照片"
+  },
+  "yzu/c0c2d30a": {
+    "name": "大车棚",
+    "type": "shed",
+    "edge": 1,
+    "pitch": 4,
+    "ratio": 0.15,
+    "wall": "a8b2b5",
+    "basis": "D 地图类型推演，缺直接照片"
+  },
+  "25d/西北角蓝顶仓库": {
+    "name": "西北角蓝顶仓库",
+    "type": "store",
+    "edge": 2,
+    "pitch": 5,
+    "ratio": 0.29,
+    "wall": "b5b7b1",
+    "basis": "D 地图类型推演，缺直接照片"
+  },
+  "25d/西北角蓝顶车棚": {
+    "name": "西北角蓝顶车棚",
+    "type": "shed",
+    "edge": 2,
+    "pitch": 4,
+    "ratio": 0.15,
+    "wall": "b2b6b3",
+    "basis": "D 地图类型推演，缺直接照片"
+  }
+}

@@ -140,10 +140,7 @@ export function createDawnRaidMode({ scene, camera, campus, controls, data = {},
   const audio = createWeaponAudio();
   const { ensureAudio, playWeaponSound, playHitSound, playReloadSound, playHurtSound, playBlastSound, playChimeSound } = audio;
 
-  const obstacleMeshes = [];
-  campus.buildingsGroup.traverse((obj) => {
-    if (obj.isMesh) obstacleMeshes.push(obj);
-  });
+  const { obstacleMeshes } = campus;
 
   // 三档物资箱视觉资产（绿=生活、蓝=实验、红=机密大红）
   const crateThemes = {

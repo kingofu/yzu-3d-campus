@@ -131,7 +131,7 @@ function createSkyEnvMap(pmremGenerator, renderer, preset, presetKey) {
   u.horizonColor.value.set(preset.skyHorizon);
   u.sunColor.value.set(preset.sunColor);
   u.sunDir.value.set(...preset.sunOffset).normalize();
-  u.sunBoost.value = (presetKey === 'dawn' || presetKey === 'apocalypse') ? 1.45 : 1.15;
+  u.sunBoost.value = presetKey === 'overcast' ? 0 : (presetKey === 'dawn' || presetKey === 'apocalypse') ? 1.45 : 1.15;
   u.uCloudDensity.value = preset.cloudDensity ?? 0.45;
   u.uCloudColor.value.set(preset.cloudColor || '#ffffff');
   u.uCloudShadowColor.value.set(preset.cloudShadowColor || '#8ba9cc');
@@ -225,7 +225,7 @@ export function createScene(container, campusCenter = { x: -48, z: 15 }, span = 
   renderer.toneMapping = THREE.ACESFilmicToneMapping;
   renderer.toneMappingExposure = 1.04;
   renderer.shadowMap.enabled = true;
-  renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+  renderer.shadowMap.type = THREE.PCFShadowMap;
   container.replaceChildren(renderer.domElement);
 
   const pmremGenerator = new THREE.PMREMGenerator(renderer);
@@ -270,6 +270,7 @@ export function createScene(container, campusCenter = { x: -48, z: 15 }, span = 
   sun.shadow.mapSize.set(maxShadowTex, maxShadowTex);
   sun.shadow.bias = -0.00032;
   sun.shadow.normalBias = 0.032;
+  sun.shadow.radius = 1.5;
   scene.add(sun);
 
   // 柔和补光，提升建筑背阴面层次感
@@ -433,6 +434,7 @@ export function createScene(container, campusCenter = { x: -48, z: 15 }, span = 
     u.midColor.value.set(p.skyMid);
     u.horizonColor.value.set(p.skyHorizon);
     u.sunColor.value.set(p.sunColor);
+    u.sunBoost.value = key === 'overcast' ? 0 : 1;
     u.sunDir.value.set(ox, oy, oz).normalize();
     u.uCloudDensity.value = p.cloudDensity ?? 0.45;
     u.uCloudSpeed.value = p.cloudSpeed ?? 1.0;
@@ -516,13 +518,14 @@ export function createScene(container, campusCenter = { x: -48, z: 15 }, span = 
 export function disposeObject3D(root) {
   if (!root) return;
   root.traverse((obj) => {
+    if (obj.isInstancedMesh) obj.dispose();
     if (obj.geometry && typeof obj.geometry.dispose === 'function') {
       obj.geometry.dispose();
     }
     const mats = Array.isArray(obj.material) ? obj.material : obj.material ? [obj.material] : [];
     for (const mat of mats) {
       for (const val of Object.values(mat)) {
-        if (val && val.isTexture && !val.userData?.shared && typeof val.dispose === 'function') {
+        if (val && val.isTexture && !val.isRenderTargetTexture && !val.userData?.shared && typeof val.dispose === 'function') {
           val.dispose();
         }
       }

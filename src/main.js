@@ -18,11 +18,11 @@ async function start() {
   const sceneApi = createScene(container);
   const soundscape = createCampusSoundscape();
 
-  let savedQuality = 'high';
+  let savedQuality = matchMedia('(pointer: coarse)').matches ? 'medium' : 'high';
   const urlLight = new URLSearchParams(window.location.search).get('light');
   let savedLightKey = urlLight === 'morning' || urlLight === 'dusk' ? urlLight : 'afternoon';
   try {
-    savedQuality = window.localStorage.getItem(QUALITY_STORAGE) || 'high';
+    savedQuality = window.localStorage.getItem(QUALITY_STORAGE) || savedQuality;
   } catch {
     // 忽略无痕模式读取限制
   }
@@ -88,7 +88,7 @@ async function start() {
     sceneApi.camera.position.set(view.position.x, view.position.y, view.position.z);
     sceneApi.camera.lookAt(view.target.x, view.target.y, view.target.z);
 
-    const campus = createCampus(sceneApi.scene, data, view.bounds);
+    const campus = createCampus(sceneApi.scene, data, view.bounds, sceneApi.renderer);
     soundscape.setCampusData?.(data);
     campus.setQuality?.(sceneApi.getQuality());
     sceneApi.onQualityChange?.((tier) => campus.setQuality?.(tier));

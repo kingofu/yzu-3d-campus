@@ -174,10 +174,7 @@ export function createFPSMode({ scene, camera, campus, controls, data = {}, onRu
   const beacon = buildObjectiveBeaconMesh();
   fxGroup.add(beacon.group);
 
-  const obstacleMeshes = [];
-  campus.buildingsGroup.traverse((obj) => {
-    if (obj.isMesh) obstacleMeshes.push(obj);
-  });
+  const { obstacleMeshes } = campus;
 
   // 预校验地标补给箱坐标
   const safeCrateSpots = cratePoolSpec.map((spot) => {

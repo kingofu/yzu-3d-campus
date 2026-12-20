@@ -1280,7 +1280,11 @@ function createMoodSprite(text, bgColor = 'rgba(28, 46, 52, 0.88)', width = 2.1)
   return sp;
 }
 
-export function createCampusLife(parentGroup, data, pickables, bounds = null, bridges = []) {
+export function createCampusLife(parentGroup, data, pickables, bounds = null, records = new Map(), obstacles = [], bridges = []) {
+  const library = records.get('yzu/37f700e4');
+  const dining = records.get('yzu/dabf85dc');
+  const linfang = records.get('yzu/8ced158e');
+  const chemistry = records.get('yzu/a02ffa7c');
   const lifeGroup = new THREE.Group();
   lifeGroup.name = '校园生态与萌宠';
   parentGroup.add(lifeGroup);
@@ -1293,6 +1297,27 @@ export function createCampusLife(parentGroup, data, pickables, bounds = null, br
   // 1) 允许穿行拱洞建筑（如 015老化学馆 20顶点）拆为主楼 + 东西翼楼，保留连廊拱洞穿行
   // 2) 外挑门廊台阶与抬高草坪由 data.额外障碍 数据驱动
   const solidPolys = [];
+  const openShelters = [];
+  // 正门两侧方柱的横向偏移为半开间减 7 厘米，与 batch.py 一致。
+  const portalPosts = [];
+  for (const [id, offset] of [['yzu/cd72efe9', 2.473], ['yzu/a504161d', 2.026], ['yzu/e8ed1f79', 1.96]]) {
+    const record = records.get(id);
+    if (!record) continue;
+    const [x, z, nx, nz] = record.meta.entry;
+    for (const dx of [-offset, offset]) {
+      portalPosts.push([record, x + dx * nz + nx * 1.08, z - dx * nx + nz * 1.08]);
+    }
+  }
+  const legacyPorches = [];
+  const gym = records.get('yzu/0fdf3092');
+  const oldLibrary = [];
+  let libraryBody;
+  const onPorch = () => library && !library.group.visible;
+  // 以南门廊前沿中点为原点，u 沿台阶，v 指向室内。
+  function porchPosition(x, z) {
+    const dx = x - 68.42, dz = z - 8.715;
+    return [Math.abs(0.99921 * dx - 0.03969 * dz), -0.03969 * dx - 0.99921 * dz];
+  }
   const buildCorridorPierPolys = (leftTop, leftBot, rightTop, rightBot, archClearW) => {
     const lx = (leftTop[0] + leftBot[0]) * 0.5;
     const lz = (leftTop[1] + leftBot[1]) * 0.5;
@@ -1322,7 +1347,19 @@ export function createCampusLife(parentGroup, data, pickables, bounds = null, br
   };
   for (const b of data.建筑 || []) {
     const r = b.轮廓;
-    if (b.允许穿行拱洞 && r && r.length === 20) {
+    if (library && b.OSMid === library.meta.id) {
+      oldLibrary.push(r);
+      libraryBody = [...r.slice(0, 8), ...r.slice(10)];
+    } else if (b.OSMid === 'yzu/c0c2d30a' || b.OSMid === '25d/西北角蓝顶车棚') {
+      // 使用与棚柱相同的 4 米目标柱距。远景与加载失败时恢复旧实体轮廓。
+      const posts = [];
+      r.forEach(([x,z],i) => {
+        const [x2,z2] = r[(i+1)%r.length];
+        const count = Math.max(1, Math.round(Math.hypot(x2-x,z2-z)/4));
+        for (let j=0;j<count;j++) posts.push([x+(x2-x)*j/count,z+(z2-z)*j/count]);
+      });
+      openShelters.push({record:records.get(b.OSMid), ring:r, posts});
+    } else if (b.允许穿行拱洞 && r && r.length === 20) {
       solidPolys.push([r[0], r[1], r[10], r[11]]);
       solidPolys.push([r[16], r[17], r[18], r[13], r[14], r[15]]);
       solidPolys.push([r[4], r[5], r[6], r[7], r[8], r[3]]);
@@ -1337,10 +1374,14 @@ export function createCampusLife(parentGroup, data, pickables, bounds = null, br
     if (g.轮廓 && g.轮廓.length >= 3) solidPolys.push(g.轮廓);
   }
   for (const extraPoly of data.额外障碍 || []) {
-    if (Array.isArray(extraPoly) && extraPoly.length >= 3) solidPolys.push(extraPoly);
+    if (!Array.isArray(extraPoly) || extraPoly.length < 3) continue;
+    if (library && pointInPoly(68.42, 10, extraPoly)) oldLibrary.push(extraPoly);
+    else if (chemistry && pointInPoly(76, 104, extraPoly)) legacyPorches.push([chemistry, extraPoly]);
+    else if (gym && pointInPoly(-128, 123, extraPoly)) legacyPorches.push([gym, extraPoly]);
+    else solidPolys.push(extraPoly);
   }
 
-  const solidCircles = [];
+  const solidCircles = [...obstacles];
   for (const t of data.名木古树 || []) {
     if (t.位置) solidCircles.push([t.位置[0], t.位置[1], 2.8]);
   }
@@ -1371,7 +1412,29 @@ export function createCampusLife(parentGroup, data, pickables, bounds = null, br
     return null;
   }
 
+  // 食堂外梯的位置沿正门所在的墙面量取，u 向右，v 向外。
+  function diningPosition(x, z) {
+    const [cx, cz, nx, nz] = dining.meta.entry;
+    return [(x - cx) * nz - (z - cz) * nx, (x - cx) * nx + (z - cz) * nz];
+  }
+
   function getGroundY(x, z) {
+    if (dining && !dining.group.visible) {
+      const [u, v] = diningPosition(x, z);
+      if (u >= -11 && u < -2.25 && v > 0 && v < 2.31) {
+        return 0.12 + 0.18 * Math.min(20, 1 + Math.floor((u + 11) / 0.3));
+      }
+    }
+    // 林芳馆南侧第七边接近正东，按 18 级踏面及平台计算高度。
+    if (linfang && !linfang.group.visible && x >= 203.68 && x < 211.08 && z > -41.14 && z < -38.68) {
+      return Math.min(3.6, (1 + Math.floor((x - 203.68) / 0.28)) * 0.2 + 0.02);
+    }
+    if (onPorch() && z > 2 && z < 13) {
+      const [u, v] = porchPosition(x, z);
+      if (u <= 9.2 && v >= 0 && v <= 5.3) return 0.545;
+      if (u <= 7.3 && v >= -1.29 && v < 0) return 0.245 + 0.15 * Math.floor((v + 1.29) / 0.43);
+      if (u > 7.3 && u <= 9.1 && v >= -2.7 && v < 0) return Math.max(0.12, 0.545 + v / 6);
+    }
     const onBridge = sampleBridge(x, z, 0.35, 0);
     if (onBridge) return onBridge.y;
     for (const gz of groundZones) {
@@ -1397,6 +1460,43 @@ export function createCampusLife(parentGroup, data, pickables, bounds = null, br
       for (const wr of waterRings) {
         if (pointInPoly(x, z, wr) || distToPolyEdge(x, z, wr) < 1.3) return false;
       }
+    }
+    if (dining && !dining.group.visible) {
+      const [u, v] = diningPosition(x, z);
+      if (u >= -11 && u < -2.25 && Math.abs(v - 2.3) < 0.26) return false;
+      if (Math.abs(u + 2.25) < 0.25 && v > 0 && v < 2.31) return false;
+    }
+    if (linfang && !linfang.group.visible && x > 203.68 && x < 211.08 && Math.abs(z + 38.6) < 0.26) return false;
+    if (chemistry && !chemistry.group.visible && z > 101 && z < 106) {
+      const u = Math.abs((x - 76.01) * 0.9983 - (z - 101.81) * 0.059);
+      const v = (x - 76.01) * 0.059 + (z - 101.81) * 0.9983;
+      if (Math.abs(v - 1.82) < 0.65 + wallPad && Math.min(Math.abs(u - 2.5), Math.abs(u - 7.5)) < 0.59 + wallPad) return false;
+    }
+    if (library) {
+      if (onPorch()) {
+        if (pointInPoly(x, z, libraryBody) || distToPolyEdge(x, z, libraryBody) < wallPad) return false;
+        if (z > 2 && z < 13) {
+          const [u, v] = porchPosition(x, z);
+          if (u < 2.48 + wallPad && v > 4.54 - wallPad) return false;
+          const toPost = Math.min(Math.abs(u - 3), Math.abs(u - 8.5));
+          if (toPost < 0.4 + wallPad && v > 0.21 - wallPad && v < 1.06 + wallPad) return false;
+        }
+      } else {
+        for (const bp of oldLibrary) {
+          if (pointInPoly(x, z, bp) || distToPolyEdge(x, z, bp) < wallPad) return false;
+        }
+      }
+    }
+    for (const [record, px, pz] of portalPosts) {
+      if (!record.group.visible && Math.hypot(x - px, z - pz) < 0.24 + wallPad) return false;
+    }
+    for (const [record, poly] of legacyPorches) {
+      if (record.group.visible && (pointInPoly(x, z, poly) || distToPolyEdge(x, z, poly) < wallPad)) return false;
+    }
+    for (const {record, ring, posts} of openShelters) {
+      if (record.group.visible) {
+        if (pointInPoly(x,z,ring) || distToPolyEdge(x,z,ring)<wallPad) return false;
+      } else if (posts.some(([px,pz])=>Math.hypot(x-px,z-pz)<wallPad*.5+.12)) return false;
     }
     for (const bp of solidPolys) {
       if (pointInPoly(x, z, bp) || distToPolyEdge(x, z, bp) < wallPad) return false;
