@@ -12,6 +12,7 @@ import {
 import {
   addUvBox,
   applyGroundContactAO,
+  applyRoofSnow,
   cloneFacadeMat,
   createExtrudedPart,
   createGableRoof,
@@ -20,7 +21,9 @@ import {
   createPerimeterBand,
   createSignMesh,
   findSouthWallZAtX,
+  mergeTexturedGeometries,
   shapeFromRing,
+  getCachedSolidMat,
 } from './hero-helpers.js';
 
 // =========================================================================
@@ -39,7 +42,7 @@ export function buildZhaowenLibraryComplex(bGroup, obb, darkPortalMat, stoneBump
     roughness: 0.72,
     metalness: 0.05,
   }), 3.2, 0.70);
-  const darkRecessMat = new THREE.MeshStandardMaterial({ color: '#1b242c', roughness: 0.85 });
+  const darkRecessMat = getCachedSolidMat('#1b242c', 0.85, 0.04);
   const curtainMat = new THREE.MeshStandardMaterial({
     map: getCurtainWallTexture('#4a7288'),
     emissive: '#1b3140',
@@ -48,12 +51,12 @@ export function buildZhaowenLibraryComplex(bGroup, obb, darkPortalMat, stoneBump
     metalness: 0.48,
     envMapIntensity: 2.0,
   });
-  const cobaltRoofMat = new THREE.MeshStandardMaterial({
+  const cobaltRoofMat = applyRoofSnow(new THREE.MeshStandardMaterial({
     map: getRoofTexture('#3c78c2'),
     roughness: 0.32,
     metalness: 0.42,
     envMapIntensity: 1.55,
-  });
+  }), { minUp: 0.44, maxUp: 0.82, strength: 0.88 });
   const skylightStripMat = new THREE.MeshStandardMaterial({
     map: getSkylightGridTexture(),
     roughness: 0.12,
@@ -66,11 +69,11 @@ export function buildZhaowenLibraryComplex(bGroup, obb, darkPortalMat, stoneBump
     roughness: 0.62,
     metalness: 0.18,
   });
-  const whiteTrimMat = new THREE.MeshStandardMaterial({ color: '#e6e8ea', roughness: 0.68 });
-  const warmColMat = new THREE.MeshStandardMaterial({ color: '#c8b298', roughness: 0.74 });
-  const ochreWallMat = new THREE.MeshStandardMaterial({ color: '#8f6b46', roughness: 0.84 });
-  const waterArchBrickMat = new THREE.MeshStandardMaterial({ color: '#8c4b3c', roughness: 0.82 });
-  const mullionMat = new THREE.MeshStandardMaterial({ color: '#2b343d', roughness: 0.42, metalness: 0.62 });
+  const whiteTrimMat = getCachedSolidMat('#e6e8ea', 0.68, 0.04);
+  const warmColMat = getCachedSolidMat('#c8b298', 0.74, 0.04);
+  const ochreWallMat = getCachedSolidMat('#8f6b46', 0.84, 0.04);
+  const waterArchBrickMat = getCachedSolidMat('#8c4b3c', 0.82, 0.04);
+  const mullionMat = getCachedSolidMat('#2b343d', 0.42, 0.62);
 
   const wrap = new THREE.Group();
   wrap.position.set(obb.cx, 0, obb.cz);
@@ -359,7 +362,7 @@ export function buildZhaowenLibraryComplex(bGroup, obb, darkPortalMat, stoneBump
     northSlopeTrim.rotation.x = rearNorthTiltX;
     wrap.add(northSlopeTrim);
   }
-  const stoneSeamMat = new THREE.MeshStandardMaterial({ color: '#6b737c', roughness: 0.78 });
+  const stoneSeamMat = getCachedSolidMat('#6b737c', 0.78, 0.04);
   for (const ry of [4.6, 9.2, 13.8, 18.4, 23.0]) {
     const rz = rearNorthZ + (ry / rearApexH) * rearNorthRunZ - 0.08;
     const seam = new THREE.Mesh(new THREE.BoxGeometry(rearW - 1.8, 0.16, 0.16), stoneSeamMat);
@@ -411,8 +414,8 @@ export function buildZhaowenLibraryComplex(bGroup, obb, darkPortalMat, stoneBump
   wrap.add(cleftMesh);
 
   // 东西两端倒三角玻璃幕墙内嵌水平楼层横档（5 层）与竖向铝合金立梃（精确裁切零穿出！）
-  const cleftSpandrelMat = new THREE.MeshStandardMaterial({ color: '#395256', roughness: 0.45, metalness: 0.48 });
-  const cleftMullionMat = new THREE.MeshStandardMaterial({ color: '#cad3d8', roughness: 0.38, metalness: 0.55 });
+  const cleftSpandrelMat = getCachedSolidMat('#395256', 0.45, 0.48);
+  const cleftMullionMat = getCachedSolidMat('#cad3d8', 0.38, 0.55);
   const diagRunZ = rearSouthFootZ - rearApexZ; // 9.1m
   for (const sideSign of [-1, 1]) {
     const ex = sideSign * (cleftHalfW + 0.06);
@@ -466,7 +469,7 @@ export function buildYangzijinWenjinBuilding(bGroup, ring, obb, mats, darkPortal
     bumpScale: 0.04,
     roughness: 0.72,
   }), 2.6, 0.70);
-  const darkBandMat = new THREE.MeshStandardMaterial({ color: '#4c545c', roughness: 0.72 });
+  const darkBandMat = getCachedSolidMat('#4c545c', 0.72, 0.04);
   const glassMat = new THREE.MeshStandardMaterial({
     map: getCurtainWallTexture('#486e82'),
     emissive: '#1b313e',
@@ -553,8 +556,8 @@ export function buildYangzijinSportsCenter(bGroup, obb, darkPortalMat, stoneBump
     bumpScale: 0.05,
     roughness: 0.74,
   }), 3.0, 0.68);
-  const darkSteelMat = new THREE.MeshStandardMaterial({ color: '#454d56', roughness: 0.45, metalness: 0.52 });
-  const roofDarkMat = new THREE.MeshStandardMaterial({ color: '#58626c', roughness: 0.72, metalness: 0.25 });
+  const darkSteelMat = getCachedSolidMat('#454d56', 0.45, 0.52);
+  const roofDarkMat = getCachedSolidMat('#58626c', 0.72, 0.25);
   const glassMat = new THREE.MeshStandardMaterial({
     map: getCurtainWallTexture('#3a5568'),
     emissive: '#14222c',
@@ -664,8 +667,8 @@ export function buildYangzijinCollegeHall(bGroup, ring, obb, mats, darkPortalMat
     roughness: 0.84,
   }), 3.8, 0.72);
   const creamWall = cloneFacadeMat(mats.wallMat, '#e5e0d4', { cellWidth: 2.3, coolRatio: 0.36 });
-  const graniteMat = new THREE.MeshStandardMaterial({ color: '#b8b7b2', roughness: 0.74 });
-  const trimWhiteMat = new THREE.MeshStandardMaterial({ color: '#ece8de', roughness: 0.72 });
+  const graniteMat = getCachedSolidMat('#b8b7b2', 0.74, 0.04);
+  const trimWhiteMat = getCachedSolidMat('#ece8de', 0.72, 0.04);
   const stairGlassMat = new THREE.MeshStandardMaterial({
     map: getCurtainWallTexture('#4a7286'),
     roughness: 0.16,
@@ -761,8 +764,8 @@ export function buildShouxiJingwenLibrary(bGroup, ring, obb, mats, darkPortalMat
   }), 3.8, 0.72);
   const silverGridMat = cloneFacadeMat(mats.wallMat, '#b8bec4', { cellWidth: 2.0, coolRatio: 0.45 });
   const creamArchWall = cloneFacadeMat(mats.wallMat, '#eef0ec', { cellWidth: 2.2, coolRatio: 0.35 });
-  const whiteTrimMat = new THREE.MeshStandardMaterial({ color: '#f0f1ed', roughness: 0.68 });
-  const colGrayMat = new THREE.MeshStandardMaterial({ color: '#9ca2a8', roughness: 0.72 });
+  const whiteTrimMat = getCachedSolidMat('#f0f1ed', 0.68, 0.04);
+  const colGrayMat = getCachedSolidMat('#9ca2a8', 0.72, 0.04);
   const skylightMat = new THREE.MeshStandardMaterial({
     map: getSkylightGridTexture(),
     roughness: 0.12,
@@ -780,40 +783,94 @@ export function buildShouxiJingwenLibrary(bGroup, ring, obb, mats, darkPortalMat
   const W = 45.6;
   const D = 51.4;
 
-  // 1F 深灰横槽基座（0 -> 3.8m）+ 2–4F 乳白主体（3.8 -> 14.4m，四角内切留给通高大圆柱）
+  // 1F 深灰横槽基座（0 -> 3.8m）+ 2–3F 乳白主体（3.8 -> 10.9m）+ 4F 连续乳白光面带（10.9 -> 14.4m，消除拱窗后背方窗冲突）
+  const smooth4fMat = getCachedSolidMat('#eff1ed', 0.72, 0.04);
+  const archFrameMat = getCachedSolidMat('#3c444c', 0.42, 0.38);
+  const archGlassMat = new THREE.MeshStandardMaterial({
+    color: '#546e80',
+    roughness: 0.14,
+    metalness: 0.24,
+    envMapIntensity: 1.75,
+  });
+  const ribSilverMat = getCachedSolidMat('#dce2e6', 0.35, 0.40);
+
   const baseFloor = addUvBox(wrap, 0, 0, W, D, 0, 3.8, darkPlinthMat, mats.roofCapMat, darkPlinthMat, highlightMeshes);
-  const upperBody = addUvBox(wrap, 0, 0, W, D, 3.8, 10.6, creamArchWall, mats.roofCapMat, darkPlinthMat, highlightMeshes);
-  // 2–3F 中段 5 跨银灰瓷砖网格立面镶板（正南 +Z 与东西侧）
-  const silverPanelS = new THREE.Mesh(new THREE.BoxGeometry(28.0, 6.8, 0.35), silverGridMat);
-  silverPanelS.position.set(0, 7.2, D * 0.5 + 0.08);
+  const upperBody = addUvBox(wrap, 0, 0, W, D, 3.8, 7.1, creamArchWall, mats.roofCapMat, darkPlinthMat, highlightMeshes);
+  const fourthFloor = addUvBox(wrap, 0, 0, W, D, 10.9, 3.5, smooth4fMat, mats.roofCapMat, darkPlinthMat, highlightMeshes);
+  const belt34 = new THREE.Mesh(new THREE.BoxGeometry(W + 0.45, 0.28, D + 0.45), whiteTrimMat);
+  belt34.position.set(0, 10.92, 0);
+  belt34.castShadow = true;
+  wrap.add(belt34);
+
+  // 2–3F 中段 5 跨银灰瓷砖网格立面镶板（正南 +Z，严格收于 2–3F 区间）
+  const silverPanelS = new THREE.Mesh(new THREE.BoxGeometry(28.0, 6.9, 0.35), silverGridMat);
+  silverPanelS.position.set(0, 7.35, D * 0.5 + 0.08);
   wrap.add(silverPanelS);
 
-  // 屋顶檐口白框线 + 4 层经典半圆拱顶窗阵列（南面 7 跨 + 东西侧各 7 跨）
+  // 屋顶檐口白框线
   const parapetTop = new THREE.Mesh(new THREE.BoxGeometry(W + 0.8, 0.95, D + 0.8), whiteTrimMat);
   parapetTop.position.set(0, 14.7, 0);
   parapetTop.castShadow = true;
   wrap.add(parapetTop);
+
+  // 4F 标志性四分格半圆拱窗阵列（对照 039敬文图书馆.jpg：深灰外框凹槽 + 横向起拱枋 + 中竖梃 + 浅灰反光玻璃，四面共 28 扇合批为 3 DrawCall）
+  const frameGeos = [];
+  const glassGeos = [];
+  const sillGeos = [];
+
+  const pushArchPart = (list, geo, lx, ly, lz, ry, tx, tz) => {
+    geo.translate(lx, ly, lz);
+    if (ry) geo.rotateY(ry);
+    geo.translate(tx, 0, tz);
+    list.push(geo);
+  };
+
+  const buildArchWindowAt = (ry, tx, tz) => {
+    // 上半圆深灰外框（外半径 1.24m / 内半径 1.05m，凸出墙面 0.15m 形成凹框阴影）
+    const archRingShape = new THREE.Shape();
+    archRingShape.absarc(0, 0, 1.24, 0, Math.PI, false);
+    archRingShape.lineTo(-1.05, 0);
+    archRingShape.absarc(0, 0, 1.05, Math.PI, 0, true);
+    archRingShape.closePath();
+    pushArchPart(
+      frameGeos,
+      new THREE.ExtrudeGeometry(archRingShape, { depth: 0.16, bevelEnabled: false, curveSegments: 14 }),
+      0, 12.60, -0.01, ry, tx, tz
+    );
+    // 左/右竖框、底框
+    pushArchPart(frameGeos, new THREE.BoxGeometry(0.18, 1.18, 0.16), -1.15, 12.01, 0.07, ry, tx, tz);
+    pushArchPart(frameGeos, new THREE.BoxGeometry(0.18, 1.18, 0.16), 1.15, 12.01, 0.07, ry, tx, tz);
+    pushArchPart(frameGeos, new THREE.BoxGeometry(2.48, 0.14, 0.16), 0, 11.46, 0.07, ry, tx, tz);
+    // 横向起拱枋 + 通高竖中梃（划分下 2 方格 + 上 2 四分之一圆格）
+    pushArchPart(frameGeos, new THREE.BoxGeometry(2.26, 0.10, 0.12), 0, 12.60, 0.07, ry, tx, tz);
+    pushArchPart(frameGeos, new THREE.BoxGeometry(0.09, 2.28, 0.12), 0, 12.58, 0.07, ry, tx, tz);
+
+    // 内凹灰蓝反光玻璃（凸出墙面 0.06m，退入深灰外框 0.09m）
+    const archGlassShape = new THREE.Shape();
+    archGlassShape.absarc(0, 0, 1.07, 0, Math.PI, false);
+    archGlassShape.closePath();
+    pushArchPart(
+      glassGeos,
+      new THREE.ExtrudeGeometry(archGlassShape, { depth: 0.06, bevelEnabled: false, curveSegments: 14 }),
+      0, 12.60, 0.0, ry, tx, tz
+    );
+    pushArchPart(glassGeos, new THREE.BoxGeometry(2.14, 1.14, 0.06), 0, 12.03, 0.03, ry, tx, tz);
+
+    // 乳白挑出窗台线脚
+    pushArchPart(sillGeos, new THREE.BoxGeometry(2.64, 0.14, 0.28), 0, 11.35, 0.11, ry, tx, tz);
+  };
+
   for (let i = -3; i <= 3; i += 1) {
-    const ax = i * 5.2;
-    const wRect = new THREE.Mesh(new THREE.BoxGeometry(2.4, 1.5, 0.3), darkPortalMat);
-    wRect.position.set(ax, 12.0, D * 0.5 + 0.12);
-    const wArch = new THREE.Mesh(new THREE.CylinderGeometry(1.2, 1.2, 0.32, 14, 1, false, 0, Math.PI), darkPortalMat);
-    wArch.rotation.z = Math.PI / 2;
-    wArch.rotation.y = Math.PI / 2;
-    wArch.position.set(ax, 12.75, D * 0.5 + 0.12);
-    wrap.add(wRect, wArch);
+    buildArchWindowAt(0, i * 5.2, D * 0.5);
+    buildArchWindowAt(Math.PI, i * 5.2, -D * 0.5);
+    buildArchWindowAt(Math.PI / 2, W * 0.5, i * 6.0);
+    buildArchWindowAt(-Math.PI / 2, -W * 0.5, i * 6.0);
   }
-  for (const xSide of [-1, 1]) {
-    for (let i = -3; i <= 3; i += 1) {
-      const az = i * 6.0;
-      const wRect = new THREE.Mesh(new THREE.BoxGeometry(0.3, 1.5, 2.4), darkPortalMat);
-      wRect.position.set(xSide * (W * 0.5 + 0.12), 12.0, az);
-      const wArch = new THREE.Mesh(new THREE.CylinderGeometry(1.2, 1.2, 0.32, 14, 1, false, 0, Math.PI), darkPortalMat);
-      wArch.rotation.z = Math.PI / 2;
-      wArch.position.set(xSide * (W * 0.5 + 0.12), 12.75, az);
-      wrap.add(wRect, wArch);
-    }
-  }
+  const archFramesMesh = new THREE.Mesh(mergeTexturedGeometries(frameGeos), archFrameMat);
+  archFramesMesh.castShadow = true;
+  const archGlassMesh = new THREE.Mesh(mergeTexturedGeometries(glassGeos), archGlassMat);
+  const archSillsMesh = new THREE.Mesh(mergeTexturedGeometries(sillGeos), whiteTrimMat);
+  wrap.add(archFramesMesh, archGlassMesh, archSillsMesh);
 
   // 四角通高独立 4 层灰色大圆柱（逐层配白色薄环板拉结）
   for (const sx of [-1, 1]) {
@@ -854,27 +911,53 @@ export function buildShouxiJingwenLibrary(bGroup, ring, obb, mats, darkPortalMat
   sign.position.set(portX, 4.15, portZ + 1.66);
   wrap.add(glassEntry, steps, sign);
 
-  // 屋顶中央起坡蓝绿采光玻璃中庭天窗（平行楼身）
+  // 屋顶中央起坡蓝绿采光玻璃中庭天窗（平行楼身 + 银白脊肋与四条斜嵴铝骨）
   const atriumCurb = new THREE.Mesh(new THREE.BoxGeometry(25.0, 1.1, 27.0), whiteTrimMat);
   atriumCurb.position.set(0, 15.0, 0);
   const atriumRoof = createHipRoof(24.0, 26.0, 3.2, skylightMat);
   atriumRoof.position.set(0, 15.55, 0);
-  wrap.add(atriumCurb, atriumRoof);
+  const skyRibGeos = [];
+  const aHL = 12.0 + 0.55;
+  const aHW = 13.0 + 0.55;
+  const aH = 3.2;
+  const aRidgeHalf = Math.max(0.45, aHW - aHL * 0.82); // 沿 Z 向屋脊（aHW > aHL）
+  const mainRidgeRib = new THREE.BoxGeometry(0.28, 0.24, aRidgeHalf * 2 + 0.28);
+  mainRidgeRib.translate(0, 15.55 + aH + 0.04, 0);
+  skyRibGeos.push(mainRidgeRib);
+  const addBeamBetween = (p1, p2, thick = 0.22) => {
+    const v1 = new THREE.Vector3(...p1);
+    const v2 = new THREE.Vector3(...p2);
+    const dir = new THREE.Vector3().subVectors(v2, v1);
+    const len = dir.length();
+    const bg = new THREE.BoxGeometry(thick, thick, len);
+    const quat = new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(0, 0, 1), dir.normalize());
+    bg.applyQuaternion(quat);
+    const mid = v1.add(v2).multiplyScalar(0.5);
+    bg.translate(mid.x, mid.y, mid.z);
+    skyRibGeos.push(bg);
+  };
+  for (const sx of [-1, 1]) {
+    for (const sz of [-1, 1]) {
+      addBeamBetween([0, 15.55 + aH + 0.04, sz * aRidgeHalf], [sx * aHL, 15.55 + 0.05, sz * aHW], 0.24);
+    }
+  }
+  const atriumRibs = new THREE.Mesh(mergeTexturedGeometries(skyRibGeos), ribSilverMat);
+  wrap.add(atriumCurb, atriumRoof, atriumRibs);
 
-  return { bodyMesh: upperBody, highlightMeshes: [baseFloor, upperBody], extraWallMat: creamArchWall, extraWallMats: [silverGridMat] };
+  return { bodyMesh: upperBody, highlightMeshes, extraWallMat: creamArchWall, extraWallMats: [silverGridMat] };
 }
 
 // 6) 瘦西湖 017体育馆（平屋顶白墙框架 + 顶层深灰高窗带 + 正东 +X 红褐色面砖“體 育 館”门楼，修正 90° 朝向与假拱顶）
 export function buildShouxiGym(bGroup, ring, obb, mats, darkPortalMat, stoneBump) {
   const whiteWall = cloneFacadeMat(mats.wallMat, '#e8eae6', { cellWidth: 2.4, coolRatio: 0.38 });
-  const trimMat = new THREE.MeshStandardMaterial({ color: '#eff0ec', roughness: 0.70 });
+  const trimMat = getCachedSolidMat('#eff0ec', 0.70, 0.04);
   const redBrickMat = applyGroundContactAO(new THREE.MeshStandardMaterial({
     map: getStoneTexture('#8d3e34'),
     bumpMap: stoneBump,
     bumpScale: 0.06,
     roughness: 0.82,
   }), 2.0, 0.72);
-  const orangeTrimMat = new THREE.MeshStandardMaterial({ color: '#c4583c', roughness: 0.78 });
+  const orangeTrimMat = getCachedSolidMat('#c4583c', 0.78, 0.04);
   const glassBandMat = new THREE.MeshStandardMaterial({
     map: getCurtainWallTexture('#364954'),
     roughness: 0.16,
@@ -919,10 +1002,10 @@ export function buildShouxiGym(bGroup, ring, obb, mats, darkPortalMat, stoneBump
 // 7) 瘦西湖 025食堂（修正 180° 朝向与 14.9m 穿模：主入口朝正北 -Z + 标志性室外斜跑 2F 大台阶 + 灰白宽横带 + 东北淡绿玻璃楼梯间）
 export function buildShouxiCanteen(bGroup, ring, mats, darkPortalMat, stoneBump) {
   const stripeWall = cloneFacadeMat(mats.wallMat, '#dfe2e0', { cellWidth: 2.2, coolRatio: 0.4 });
-  const bandGrayMat = new THREE.MeshStandardMaterial({ color: '#838a90', roughness: 0.80 });
-  const bandCreamMat = new THREE.MeshStandardMaterial({ color: '#ecebe4', roughness: 0.76 });
-  const stepRedMat = new THREE.MeshStandardMaterial({ color: '#9c4c3e', roughness: 0.86 });
-  const railSteelMat = new THREE.MeshStandardMaterial({ color: '#cfd6dc', roughness: 0.3, metalness: 0.72 });
+  const bandGrayMat = getCachedSolidMat('#838a90', 0.80, 0.04);
+  const bandCreamMat = getCachedSolidMat('#ecebe4', 0.76, 0.04);
+  const stepRedMat = getCachedSolidMat('#9c4c3e', 0.86, 0.04);
+  const railSteelMat = getCachedSolidMat('#cfd6dc', 0.3, 0.72);
   const greenGlassMat = new THREE.MeshStandardMaterial({
     map: getCurtainWallTexture('#5a9284'),
     roughness: 0.14,
@@ -1002,7 +1085,7 @@ export function buildShouxiChemistryHall(bGroup, ring, obb, mats, darkPortalMat,
     roughness: 0.88,
   }), 3.6, 0.72);
   const creamClassicWall = cloneFacadeMat(mats.wallMat, '#e5dfcf', { cellWidth: 2.3, coolRatio: 0.25 });
-  const whiteClassicMat = new THREE.MeshStandardMaterial({ color: '#f0ede3', roughness: 0.72 });
+  const whiteClassicMat = getCachedSolidMat('#f0ede3', 0.72, 0.04);
   const tealStairMat = new THREE.MeshStandardMaterial({
     map: getCurtainWallTexture('#4a8e88'),
     roughness: 0.14,
@@ -1069,16 +1152,16 @@ export function buildShouxiChemistryHall(bGroup, ring, obb, mats, darkPortalMat,
 
 // 9) 瘦西湖 022文科楼 & 023理科楼（姊妹青砖红瓦外廊教学楼：恢复双红瓦四坡屋顶 + 南向 2–3F 花瓶栏杆外廊 + 居中 3F 穿堂门楼）
 export function buildShouxiTwinBrickHall(bGroup, ring, obb, mats, darkPortalMat, roofPbr, { label = '文 科 楼', railColor = '#f0eee8' }) {
-  const redTileMat = new THREE.MeshStandardMaterial({
+  const redTileMat = applyRoofSnow(new THREE.MeshStandardMaterial({
     map: getRoofTexture('#b54b38'),
     bumpMap: roofPbr.bumpMap,
     bumpScale: 0.09,
     roughnessMap: roofPbr.roughnessMap,
     roughness: 0.86,
-  });
+  }), { minUp: 0.44, maxUp: 0.82, strength: 0.96 });
   const brickWall = cloneFacadeMat(mats.wallMat, '#7c848c', { cellWidth: 2.2, coolRatio: 0.2 });
   const railMat = new THREE.MeshStandardMaterial({ color: railColor, roughness: 0.76 });
-  const trimWhite = new THREE.MeshStandardMaterial({ color: '#ecebe4', roughness: 0.74 });
+  const trimWhite = getCachedSolidMat('#ecebe4', 0.74, 0.04);
 
   const part = createExtrudedPart(ring, null, 0.72, 10.8, { ...mats, wallMat: brickWall });
   bGroup.add(part.plinthMesh, part.bodyMesh);
@@ -1131,8 +1214,8 @@ export function buildShouxiTwinBrickHall(bGroup, ring, obb, mats, darkPortalMat,
 // 10) 瘦西湖 065教育科学院（修正为实景 3 层 11.8m 暖水泥灰古典立面 + 3F 半圆拱顶窗阵列 + 正南居中 3 跨方柱入口门厅与红石台阶）
 export function buildShouxiEduScienceHall(bGroup, ring, obb, mats, darkPortalMat, stoneBump) {
   const warmGrayWall = cloneFacadeMat(mats.wallMat, '#bbb9b2', { cellWidth: 2.3, coolRatio: 0.24 });
-  const stuccoTrim = new THREE.MeshStandardMaterial({ color: '#cdcbc4', roughness: 0.78 });
-  const redStepMat = new THREE.MeshStandardMaterial({ color: '#9c5244', roughness: 0.84 });
+  const stuccoTrim = getCachedSolidMat('#cdcbc4', 0.78, 0.04);
+  const redStepMat = getCachedSolidMat('#9c5244', 0.84, 0.04);
 
   const H = 11.8;
   const part = createExtrudedPart(ring, null, 0.8, H, { ...mats, wallMat: warmGrayWall });
@@ -1199,8 +1282,8 @@ export function buildYangzijinRunyuanCanteen(bGroup, ring, obb, mats, darkPortal
     roughness: 0.82,
     metalness: 0.04,
   }), 2.2, 0.72);
-  const whiteConcreteMat = new THREE.MeshStandardMaterial({ color: '#ecebe6', roughness: 0.70 });
-  const stepStoneMat = new THREE.MeshStandardMaterial({ color: '#9c9992', roughness: 0.86 });
+  const whiteConcreteMat = getCachedSolidMat('#ecebe6', 0.70, 0.04);
+  const stepStoneMat = getCachedSolidMat('#9c9992', 0.86, 0.04);
   const diningGlassMat = new THREE.MeshStandardMaterial({
     map: getCurtainWallTexture('#486b7e'),
     emissive: '#283d4a',
@@ -1221,8 +1304,8 @@ export function buildYangzijinRunyuanCanteen(bGroup, ring, obb, mats, darkPortal
     metalness: 0.38,
     envMapIntensity: 1.9,
   });
-  const railMat = new THREE.MeshStandardMaterial({ color: '#d5dde4', roughness: 0.34, metalness: 0.68 });
-  const bannerRedMat = new THREE.MeshStandardMaterial({ color: '#c02d28', roughness: 0.74 });
+  const railMat = getCachedSolidMat('#d5dde4', 0.34, 0.68);
+  const bannerRedMat = getCachedSolidMat('#c02d28', 0.74, 0.04);
 
   const H2 = 8.2; // 估算：二层弧形柱廊主体高 8.2m，三层退台高至 11.4m
   const part = createExtrudedPart(ring, null, 0.72, H2, { ...mats, wallMat: plasterWall });
@@ -1366,16 +1449,16 @@ export function buildYangzijinJinyuanCanteen(bGroup, ring, obb, mats, darkPortal
     metalness: 0.50,
     envMapIntensity: 2.0,
   });
-  const mullionMat = new THREE.MeshStandardMaterial({ color: '#333d46', roughness: 0.42, metalness: 0.60 });
-  const steelMat = new THREE.MeshStandardMaterial({ color: '#dce2e8', roughness: 0.34, metalness: 0.72 });
-  const stepMat = new THREE.MeshStandardMaterial({ color: '#8f9397', roughness: 0.86 });
+  const mullionMat = getCachedSolidMat('#333d46', 0.42, 0.60);
+  const steelMat = getCachedSolidMat('#dce2e8', 0.34, 0.72);
+  const stepMat = getCachedSolidMat('#8f9397', 0.86, 0.04);
   const roofDeckMat = new THREE.MeshStandardMaterial({
     map: getSkylightGridTexture(),
     color: '#c2c8ce',
     roughness: 0.60,
     metalness: 0.18,
   });
-  const bannerRedMat = new THREE.MeshStandardMaterial({ color: '#be2d28', roughness: 0.75 });
+  const bannerRedMat = getCachedSolidMat('#be2d28', 0.75, 0.04);
 
   const H = 11.4; // 估算：3 层高挑空现代食堂高 11.4m
   const part = createExtrudedPart(ring, null, 0.72, H, { ...mats, wallMat: creamWall });
@@ -1513,8 +1596,8 @@ export function buildYangzijinWencuiBuilding(bGroup, ring, obb, mats, darkPortal
     roughness: 0.84,
     metalness: 0.04,
   }), 2.4, 0.72);
-  const offWhiteTrimMat = new THREE.MeshStandardMaterial({ color: '#e5e3dc', roughness: 0.70 });
-  const stepStoneMat = new THREE.MeshStandardMaterial({ color: '#96928c', roughness: 0.86 });
+  const offWhiteTrimMat = getCachedSolidMat('#e5e3dc', 0.70, 0.04);
+  const stepStoneMat = getCachedSolidMat('#96928c', 0.86, 0.04);
   const glassMat = new THREE.MeshStandardMaterial({
     map: getCurtainWallTexture('#4a6e82'),
     emissive: '#223846',
@@ -1523,8 +1606,8 @@ export function buildYangzijinWencuiBuilding(bGroup, ring, obb, mats, darkPortal
     metalness: 0.46,
     envMapIntensity: 1.85,
   });
-  const roofGrayMat = new THREE.MeshStandardMaterial({ color: '#788088', roughness: 0.82 });
-  const railMat = new THREE.MeshStandardMaterial({ color: '#d5dde4', roughness: 0.36, metalness: 0.65 });
+  const roofGrayMat = getCachedSolidMat('#788088', 0.82, 0.04);
+  const railMat = getCachedSolidMat('#d5dde4', 0.36, 0.65);
 
   const plinthShape = shapeFromRing(ring);
   const plinthGeo = new THREE.ExtrudeGeometry(plinthShape, { depth: 0.68, bevelEnabled: false, curveSegments: 1 });
@@ -1687,7 +1770,7 @@ export function buildYangzijinDuxingBuilding(bGroup, ring, obb, mats, darkPortal
     roughness: 0.72,
     metalness: 0.04,
   }), 2.4, 0.72);
-  const darkMullionMat = new THREE.MeshStandardMaterial({ color: '#39414a', roughness: 0.48, metalness: 0.55 });
+  const darkMullionMat = getCachedSolidMat('#39414a', 0.48, 0.55);
   const curtainGlassMat = new THREE.MeshStandardMaterial({
     map: getCurtainWallTexture('#466c7e'),
     emissive: '#1e3542',
@@ -1696,7 +1779,7 @@ export function buildYangzijinDuxingBuilding(bGroup, ring, obb, mats, darkPortal
     metalness: 0.50,
     envMapIntensity: 2.0,
   });
-  const plinthMat = new THREE.MeshStandardMaterial({ color: '#7e8286', roughness: 0.86 });
+  const plinthMat = getCachedSolidMat('#7e8286', 0.86, 0.04);
 
   const H = 18.0; // 5F 现代学院合院大楼
   const part = createExtrudedPart(ring, null, 0.72, H, { ...mats, wallMat: stoneGridWall, plinthMat });
@@ -1812,28 +1895,28 @@ export function buildYangzijinDuxingBuilding(bGroup, ring, obb, mats, darkPortal
 // - 南侧紧邻玻璃厅西侧：双跑深炭灰花岗岩露天大台阶爬升至上台地 + 阶梯石护墙 + 红底黄字导向牌“← 东苑餐厅”。
 export function buildShouxiDongyuanCanteen(bGroup, ring, obb, mats, darkPortalMat, stoneBump) {
   const tileWallMat = cloneFacadeMat(mats.wallMat, '#cfd4d6', { cellWidth: 2.2, coolRatio: 0.45 });
-  const roofCharcoalMat = new THREE.MeshStandardMaterial({ color: '#565658', roughness: 0.88, metalness: 0.05 });
-  const parapetGrayMat = new THREE.MeshStandardMaterial({ color: '#8a8785', roughness: 0.80 });
-  const concreteEaveMat = new THREE.MeshStandardMaterial({ color: '#cac8c3', roughness: 0.76, metalness: 0.04 });
+  const roofCharcoalMat = getCachedSolidMat('#565658', 0.88, 0.05);
+  const parapetGrayMat = getCachedSolidMat('#8a8785', 0.80, 0.04);
+  const concreteEaveMat = getCachedSolidMat('#cac8c3', 0.76, 0.04);
   const blueBrickBaseMat = applyGroundContactAO(new THREE.MeshStandardMaterial({
     map: getStoneTexture('#585f66'),
     bumpMap: stoneBump,
     bumpScale: 0.07,
     roughness: 0.88,
   }), 1.6, 0.72);
-  const darkGraniteMat = new THREE.MeshStandardMaterial({ color: '#4c5156', roughness: 0.84 });
-  const creamStoneMat = new THREE.MeshStandardMaterial({ color: '#dfdcd3', roughness: 0.74 });
-  const frameDarkMat = new THREE.MeshStandardMaterial({ color: '#34383d', roughness: 0.46, metalness: 0.45 });
-  const woodDoorMat = new THREE.MeshStandardMaterial({ color: '#5c3422', roughness: 0.72 });
-  const carpetRedMat = new THREE.MeshStandardMaterial({ color: '#b42b24', roughness: 0.88 });
-  const vineGreenMat = new THREE.MeshStandardMaterial({ color: '#3b733e', roughness: 0.86 });
+  const darkGraniteMat = getCachedSolidMat('#4c5156', 0.84, 0.04);
+  const creamStoneMat = getCachedSolidMat('#dfdcd3', 0.74, 0.04);
+  const frameDarkMat = getCachedSolidMat('#34383d', 0.46, 0.45);
+  const woodDoorMat = getCachedSolidMat('#5c3422', 0.72, 0.04);
+  const carpetRedMat = getCachedSolidMat('#b42b24', 0.88, 0.04);
+  const vineGreenMat = getCachedSolidMat('#3b733e', 0.86, 0.04);
   const lanternRedMat = new THREE.MeshStandardMaterial({
     color: '#d93025',
     emissive: '#ef4424',
     emissiveIntensity: 0.48,
     roughness: 0.36,
   });
-  const lanternGoldMat = new THREE.MeshStandardMaterial({ color: '#d9a844', roughness: 0.42, metalness: 0.45 });
+  const lanternGoldMat = getCachedSolidMat('#d9a844', 0.42, 0.45);
   const clearGlassMat = new THREE.MeshStandardMaterial({
     map: getCurtainWallTexture('#88b2c4'),
     roughness: 0.10,

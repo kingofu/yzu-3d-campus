@@ -15,23 +15,25 @@ import {
 import {
   addUvBox,
   applyGroundContactAO,
+  applyRoofSnow,
   cloneFacadeMat,
   createExtrudedPart,
   createHipRoof,
   createPerimeterBand,
   createSignMesh,
   shapeFromRing,
+  getCachedSolidMat,
 } from './hero-helpers.js';
 
 function makeBrickRedRoofMat(roofPbr, color = '#b84838') {
-  return new THREE.MeshStandardMaterial({
+  return applyRoofSnow(new THREE.MeshStandardMaterial({
     map: getRoofTexture(color),
     bumpMap: roofPbr.bumpMap,
     bumpScale: 0.09,
     roughnessMap: roofPbr.roughnessMap,
     roughness: 0.85,
     metalness: 0.05,
-  });
+  }), { minUp: 0.44, maxUp: 0.82, strength: 0.96 });
 }
 
 function makeTealGlassMat(tint = '#458a94', emissive = '#1c4249') {
@@ -62,8 +64,8 @@ export function buildHehuachiMainTowerComplex(bGroup, ring, mats, darkPortalMat,
     roughness: 0.72,
     metalness: 0.08,
   }), 2.6, 0.72);
-  const creamTrimMat = new THREE.MeshStandardMaterial({ color: '#e3dfd5', roughness: 0.74 });
-  const silverMetalMat = new THREE.MeshStandardMaterial({ color: '#c4cbd0', roughness: 0.3, metalness: 0.75 });
+  const creamTrimMat = getCachedSolidMat('#e3dfd5', 0.74, 0.04);
+  const silverMetalMat = getCachedSolidMat('#c4cbd0', 0.3, 0.75);
   const coolCreamWall = cloneFacadeMat(mats.wallMat, '#e6e3da', { cellWidth: 2.4, coolRatio: 0.35 });
 
   // 全楼 1.65m 粗凿蘑菇石基座（严格沿 48 顶点实测轮廓）
@@ -261,10 +263,10 @@ export function buildHehuachiYifuLibrary(bGroup, ring, mats, darkPortalMat, roof
     metalness: 0.08,
   }), 2.6, 0.74);
   const creamGridWall = cloneFacadeMat(mats.wallMat, '#dcd8cd', { cellWidth: 2.2, coolRatio: 0.4 });
-  const creamTrimMat = new THREE.MeshStandardMaterial({ color: '#e5e1d6', roughness: 0.72 });
-  const darkBaseMat = new THREE.MeshStandardMaterial({ color: '#5c5a57', roughness: 0.88 });
+  const creamTrimMat = getCachedSolidMat('#e5e1d6', 0.72, 0.04);
+  const darkBaseMat = getCachedSolidMat('#5c5a57', 0.88, 0.04);
   const tealGlassMat = makeTealGlassMat('#438791', '#1a3f46');
-  const silverRailMat = new THREE.MeshStandardMaterial({ color: '#d0d5d8', roughness: 0.35, metalness: 0.68 });
+  const silverRailMat = getCachedSolidMat('#d0d5d8', 0.35, 0.68);
 
   // 底层基座严格沿 36 顶点实测轮廓
   const plinthShape = shapeFromRing(ring);
@@ -431,7 +433,7 @@ export function buildHehuachiActivityCenter(bGroup, ring, mats, darkPortalMat, r
     metalness: 0.06,
     envMapIntensity: 1.2,
   }), 2.6, 0.66, { interiorMapping: true, cellWidth: 2.2, coolRatio: 0.42 });
-  const trimWhiteMat = new THREE.MeshStandardMaterial({ color: '#eceee9', roughness: 0.68 });
+  const trimWhiteMat = getCachedSolidMat('#eceee9', 0.68, 0.04);
   const amberGraniteMat = applyGroundContactAO(new THREE.MeshStandardMaterial({
     map: getStoneTexture('#a67c5a'),
     bumpMap: stoneBump,
@@ -439,7 +441,7 @@ export function buildHehuachiActivityCenter(bGroup, ring, mats, darkPortalMat, r
     roughness: 0.65,
     metalness: 0.08,
   }), 2.4, 0.72);
-  const darkBaseMat = new THREE.MeshStandardMaterial({ color: '#6b6d6c', roughness: 0.88 });
+  const darkBaseMat = getCachedSolidMat('#6b6d6c', 0.88, 0.04);
   const tealGlassMat = makeTealGlassMat('#438791', '#1a3f46');
 
   const plinthShape = shapeFromRing(ring);
@@ -531,7 +533,7 @@ export function buildHehuachiActivityCenter(bGroup, ring, mats, darkPortalMat, r
 export function buildHehuachiAdminBuilding(bGroup, ring, mats, darkPortalMat, roofPbr, stoneBump) {
   const redTileMat = makeBrickRedRoofMat(roofPbr, '#bd4c3a');
   const wallWhite = cloneFacadeMat(mats.wallMat, '#e6e4dc', { cellWidth: 2.2, coolRatio: 0.42 });
-  const trimWhiteMat = new THREE.MeshStandardMaterial({ color: '#eceae2', roughness: 0.70 });
+  const trimWhiteMat = getCachedSolidMat('#eceae2', 0.70, 0.04);
   const plinthMat = applyGroundContactAO(new THREE.MeshStandardMaterial({
     map: getStoneTexture('#7a7c7d'),
     bumpMap: stoneBump,
@@ -570,7 +572,7 @@ export function buildHehuachiAdminBuilding(bGroup, ring, mats, darkPortalMat, ro
     wrap.add(mV);
   }
   // 酒红色立体方框校徽（3D 红色外框 + 透明底菱形金徽，位于 3–4F 高处清晰可见）
-  const crimsonFrameMat = new THREE.MeshStandardMaterial({ color: '#9a2a28', roughness: 0.45, metalness: 0.2 });
+  const crimsonFrameMat = getCachedSolidMat('#9a2a28', 0.45, 0.2);
   const emblemBackdrop = new THREE.Mesh(new THREE.BoxGeometry(0.35, 6.4, 6.4), crimsonFrameMat);
   emblemBackdrop.position.set(5.45, 12.6, -0.2);
   const emblemPlane = createSignMesh('扬大', 'yzu_emblem', 6.8, 6.8, { transparent: true });
@@ -679,8 +681,8 @@ export function buildHehuachiGymComplex(bGroup, ring, mats, darkPortalMat, stone
     envMapIntensity: 1.4,
   });
   const curtainMat = makeTealGlassMat('#334c5c', '#14222c');
-  const concreteBleacherMat = new THREE.MeshStandardMaterial({ color: '#cfd3d4', roughness: 0.86 });
-  const railMat = new THREE.MeshStandardMaterial({ color: '#dfe3e6', roughness: 0.5, metalness: 0.4 });
+  const concreteBleacherMat = getCachedSolidMat('#cfd3d4', 0.86, 0.04);
+  const railMat = getCachedSolidMat('#dfe3e6', 0.5, 0.4);
 
   // 局部坐标系对齐体育馆轴线（西主馆+东看台整体倾角 -3.6°）
   const wrap = new THREE.Group();
@@ -828,9 +830,9 @@ export function buildHehuachiCenterCanteen(bGroup, ring, obb, mats, darkPortalMa
     roughness: 0.68,
     metalness: 0.04,
   }), 2.4, 0.72);
-  const grayBandMat = new THREE.MeshStandardMaterial({ color: '#aeb5bc', roughness: 0.74 });
-  const redStepMat = new THREE.MeshStandardMaterial({ color: '#94483c', roughness: 0.84 });
-  const redCrownMat = new THREE.MeshStandardMaterial({ color: '#a04b3e', roughness: 0.78 });
+  const grayBandMat = getCachedSolidMat('#aeb5bc', 0.74, 0.04);
+  const redStepMat = getCachedSolidMat('#94483c', 0.84, 0.04);
+  const redCrownMat = getCachedSolidMat('#a04b3e', 0.78, 0.04);
   const glassMat = new THREE.MeshStandardMaterial({
     map: getCurtainWallTexture('#4a6e80'),
     emissive: '#223644',
@@ -845,8 +847,8 @@ export function buildHehuachiCenterCanteen(bGroup, ring, obb, mats, darkPortalMa
     metalness: 0.35,
     envMapIntensity: 1.7,
   });
-  const steelMat = new THREE.MeshStandardMaterial({ color: '#d8dfe6', roughness: 0.34, metalness: 0.72 });
-  const curtainRedMat = new THREE.MeshStandardMaterial({ color: '#b5282b', roughness: 0.76 });
+  const steelMat = getCachedSolidMat('#d8dfe6', 0.34, 0.72);
+  const curtainRedMat = getCachedSolidMat('#b5282b', 0.76, 0.04);
 
   const H = 8.8; // 估算：二层高大餐厅主体 8.8m，三层退台天窗冠顶 11.8m
   const part = createExtrudedPart(ring, null, 0.72, H, { ...mats, wallMat: whiteTileWall });

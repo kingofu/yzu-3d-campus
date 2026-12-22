@@ -3,6 +3,22 @@ import * as THREE from 'three';
 import { BUILDING_PALETTES } from './config.js';
 
 const textureCache = new Map();
+const staticTexLoader = new THREE.TextureLoader();
+
+// 加载离线预压的 Poly Haven CC0 .webp PBR 贴图（零启动 Canvas 阻塞，共享标记避免切校区释放）
+export function loadStaticPbrTexture(url, { repeatX = 1, repeatY = 1, srgb = false } = {}) {
+  const key = `static:${url}:${repeatX}:${repeatY}:${srgb ? 1 : 0}`;
+  if (textureCache.has(key)) return textureCache.get(key);
+  const tex = staticTexLoader.load(url);
+  tex.wrapS = THREE.RepeatWrapping;
+  tex.wrapT = THREE.RepeatWrapping;
+  tex.repeat.set(repeatX, repeatY);
+  tex.anisotropy = 4;
+  tex.colorSpace = srgb ? THREE.SRGBColorSpace : THREE.NoColorSpace;
+  tex.userData.shared = true;
+  textureCache.set(key, tex);
+  return tex;
+}
 
 function configureTexture(canvas, { repeatX = 1, repeatY = 1, srgb = true } = {}) {
   const tex = new THREE.CanvasTexture(canvas);
@@ -344,157 +360,24 @@ export function getRoofTexture(baseColor = '#b35338') {
   return tex;
 }
 
-// 校园草坪与大地肌理纹理
+// 校园草坪与大地肌理纹理（Poly Haven CC0 leafy_grass.webp，免冷启动主线程绘制）
 export function getGroundTexture() {
-  if (textureCache.has('ground')) return textureCache.get('ground');
-  const canvas = document.createElement('canvas');
-  canvas.width = 512;
-  canvas.height = 512;
-  const ctx = canvas.getContext('2d');
-  ctx.fillStyle = '#b4cc99';
-  ctx.fillRect(0, 0, 512, 512);
-
-  // 无缝多尺度草地生态色斑（环绕绘制避免拼接缝）
-  const drawWrapCircle = (x, y, r, fill) => {
-    ctx.fillStyle = fill;
-    for (const ox of [-512, 0, 512]) {
-      for (const oy of [-512, 0, 512]) {
-        if (x + ox + r < 0 || x + ox - r > 512 || y + oy + r < 0 || y + oy - r > 512) continue;
-        ctx.beginPath();
-        ctx.arc(x + ox, y + oy, r, 0, Math.PI * 2);
-        ctx.fill();
-      }
-    }
-  };
-  for (let i = 0; i < 180; i += 1) {
-    const x = (i * 131 + (i % 13) * 37) % 512;
-    const y = (i * 89 + (i % 17) * 29) % 512;
-    const r = 16 + (i % 24);
-    const fill = i % 3 === 0
-      ? 'rgba(92, 138, 72, 0.14)'
-      : i % 3 === 1
-        ? 'rgba(204, 222, 168, 0.15)'
-        : 'rgba(128, 166, 94, 0.12)';
-    drawWrapCircle(x, y, r, fill);
-  }
-  // 细密草叶短簇笔触与微量暖色落叶点缀
-  for (let i = 0; i < 4200; i += 1) {
-    const x = (i * 73 + (i % 19) * 23) % 512;
-    const y = (i * 47 + (i % 23) * 17) % 512;
-    const len = 3 + (i % 5);
-    ctx.fillStyle = i % 19 === 0
-      ? 'rgba(182, 168, 114, 0.22)'
-      : i % 3 === 0
-        ? 'rgba(72, 118, 58, 0.22)'
-        : 'rgba(218, 234, 186, 0.19)';
-    ctx.fillRect(x, y, 2, len);
-  }
-  const tex = configureTexture(canvas, { repeatX: 28, repeatY: 28, srgb: true });
-  textureCache.set('ground', tex);
-  return tex;
+  return loadStaticPbrTexture('./assets/textures/grass_diff.webp', { repeatX: 28, repeatY: 28, srgb: true });
 }
 
-// 校园大地与绿地细密草绒微凹凸法线贴图（人视漫步低视角增强草坪颗粒质感）
+// 校园大地与绿地细密草绒微凹凸贴图
 export function getGroundBumpMap() {
-  if (textureCache.has('groundBump')) return textureCache.get('groundBump');
-  const canvas = document.createElement('canvas');
-  canvas.width = 512;
-  canvas.height = 512;
-  const ctx = canvas.getContext('2d');
-  ctx.fillStyle = '#808080';
-  ctx.fillRect(0, 0, 512, 512);
-  for (let i = 0; i < 5600; i += 1) {
-    const x = (i * 61 + (i % 17) * 29) % 512;
-    const y = (i * 43 + (i % 19) * 31) % 512;
-    const v = i % 2 === 0 ? 158 + (i % 48) : 96 - (i % 38);
-    ctx.fillStyle = `rgb(${v},${v},${v})`;
-    ctx.fillRect(x, y, 2, 3 + (i % 4));
-  }
-  const tex = configureTexture(canvas, { repeatX: 28, repeatY: 28, srgb: false });
-  textureCache.set('groundBump', tex);
-  return tex;
+  return loadStaticPbrTexture('./assets/textures/grass_bump.webp', { repeatX: 28, repeatY: 28, srgb: false });
 }
 
-// 绿地与中轴草坪纹理（含柔和正弦修剪条纹与细密草簇层次）
+// 绿地与中轴草坪纹理
 export function getLawnTexture() {
-  if (textureCache.has('lawn')) return textureCache.get('lawn');
-  const canvas = document.createElement('canvas');
-  canvas.width = 512;
-  canvas.height = 512;
-  const ctx = canvas.getContext('2d');
-  ctx.fillStyle = '#6da65a';
-  ctx.fillRect(0, 0, 512, 512);
-
-  // 柔和修剪草坪条带（无生硬硬边）
-  for (let y = 0; y < 512; y += 4) {
-    const wave = Math.sin((y / 512) * Math.PI * 8);
-    ctx.fillStyle = wave >= 0
-      ? `rgba(148, 202, 114, ${(wave * 0.16).toFixed(3)})`
-      : `rgba(54, 108, 48, ${(-wave * 0.14).toFixed(3)})`;
-    ctx.fillRect(0, y, 512, 4);
-  }
-  for (let i = 0; i < 120; i += 1) {
-    const x = (i * 137 + (i % 11) * 41) % 512;
-    const y = (i * 97 + (i % 13) * 31) % 512;
-    const r = 10 + (i % 18);
-    ctx.fillStyle = i % 2 === 0 ? 'rgba(168, 212, 132, 0.10)' : 'rgba(48, 96, 46, 0.10)';
-    ctx.beginPath();
-    ctx.arc(x, y, r, 0, Math.PI * 2);
-    ctx.fill();
-  }
-  for (let i = 0; i < 4200; i += 1) {
-    const x = (i * 67 + (i % 13) * 23) % 512;
-    const y = (i * 43 + (i % 17) * 19) % 512;
-    ctx.fillStyle = i % 3 === 0
-      ? 'rgba(176, 220, 140, 0.24)'
-      : i % 3 === 1
-        ? 'rgba(52, 98, 48, 0.22)'
-        : 'rgba(124, 174, 92, 0.18)';
-    ctx.fillRect(x, y, 2, 4);
-  }
-  const tex = configureTexture(canvas, { repeatX: 1, repeatY: 1, srgb: true });
-  textureCache.set('lawn', tex);
-  return tex;
+  return loadStaticPbrTexture('./assets/textures/grass_diff.webp', { repeatX: 4, repeatY: 4, srgb: true });
 }
 
-// 石材广场与中轴步行道铺装纹理（清晰花岗岩地砖拼缝，远近视角均不糊成纯色）
+// 石材广场与中轴步行道铺装纹理（Poly Haven CC0 concrete_pavement_02.webp）
 export function getPlazaTexture() {
-  if (textureCache.has('plaza')) return textureCache.get('plaza');
-  const canvas = document.createElement('canvas');
-  canvas.width = 256;
-  canvas.height = 256;
-  const ctx = canvas.getContext('2d');
-  ctx.fillStyle = '#d8d2c6';
-  ctx.fillRect(0, 0, 256, 256);
-
-  const step = 64;
-  const tones = ['#e2ddd2', '#d7d1c4', '#ded8cc', '#cec7b9'];
-  for (let gy = 0; gy < 4; gy += 1) {
-    for (let gx = 0; gx < 4; gx += 1) {
-      const x = gx * step;
-      const y = gy * step;
-      ctx.fillStyle = tones[(gx * 3 + gy * 5) % tones.length];
-      ctx.fillRect(x + 2, y + 2, step - 4, step - 4);
-      ctx.fillStyle = 'rgba(255, 255, 255, 0.28)';
-      ctx.fillRect(x + 2, y + 2, step - 4, 2);
-      ctx.fillRect(x + 2, y + 2, 2, step - 4);
-    }
-  }
-  for (let i = 0; i < 900; i += 1) {
-    const x = (i * 53) % 256;
-    const y = (i * 37) % 256;
-    ctx.fillStyle = i % 2 === 0 ? 'rgba(90, 84, 76, 0.08)' : 'rgba(255, 255, 255, 0.10)';
-    ctx.fillRect(x, y, 2, 2);
-  }
-  ctx.strokeStyle = 'rgba(88, 82, 74, 0.45)';
-  ctx.lineWidth = 3;
-  for (let i = 0; i <= 256; i += step) {
-    ctx.beginPath(); ctx.moveTo(i, 0); ctx.lineTo(i, 256); ctx.stroke();
-    ctx.beginPath(); ctx.moveTo(0, i); ctx.lineTo(256, i); ctx.stroke();
-  }
-  const tex = configureTexture(canvas, { repeatX: 1, repeatY: 1, srgb: true });
-  textureCache.set('plaza', tex);
-  return tex;
+  return loadStaticPbrTexture('./assets/textures/plaza_diff.webp', { repeatX: 1, repeatY: 1, srgb: true });
 }
 
 // 平屋顶浅灰建筑保护层与伸缩分格纹理（避免现代大楼呈现纯黑平板）
@@ -634,29 +517,6 @@ export function getRoadTexture(kind = 'main') {
   }
   const tex = configureTexture(canvas, { repeatX: 1, repeatY: 1, srgb: true });
   textureCache.set(key, tex);
-  return tex;
-}
-
-// 水面波纹起伏纹理
-export function getWaterBumpTexture() {
-  if (textureCache.has('waterBump')) return textureCache.get('waterBump');
-  const canvas = document.createElement('canvas');
-  canvas.width = 256;
-  canvas.height = 256;
-  const ctx = canvas.getContext('2d');
-  ctx.fillStyle = '#808080';
-  ctx.fillRect(0, 0, 256, 256);
-
-  for (let y = 0; y < 256; y += 8) {
-    for (let x = 0; x < 256; x += 8) {
-      const v = Math.sin(x * 0.098 + Math.cos(y * 0.073) * 1.4) * 0.5 + Math.cos(y * 0.147) * 0.5;
-      const c = Math.round(128 + v * 52);
-      ctx.fillStyle = `rgb(${c},${c},${c})`;
-      ctx.fillRect(x, y, 8, 8);
-    }
-  }
-  const tex = configureTexture(canvas, { repeatX: 5, repeatY: 5, srgb: false });
-  textureCache.set('waterBump', tex);
   return tex;
 }
 
@@ -828,7 +688,7 @@ export function getCurtainWallTexture(tintHex = '#46848c') {
   return tex;
 }
 
-// 敬文图书馆屋顶采光中庭玻璃格栅纹理（对照官方 2.5D 地图屋顶标志性超大采光玻璃顶）
+// 敬文图书馆屋顶采光中庭玻璃格栅纹理（无缝平铺，对照官方 2.5D 地图屋顶标志性超大采光玻璃顶）
 export function getSkylightGridTexture() {
   if (textureCache.has('skylight')) return textureCache.get('skylight');
   const canvas = document.createElement('canvas');
@@ -836,20 +696,23 @@ export function getSkylightGridTexture() {
   canvas.height = 256;
   const ctx = canvas.getContext('2d');
   const grad = ctx.createLinearGradient(0, 0, 256, 256);
-  grad.addColorStop(0, '#8cc4d8');
-  grad.addColorStop(0.5, '#6aa9c2');
-  grad.addColorStop(1, '#9cd0e0');
+  grad.addColorStop(0, '#88c0d6');
+  grad.addColorStop(0.5, '#68a6c0');
+  grad.addColorStop(1, '#88c0d6');
   ctx.fillStyle = grad;
   ctx.fillRect(0, 0, 256, 256);
-  ctx.strokeStyle = '#eef4f6';
-  ctx.lineWidth = 5;
+  // 细微玻璃斜向天光反光带（无缝循环）
+  ctx.fillStyle = 'rgba(225, 244, 250, 0.14)';
+  ctx.fillRect(0, 0, 256, 256);
+  ctx.strokeStyle = '#e8f1f5';
+  ctx.lineWidth = 4;
   for (let i = 0; i <= 256; i += 32) {
     ctx.beginPath(); ctx.moveTo(i, 0); ctx.lineTo(i, 256); ctx.stroke();
     ctx.beginPath(); ctx.moveTo(0, i); ctx.lineTo(256, i); ctx.stroke();
   }
   const tex = configureTexture(canvas, { repeatX: 1, repeatY: 1, srgb: true });
-  tex.wrapS = THREE.ClampToEdgeWrapping;
-  tex.wrapT = THREE.ClampToEdgeWrapping;
+  tex.wrapS = THREE.RepeatWrapping;
+  tex.wrapT = THREE.RepeatWrapping;
   textureCache.set('skylight', tex);
   return tex;
 }
@@ -1152,13 +1015,56 @@ export function getSignTexture(text = '扬州大学', style = 'granite_gold') {
   const key = `sign:${text}:${style}`;
   if (textureCache.has(key)) return textureCache.get(key);
   const canvas = document.createElement('canvas');
-  const isVert = style === 'vertical_gold' || style === 'vertical_black_gold' || style === 'transparent_gold_vert' || style === 'transparent_dark_vert';
-  const isSquare = style === 'yzu_emblem';
-  canvas.width = isSquare ? 256 : isVert ? 128 : 512;
-  canvas.height = isSquare ? 256 : isVert ? 384 : 128;
+  const isVert = style === 'vertical_gold' || style === 'vertical_black_gold' || style === 'vertical_stone_black' || style === 'transparent_gold_vert' || style === 'transparent_dark_vert';
+  const isSquare = style === 'yzu_emblem' || style === 'square_green_gold';
+  const isGateRelief = style === 'gate_gold_relief' || style === 'gate_gold_extrude';
+  canvas.width = isSquare ? 256 : isVert ? 128 : isGateRelief ? 1024 : 512;
+  canvas.height = isSquare ? 256 : isVert ? 384 : isGateRelief ? 256 : 128;
   const ctx = canvas.getContext('2d');
 
-  if (style === 'granite_gold') {
+  if (style === 'gate_gold_relief' || style === 'gate_gold_extrude') {
+    // 瘦西湖校区南门门额立体鎏金书法大字（高分 1024×256 透明底，严格对照 01_南门_正立面全景.jpg 宽字距繁体“揚 州 大 學”）
+    const chars = [...String(text || '揚州大學').replace(/\s+/g, '')];
+    ctx.clearRect(0, 0, canvas.width, canvas.height);
+    ctx.font = 'bold 172px "KaiTi", "STKaiti", "BiauKai", "FangSong", serif';
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.lineJoin = 'round';
+    ctx.miterLimit = 2;
+
+    const marginX = chars.length <= 4 ? 122 : 96;
+    const stepX = chars.length > 1 ? (canvas.width - marginX * 2) / (chars.length - 1) : 0;
+    const isFront = style === 'gate_gold_relief';
+
+    if (isFront) {
+      const goldGrad = ctx.createLinearGradient(0, 38, 0, 222);
+      goldGrad.addColorStop(0.0, '#fce386');
+      goldGrad.addColorStop(0.36, '#ecc048');
+      goldGrad.addColorStop(0.76, '#d29b28');
+      goldGrad.addColorStop(1.0, '#ad7714');
+      ctx.fillStyle = goldGrad;
+      ctx.strokeStyle = '#68450c';
+      ctx.lineWidth = 10;
+    } else {
+      ctx.fillStyle = '#8b6018';
+      ctx.strokeStyle = '#4e3208';
+      ctx.lineWidth = 14;
+    }
+
+    chars.forEach((ch, idx) => {
+      const cx = chars.length > 1 ? marginX + stepX * idx : canvas.width / 2;
+      const cy = 132;
+      ctx.strokeText(ch, cx, cy);
+      ctx.fillText(ch, cx, cy);
+      if (isFront) {
+        ctx.save();
+        ctx.strokeStyle = 'rgba(255, 246, 205, 0.48)';
+        ctx.lineWidth = 2.5;
+        ctx.strokeText(ch, cx, cy - 1.5);
+        ctx.restore();
+      }
+    });
+  } else if (style === 'granite_gold') {
     // 透明底金字，直接贴合南门浅灰花岗岩微弧横梁或幕墙玻璃
     ctx.clearRect(0, 0, 512, 128);
     ctx.font = 'bold 74px "KaiTi", "STKaiti", "FangSong", serif';
@@ -1341,6 +1247,76 @@ export function getSignTexture(text = '扬州大学', style = 'granite_gold') {
     chars.forEach((ch, idx) => {
       ctx.fillText(ch, canvas.width / 2, 20 + step * (idx + 0.5));
     });
+  } else if (style === 'vertical_stone_black') {
+    // 浅白石纹竖牌配深炭黑楷体字（如 056商经楼 1F 门柱“数学科学学院”）
+    ctx.fillStyle = '#ebe8e0';
+    ctx.fillRect(0, 0, canvas.width, canvas.height);
+    for (let i = 0; i < 42; i += 1) {
+      ctx.fillStyle = i % 2 === 0 ? 'rgba(148,142,130,0.16)' : 'rgba(255,255,255,0.28)';
+      ctx.fillRect((i * 29) % canvas.width, (i * 53) % canvas.height, 26, 2);
+    }
+    ctx.strokeStyle = '#9b968a';
+    ctx.lineWidth = 4;
+    ctx.strokeRect(5, 5, canvas.width - 10, canvas.height - 10);
+    const chars = [...String(text || '数学科学学院').replace(/\s+/g, '')];
+    ctx.font = `bold ${chars.length >= 6 ? 42 : 52}px "KaiTi", "STKaiti", "Microsoft YaHei", serif`;
+    ctx.fillStyle = '#202428';
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    const step = (canvas.height - 32) / Math.max(1, chars.length);
+    chars.forEach((ch, idx) => {
+      ctx.fillText(ch, canvas.width / 2, 16 + step * (idx + 0.5));
+    });
+  } else if (style === 'square_green_gold') {
+    // 深墨绿金边方匾单字（如 056商经楼 2F 阳台栏板“数”“科”“院”）
+    ctx.fillStyle = '#1d362c';
+    ctx.fillRect(0, 0, canvas.width, canvas.height);
+    ctx.strokeStyle = '#d4ae56';
+    ctx.lineWidth = 10;
+    ctx.strokeRect(12, 12, canvas.width - 24, canvas.height - 24);
+    ctx.strokeStyle = 'rgba(212,174,86,0.45)';
+    ctx.lineWidth = 3;
+    ctx.strokeRect(24, 24, canvas.width - 48, canvas.height - 48);
+    ctx.font = 'bold 148px "KaiTi", "STKaiti", serif';
+    ctx.fillStyle = '#ecc86a';
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillText(String(text || '数').slice(0, 2), canvas.width / 2, canvas.height / 2 + 6);
+  } else if (style === 'stone_black_horiz') {
+    // 米黄石底深墨书法横牌（如 057物理楼 1F 门厅“物理科学与技术学院”）
+    ctx.fillStyle = '#d9c59d';
+    ctx.fillRect(0, 0, canvas.width, canvas.height);
+    ctx.strokeStyle = '#8b7752';
+    ctx.lineWidth = 4;
+    ctx.strokeRect(5, 5, canvas.width - 10, canvas.height - 10);
+    ctx.font = 'bold 48px "KaiTi", "STKaiti", "FangSong", serif';
+    ctx.fillStyle = '#1d1c1a';
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillText(text, 256, 66, 472);
+  } else if (style === 'campus_blue_white') {
+    // 扬州大学标准蓝白拼色楼栋号牌（如“实验动物楼|007”）
+    const parts = String(text || '教学楼|001').split('|');
+    const nameTxt = parts[0].trim();
+    const numTxt = (parts[1] || '').trim();
+    const splitX = Math.round(canvas.width * 0.62);
+    ctx.fillStyle = '#1c4f94';
+    ctx.fillRect(0, 0, splitX, canvas.height);
+    ctx.fillStyle = '#f4f3ee';
+    ctx.fillRect(splitX, 0, canvas.width - splitX, canvas.height);
+    ctx.strokeStyle = '#1c4f94';
+    ctx.lineWidth = 5;
+    ctx.strokeRect(2.5, 2.5, canvas.width - 5, canvas.height - 5);
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillStyle = '#f6f8fb';
+    ctx.font = 'bold 26px "Microsoft YaHei", "SimHei", sans-serif';
+    ctx.fillText('扬州大学', splitX * 0.5, 38, splitX - 24);
+    ctx.font = 'bold 34px "Microsoft YaHei", "SimHei", sans-serif';
+    ctx.fillText(nameTxt, splitX * 0.5, 84, splitX - 22);
+    ctx.fillStyle = '#a82824';
+    ctx.font = 'bold 64px "Microsoft YaHei", "Arial", sans-serif';
+    ctx.fillText(numTxt || '001', splitX + (canvas.width - splitX) * 0.5, 66, canvas.width - splitX - 20);
   } else if (style === 'vertical_gold') {
     const chars = [...String(text || '扬州大学')];
     ctx.fillStyle = '#b48a3e';
@@ -1791,50 +1767,13 @@ export function getStatuePlaqueTexture({
   return tex;
 }
 
-// 瓦面屋顶共享凹凸 + 粗糙度贴图（瓦垄起伏与檐口瓦片叠压微立体感）
+// 瓦面屋顶共享凹凸 + 粗糙度贴图（Poly Haven CC0 clay_roof_tiles_02.webp）
 export function getRoofPBRMaps() {
   if (textureCache.has('roofPbr')) return textureCache.get('roofPbr');
-  const S = 256;
-  const bCanvas = document.createElement('canvas');
-  bCanvas.width = S;
-  bCanvas.height = S;
-  const bctx = bCanvas.getContext('2d');
-
-  const rCanvas = document.createElement('canvas');
-  rCanvas.width = S;
-  rCanvas.height = S;
-  const rctx = rCanvas.getContext('2d');
-
-  bctx.fillStyle = 'rgb(120,120,120)';
-  bctx.fillRect(0, 0, S, S);
-  rctx.fillStyle = 'rgb(198,198,198)';
-  rctx.fillRect(0, 0, S, S);
-
-  for (let x = 0; x < S; x += 16) {
-    const g = bctx.createLinearGradient(x, 0, x + 16, 0);
-    g.addColorStop(0, 'rgb(64,64,64)');
-    g.addColorStop(0.45, 'rgb(228,228,228)');
-    g.addColorStop(1, 'rgb(70,70,70)');
-    bctx.fillStyle = g;
-    bctx.fillRect(x, 0, 16, S);
-
-    const rg = rctx.createLinearGradient(x, 0, x + 16, 0);
-    rg.addColorStop(0, 'rgb(232,232,232)');
-    rg.addColorStop(0.45, 'rgb(156,156,156)');
-    rg.addColorStop(1, 'rgb(236,236,236)');
-    rctx.fillStyle = rg;
-    rctx.fillRect(x, 0, 16, S);
-  }
-  for (let y = 0; y < S; y += 32) {
-    bctx.fillStyle = 'rgb(52,52,52)';
-    bctx.fillRect(0, y, S, 4);
-    bctx.fillStyle = 'rgb(218,218,218)';
-    bctx.fillRect(0, y + 4, S, 3);
-  }
-
-  const bumpMap = configureTexture(bCanvas, { repeatX: 4, repeatY: 4, srgb: false });
-  const roughnessMap = configureTexture(rCanvas, { repeatX: 4, repeatY: 4, srgb: false });
-  const res = { bumpMap, roughnessMap };
+  const res = {
+    bumpMap: loadStaticPbrTexture('./assets/textures/roof_bump.webp', { repeatX: 4, repeatY: 4, srgb: false }),
+    roughnessMap: loadStaticPbrTexture('./assets/textures/roof_rough.webp', { repeatX: 4, repeatY: 4, srgb: false }),
+  };
   textureCache.set('roofPbr', res);
   return res;
 }
@@ -1867,117 +1806,28 @@ export function getFlatRoofBumpMap() {
   return tex;
 }
 
-// 石材广场地砖凹凸与粗糙度贴图（砖缝哑光凹陷 + 石板微抛光感）
+// 石材广场地砖凹凸与粗糙度贴图（Poly Haven CC0 concrete_pavement_02.webp）
 export function getPlazaPBRMaps() {
   if (textureCache.has('plazaPbr')) return textureCache.get('plazaPbr');
-  const S = 256;
-  const step = 64;
-  const bCanvas = document.createElement('canvas');
-  bCanvas.width = S;
-  bCanvas.height = S;
-  const bctx = bCanvas.getContext('2d');
-
-  const rCanvas = document.createElement('canvas');
-  rCanvas.width = S;
-  rCanvas.height = S;
-  const rctx = rCanvas.getContext('2d');
-
-  bctx.fillStyle = 'rgb(168,168,168)';
-  bctx.fillRect(0, 0, S, S);
-  rctx.fillStyle = 'rgb(198,198,198)';
-  rctx.fillRect(0, 0, S, S);
-
-  for (let gy = 0; gy < 4; gy += 1) {
-    for (let gx = 0; gx < 4; gx += 1) {
-      const rv = 182 + ((gx * 7 + gy * 13) % 5) * 9;
-      rctx.fillStyle = `rgb(${rv},${rv},${rv})`;
-      rctx.fillRect(gx * step + 3, gy * step + 3, step - 6, step - 6);
-    }
-  }
-  for (let i = 0; i < 1200; i += 1) {
-    const x = (i * 59) % S;
-    const y = (i * 37) % S;
-    const bv = i % 2 === 0 ? 182 : 146;
-    bctx.fillStyle = `rgb(${bv},${bv},${bv})`;
-    bctx.fillRect(x, y, 2, 2);
-  }
-  bctx.strokeStyle = 'rgb(64,64,64)';
-  bctx.lineWidth = 4;
-  rctx.strokeStyle = 'rgb(245,245,245)';
-  rctx.lineWidth = 4;
-  for (let i = 0; i <= S; i += step) {
-    bctx.beginPath(); bctx.moveTo(i, 0); bctx.lineTo(i, S); bctx.stroke();
-    bctx.beginPath(); bctx.moveTo(0, i); bctx.lineTo(S, i); bctx.stroke();
-    rctx.beginPath(); rctx.moveTo(i, 0); rctx.lineTo(i, S); rctx.stroke();
-    rctx.beginPath(); rctx.moveTo(0, i); rctx.lineTo(S, i); rctx.stroke();
-  }
-  const bumpMap = configureTexture(bCanvas, { repeatX: 1, repeatY: 1, srgb: false });
-  const roughnessMap = configureTexture(rCanvas, { repeatX: 1, repeatY: 1, srgb: false });
-  const res = { bumpMap, roughnessMap };
+  const res = {
+    bumpMap: loadStaticPbrTexture('./assets/textures/plaza_bump.webp', { repeatX: 1, repeatY: 1, srgb: false }),
+    roughnessMap: loadStaticPbrTexture('./assets/textures/plaza_rough.webp', { repeatX: 1, repeatY: 1, srgb: false }),
+  };
   textureCache.set('plazaPbr', res);
   return res;
 }
 
-// 花岗岩/石砌墙面凹凸贴图
+// 花岗岩/石砌墙面凹凸贴图（Poly Haven CC0 concrete_wall_005.webp）
 export function getStoneBumpMap() {
-  if (textureCache.has('stoneBump')) return textureCache.get('stoneBump');
-  const S = 256;
-  const canvas = document.createElement('canvas');
-  canvas.width = S;
-  canvas.height = S;
-  const ctx = canvas.getContext('2d');
-  ctx.fillStyle = 'rgb(160,160,160)';
-  ctx.fillRect(0, 0, S, S);
-  for (let i = 0; i < 1500; i += 1) {
-    const x = (i * 53 + (i % 9) * 11) % S;
-    const y = (i * 37 + (i % 7) * 13) % S;
-    const v = i % 2 === 0 ? 180 : 134;
-    ctx.fillStyle = `rgb(${v},${v},${v})`;
-    ctx.fillRect(x, y, 3, 2);
-  }
-  ctx.strokeStyle = 'rgb(74,74,74)';
-  ctx.lineWidth = 3;
-  for (let y = 0; y < S; y += 64) {
-    ctx.beginPath(); ctx.moveTo(0, y); ctx.lineTo(S, y); ctx.stroke();
-    const off = (y / 64) % 2 === 0 ? 0 : 64;
-    for (let x = off; x < S; x += 128) {
-      ctx.beginPath(); ctx.moveTo(x, y); ctx.lineTo(x, y + 64); ctx.stroke();
-    }
-  }
-  const tex = configureTexture(canvas, { repeatX: 1, repeatY: 1, srgb: false });
-  textureCache.set('stoneBump', tex);
-  return tex;
+  return loadStaticPbrTexture('./assets/textures/stone_bump.webp', { repeatX: 1, repeatY: 1, srgb: false });
 }
 
-// 沥青路面颗粒凹凸贴图（干态）
+// 沥青路面颗粒凹凸贴图（Poly Haven CC0 asphalt_02.webp / concrete_pavement_02.webp）
 export function getRoadBumpMap(kind = 'main') {
-  const key = `roadBump:${kind === 'footway' ? 'footway' : 'asphalt'}`;
-  if (textureCache.has(key)) return textureCache.get(key);
-  const S = 256;
-  const canvas = document.createElement('canvas');
-  canvas.width = S;
-  canvas.height = S;
-  const ctx = canvas.getContext('2d');
-  ctx.fillStyle = 'rgb(140,140,140)';
-  ctx.fillRect(0, 0, S, S);
-  if (kind === 'footway') {
-    ctx.strokeStyle = 'rgb(84,84,84)';
-    ctx.lineWidth = 3;
-    for (let y = 0; y < S; y += 32) {
-      ctx.beginPath(); ctx.moveTo(0, y); ctx.lineTo(S, y); ctx.stroke();
-    }
-  } else {
-    for (let i = 0; i < 2400; i += 1) {
-      const x = (i * 67 + (i % 13) * 17) % S;
-      const y = (i * 43 + (i % 11) * 19) % S;
-      const v = 104 + (i % 7) * 14;
-      ctx.fillStyle = `rgb(${v},${v},${v})`;
-      ctx.fillRect(x, y, 2, 2);
-    }
-  }
-  const tex = configureTexture(canvas, { repeatX: 1, repeatY: 1, srgb: false });
-  textureCache.set(key, tex);
-  return tex;
+  return loadStaticPbrTexture(
+    kind === 'footway' ? './assets/textures/plaza_bump.webp' : './assets/textures/asphalt_bump.webp',
+    { repeatX: 1, repeatY: 1, srgb: false }
+  );
 }
 
 // 无缝雨夜水洼粗糙度与平整凹凸贴图（基于周期谐波合成，水洼内 roughness 低至 0.08 映出夜空与灯光）

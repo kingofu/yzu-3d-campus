@@ -1,11 +1,6 @@
 // 全局配置：坐标原点、1:1 对照官方 2.5D 地图校准的配色、光照时段、经典视角与分类。
 // 坐标系：+X 向东，+Z 向南，+Y 向上，单位为米。
-// 场景中严格不放置汽车或任何车辆，不放置地图装饰人物插画。
-
-export const ORIGIN = {
-  lon: '119°25\'22.99"E',
-  lat: '32°24\'0.52"N',
-};
+// 场景中允许扬州特色校园两轮电瓶车（骑行与停放），禁止四轮汽车及地图装饰人物插画。
 
 // 严格对照官方 2.5D 仿真三维底图与 101 张官方实景照片校准的建筑色彩方案
 export const BUILDING_PALETTES = {
@@ -192,6 +187,101 @@ export const BUILDING_PALETTES = {
 };
 
 // 五个时段的大气、天空云层、水体、IBL 环境光与后处理配置（风格 C：融合精致模型风）
+export const SEASON_PRESETS = {
+  spring: {
+    label: '春季',
+    toast: '春季 · 烟花三月（樱花垂柳与花瓣飘落）',
+    skyTopTint: '#488ed4',
+    skyMidTint: '#a6d6ee',
+    horizonTint: '#f7eee8',
+    fogTint: '#e6f0ea',
+    sunTint: '#fff5e2',
+    hemiSkyTint: '#cce4ff',
+    hemiGroundTint: '#5c7c4e',
+    gradeTint: '#fffcf8',
+    mixStrength: 0.24,
+    fogMul: 1.0,
+  },
+  summer: {
+    label: '夏季',
+    toast: '夏季 · 绿荫荷风（碧水盛荷与浓荫光影）',
+    mixStrength: 0.0,
+    fogMul: 1.0,
+  },
+  autumn: {
+    label: '秋季',
+    toast: '秋季 · 银杏金风（金杏丹枫与秋叶飘零）',
+    skyTopTint: '#2b6cb5',
+    skyMidTint: '#8cb8de',
+    horizonTint: '#f5e4c8',
+    fogTint: '#e6decb',
+    sunTint: '#ffdfa6',
+    hemiSkyTint: '#bfd8f2',
+    hemiGroundTint: '#786c42',
+    gradeTint: '#fff7e8',
+    mixStrength: 0.30,
+    fogMul: 0.96,
+  },
+  winter: {
+    label: '冬季',
+    toast: '冬季 · 瑞雪扬大（素雪覆园与雪花纷飞）',
+    skyTopTint: '#6c8eb0',
+    skyMidTint: '#bccfde',
+    horizonTint: '#e6eef5',
+    fogTint: '#dce6ef',
+    sunTint: '#eef5ff',
+    hemiSkyTint: '#d8e8f8',
+    hemiGroundTint: '#a4b4c2',
+    gradeTint: '#f2f7fc',
+    mixStrength: 0.48,
+    fogMul: 0.80,
+  },
+};
+
+export function getSystemLightKey(date = new Date()) {
+  const h = date.getHours();
+  if (h >= 5 && h < 11) return 'morning';
+  if (h >= 11 && h < 17) return 'afternoon';
+  return 'dusk'; // 17:00–04:59 和平漫游自动切入暮色霞光（避免误入午夜/凌晨战斗模式）
+}
+
+export function getSystemSeasonKey(date = new Date()) {
+  const m = date.getMonth() + 1;
+  if (m >= 3 && m <= 5) return 'spring';
+  if (m >= 6 && m <= 8) return 'summer';
+  if (m >= 9 && m <= 11) return 'autumn';
+  return 'winter';
+}
+
+export function resolveLightPref(pref, date = new Date()) {
+  if (pref === 'morning' || pref === 'afternoon' || pref === 'dusk') return pref;
+  return getSystemLightKey(date);
+}
+
+export function resolveSeasonPref(pref, date = new Date()) {
+  if (pref && SEASON_PRESETS[pref]) return pref;
+  return getSystemSeasonKey(date);
+}
+
+export const WEATHER_PRESETS = {
+  clear: {
+    label: '晴朗',
+    toast: '天气 · 晴朗微风',
+  },
+  rain: {
+    label: '细雨',
+    toast: '天气 · 江南烟雨（湿润路面与湖面涟漪）',
+  },
+  fog: {
+    label: '薄雾',
+    toast: '天气 · 江南薄雾（远景轻烟朦胧）',
+  },
+};
+
+export function resolveWeatherPref(pref) {
+  return pref && WEATHER_PRESETS[pref] ? pref : 'clear';
+}
+
 export const LIGHTING_PRESETS = {
   afternoon: {
     label: '午后暖阳',

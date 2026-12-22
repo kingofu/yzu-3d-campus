@@ -14,10 +14,13 @@ const BRIGHT_PASS_FRAG = `
   uniform sampler2D tDiffuse;
   uniform float uThreshold;
   uniform float uKnee;
+  uniform vec2 uUvScale;
+  uniform vec2 uUvMax;
   varying vec2 vUv;
 
   void main() {
-    vec3 raw = texture2D(tDiffuse, vUv).rgb;
+    vec2 sampleUv = min(vUv * uUvScale, uUvMax);
+    vec3 raw = texture2D(tDiffuse, sampleUv).rgb;
     vec3 safeRaw = vec3(
       raw.r >= 0.0 ? raw.r : 0.0,
       raw.g >= 0.0 ? raw.g : 0.0,
@@ -57,6 +60,8 @@ const COMPOSITE_FRAG = `
   uniform float uExposure;
   uniform float uVignette;
   uniform vec3 uGradeTint;
+  uniform vec2 uUvScale;
+  uniform vec2 uUvMax;
   varying vec2 vUv;
 
   vec3 acesFilmic(vec3 x) {
@@ -75,11 +80,16 @@ const COMPOSITE_FRAG = `
   }
 
   void main() {
-    vec3 sceneCol = texture2D(tScene, vUv).rgb;
-    vec3 bloomTight = texture2D(tBloom, vUv).rgb;
-    vec3 bloomWide = texture2D(tBloomWide, vUv).rgb;
-    vec3 bloomCol = bloomTight * 0.56 + bloomWide * 0.62;
-    vec3 col = (sceneCol + bloomCol * uBloomStrength) * uGradeTint;
+    vec2 sceneUv = min(vUv * uUvScale, uUvMax);
+    vec3 sceneCol = texture2D(tScene, sceneUv).rgb;
+    vec3 col = sceneCol;
+    if (uBloomStrength > 0.001) {
+      vec3 bloomTight = texture2D(tBloom, vUv).rgb;
+      vec3 bloomWide = texture2D(tBloomWide, vUv).rgb;
+      vec3 bloomCol = bloomTight * 0.56 + bloomWide * 0.62;
+      col += bloomCol * uBloomStrength;
+    }
+    col *= uGradeTint;
 
     // 柔和电影暗角
     vec2 centered = vUv * 2.0 - 1.0;
@@ -125,6 +135,7 @@ export function createPostProcessor(renderer) {
       setParams() {},
       setQuality() {},
       resize() {},
+      warmUp() {},
       render(scene, camera) {
         renderer.render(scene, camera);
       },
@@ -142,6 +153,16 @@ export function createPostProcessor(renderer) {
     depthBuffer: true,
     stencilBuffer: false,
     samples: maxSamples,
+  });
+
+  // 低画质专用无 MSAA 离屏缓冲：保持与高/中画质一致的 Linear + NoToneMapping 管线，杜绝全场景着色器重编译
+  const lowSceneTarget = new THREE.WebGLRenderTarget(1, 1, {
+    type: targetType,
+    minFilter: THREE.LinearFilter,
+    magFilter: THREE.LinearFilter,
+    depthBuffer: true,
+    stencilBuffer: false,
+    samples: 0,
   });
 
   const bloomOpts = {
@@ -164,6 +185,8 @@ export function createPostProcessor(renderer) {
       tDiffuse: { value: null },
       uThreshold: { value: 1.0 },
       uKnee: { value: 0.35 },
+      uUvScale: { value: new THREE.Vector2(1, 1) },
+      uUvMax: { value: new THREE.Vector2(1, 1) },
     },
     vertexShader: FULLSCREEN_VERT,
     fragmentShader: BRIGHT_PASS_FRAG,
@@ -192,6 +215,8 @@ export function createPostProcessor(renderer) {
       uExposure: { value: 1.04 },
       uVignette: { value: 0.16 },
       uGradeTint: { value: new THREE.Color('#ffffff') },
+      uUvScale: { value: new THREE.Vector2(1, 1) },
+      uUvMax: { value: new THREE.Vector2(1, 1) },
     },
     vertexShader: FULLSCREEN_VERT,
     fragmentShader: COMPOSITE_FRAG,
@@ -205,15 +230,60 @@ export function createPostProcessor(renderer) {
   fsScene.add(quad);
 
   let enabled = true;
+  let qualityTier = 'high';
+  let useBloom = true;
   let blurPasses = 2;
   let useWideBloom = true;
+  let baseBloomStrength = 0.22;
+  let bloomQualityMul = 1.0;
   let lastW = 0;
   let lastH = 0;
+  let lw = 2;
+  let lh = 2;
   let bw = 2;
   let bh = 2;
   let ww = 2;
   let wh = 2;
   let exposureVal = 1.04;
+
+  function syncTierState() {
+    compositeMat.uniforms.uBloomStrength.value = useBloom ? baseBloomStrength * bloomQualityMul : 0.0;
+    if (lastW < 2 || lastH < 2) return;
+    if (qualityTier === 'high') {
+      sceneTarget.viewport.set(0, 0, lastW, lastH);
+      sceneTarget.scissor.set(0, 0, lastW, lastH);
+      sceneTarget.scissorTest = false;
+      brightMat.uniforms.uUvScale.value.set(1, 1);
+      brightMat.uniforms.uUvMax.value.set(1, 1);
+      compositeMat.uniforms.uUvScale.value.set(1, 1);
+      compositeMat.uniforms.uUvMax.value.set(1, 1);
+    } else if (qualityTier === 'medium') {
+      const mw = Math.max(2, Math.floor(lastW * 0.80));
+      const mh = Math.max(2, Math.floor(lastH * 0.80));
+      sceneTarget.viewport.set(0, 0, mw, mh);
+      sceneTarget.scissor.set(0, 0, mw, mh);
+      sceneTarget.scissorTest = mw < lastW || mh < lastH;
+      const sx = mw / lastW;
+      const sy = mh / lastH;
+      const mx = Math.max(0, (mw - 0.5) / lastW);
+      const my = Math.max(0, (mh - 0.5) / lastH);
+      brightMat.uniforms.uUvScale.value.set(sx, sy);
+      brightMat.uniforms.uUvMax.value.set(mx, my);
+      compositeMat.uniforms.uUvScale.value.set(sx, sy);
+      compositeMat.uniforms.uUvMax.value.set(mx, my);
+    } else {
+      sceneTarget.viewport.set(0, 0, lastW, lastH);
+      sceneTarget.scissor.set(0, 0, lastW, lastH);
+      sceneTarget.scissorTest = false;
+      lowSceneTarget.viewport.set(0, 0, lw, lh);
+      lowSceneTarget.scissor.set(0, 0, lw, lh);
+      lowSceneTarget.scissorTest = false;
+      brightMat.uniforms.uUvScale.value.set(1, 1);
+      brightMat.uniforms.uUvMax.value.set(1, 1);
+      compositeMat.uniforms.uUvScale.value.set(1, 1);
+      compositeMat.uniforms.uUvMax.value.set(1, 1);
+    }
+  }
 
   function resize(cssWidth, cssHeight, dpr = 1) {
     const pw = Math.max(2, Math.floor(cssWidth * dpr));
@@ -222,6 +292,9 @@ export function createPostProcessor(renderer) {
     lastW = pw;
     lastH = ph;
     sceneTarget.setSize(pw, ph);
+    lw = Math.max(2, Math.floor(pw * 0.66));
+    lh = Math.max(2, Math.floor(ph * 0.66));
+    lowSceneTarget.setSize(lw, lh);
     bw = Math.max(2, Math.floor(pw / 4));
     bh = Math.max(2, Math.floor(ph / 4));
     blurTargetA.setSize(bw, bh);
@@ -230,22 +303,31 @@ export function createPostProcessor(renderer) {
     wh = Math.max(2, Math.floor(ph / 8));
     blurWideA.setSize(ww, wh);
     blurWideB.setSize(ww, wh);
+    syncTierState();
   }
 
   function setQuality(tier = 'high') {
+    enabled = true;
     if (tier === 'low') {
-      enabled = false;
-      blurPasses = 1;
+      qualityTier = 'low';
+      useBloom = false;
+      blurPasses = 0;
       useWideBloom = false;
+      bloomQualityMul = 0.0;
     } else if (tier === 'medium') {
-      enabled = true;
+      qualityTier = 'medium';
+      useBloom = true;
       blurPasses = 1;
       useWideBloom = false;
+      bloomQualityMul = 0.85;
     } else {
-      enabled = true;
+      qualityTier = 'high';
+      useBloom = true;
       blurPasses = 2;
       useWideBloom = true;
+      bloomQualityMul = 1.0;
     }
+    syncTierState();
   }
 
   function setParams({
@@ -256,93 +338,145 @@ export function createPostProcessor(renderer) {
     gradeTint = '#ffffff',
   } = {}) {
     exposureVal = exposure;
+    baseBloomStrength = bloomStrength;
     brightMat.uniforms.uThreshold.value = bloomThreshold;
-    compositeMat.uniforms.uBloomStrength.value = bloomStrength;
+    compositeMat.uniforms.uBloomStrength.value = useBloom ? baseBloomStrength * bloomQualityMul : 0.0;
     compositeMat.uniforms.uExposure.value = exposure;
     compositeMat.uniforms.uVignette.value = vignette;
     compositeMat.uniforms.uGradeTint.value.set(gradeTint);
   }
 
+  function warmUp(scene, camera) {
+    if (lastW < 2 || lastH < 2) return;
+    const prevTarget = renderer.getRenderTarget();
+    const prevAutoClear = renderer.autoClear;
+    const prevShadowAuto = renderer.shadowMap.autoUpdate;
+    const prevShadowNeeds = renderer.shadowMap.needsUpdate;
+    renderer.toneMapping = THREE.NoToneMapping;
+    renderer.autoClear = true;
+
+    for (const rt of [sceneTarget, lowSceneTarget, blurTargetA, blurTargetB, blurWideA, blurWideB]) {
+      renderer.setRenderTarget(rt);
+      renderer.clear();
+    }
+
+    if (scene && camera) {
+      renderer.setRenderTarget(sceneTarget);
+      // 强制在加载遮罩下预渲染一次阴影贴图与场景（初始化 DepthTexture 供 sampler2DShadow 绑定、预编译全部深度着色器与 Water.js 反射缓冲），
+      // 彻底消除低画质冷启动报错与首次切回高画质卡顿
+      renderer.shadowMap.needsUpdate = true;
+      renderer.compile(scene, camera);
+      renderer.render(scene, camera);
+    }
+
+    quad.material = brightMat;
+    brightMat.uniforms.tDiffuse.value = sceneTarget.texture;
+    renderer.setRenderTarget(blurTargetA);
+    renderer.render(fsScene, fsCam);
+
+    quad.material = blurMat;
+    blurMat.uniforms.uTexelSize.value.set(1 / bw, 1 / bh);
+    blurMat.uniforms.tDiffuse.value = blurTargetA.texture;
+    blurMat.uniforms.uDirection.value.set(1.0, 0.0);
+    renderer.setRenderTarget(blurTargetB);
+    renderer.render(fsScene, fsCam);
+
+    quad.material = compositeMat;
+    compositeMat.uniforms.tScene.value = sceneTarget.texture;
+    compositeMat.uniforms.tBloom.value = blurTargetA.texture;
+    compositeMat.uniforms.tBloomWide.value = blurWideA.texture;
+    renderer.setRenderTarget(null);
+    renderer.render(fsScene, fsCam);
+
+    renderer.shadowMap.autoUpdate = prevShadowAuto;
+    renderer.shadowMap.needsUpdate = prevShadowNeeds;
+    renderer.setRenderTarget(prevTarget);
+    renderer.autoClear = prevAutoClear;
+    syncTierState();
+  }
+
   function render(scene, camera) {
     if (!enabled || lastW < 2 || lastH < 2) {
-      renderer.toneMapping = THREE.ACESFilmicToneMapping;
       renderer.toneMappingExposure = exposureVal;
       renderer.setRenderTarget(null);
       renderer.render(scene, camera);
       return;
     }
 
-    const prevToneMapping = renderer.toneMapping;
     const prevAutoClear = renderer.autoClear;
     renderer.toneMapping = THREE.NoToneMapping;
     renderer.autoClear = true;
 
-    // 1. 场景线性 HDR 渲染至 MSAA 缓冲
-    renderer.setRenderTarget(sceneTarget);
+    const activeSceneTarget = qualityTier === 'low' ? lowSceneTarget : sceneTarget;
+
+    // 1. 场景线性 HDR 渲染至离屏缓冲（高/中画质复用 MSAA，低画质切至 0.66x 无 MSAA）
+    renderer.setRenderTarget(activeSceneTarget);
     renderer.render(scene, camera);
 
-    // 2. 高光阈值提取（1/4 分辨率）
-    quad.material = brightMat;
-    brightMat.uniforms.tDiffuse.value = sceneTarget.texture;
-    renderer.setRenderTarget(blurTargetA);
-    renderer.render(fsScene, fsCam);
-
-    // 3. 近场可分离高斯模糊（1/4 分辨率）
-    quad.material = blurMat;
-    blurMat.uniforms.uTexelSize.value.set(1 / bw, 1 / bh);
-    for (let i = 0; i < blurPasses; i += 1) {
-      const spread = i === 0 ? 1.0 : 1.65;
-      blurMat.uniforms.tDiffuse.value = blurTargetA.texture;
-      blurMat.uniforms.uDirection.value.set(spread, 0);
-      renderer.setRenderTarget(blurTargetB);
-      renderer.render(fsScene, fsCam);
-
-      blurMat.uniforms.tDiffuse.value = blurTargetB.texture;
-      blurMat.uniforms.uDirection.value.set(0, spread);
+    let wideTex = blurTargetA.texture;
+    if (useBloom) {
+      // 2. 高光阈值提取（1/4 分辨率）
+      quad.material = brightMat;
+      brightMat.uniforms.tDiffuse.value = activeSceneTarget.texture;
       renderer.setRenderTarget(blurTargetA);
       renderer.render(fsScene, fsCam);
+
+      // 3. 近场可分离高斯模糊（1/4 分辨率）
+      quad.material = blurMat;
+      blurMat.uniforms.uTexelSize.value.set(1 / bw, 1 / bh);
+      for (let i = 0; i < blurPasses; i += 1) {
+        const spread = i === 0 ? 1.0 : 1.65;
+        blurMat.uniforms.tDiffuse.value = blurTargetA.texture;
+        blurMat.uniforms.uDirection.value.set(spread, 0);
+        renderer.setRenderTarget(blurTargetB);
+        renderer.render(fsScene, fsCam);
+
+        blurMat.uniforms.tDiffuse.value = blurTargetB.texture;
+        blurMat.uniforms.uDirection.value.set(0, spread);
+        renderer.setRenderTarget(blurTargetA);
+        renderer.render(fsScene, fsCam);
+      }
+
+      // 4. 宽域柔光金字塔（1/8 分辨率，高画质启用）
+      if (useWideBloom) {
+        blurMat.uniforms.uTexelSize.value.set(1 / ww, 1 / wh);
+        blurMat.uniforms.tDiffuse.value = blurTargetA.texture;
+        blurMat.uniforms.uDirection.value.set(1.35, 0);
+        renderer.setRenderTarget(blurWideB);
+        renderer.render(fsScene, fsCam);
+
+        blurMat.uniforms.tDiffuse.value = blurWideB.texture;
+        blurMat.uniforms.uDirection.value.set(0, 1.35);
+        renderer.setRenderTarget(blurWideA);
+        renderer.render(fsScene, fsCam);
+
+        blurMat.uniforms.tDiffuse.value = blurWideA.texture;
+        blurMat.uniforms.uDirection.value.set(2.1, 0);
+        renderer.setRenderTarget(blurWideB);
+        renderer.render(fsScene, fsCam);
+
+        blurMat.uniforms.tDiffuse.value = blurWideB.texture;
+        blurMat.uniforms.uDirection.value.set(0, 2.1);
+        renderer.setRenderTarget(blurWideA);
+        renderer.render(fsScene, fsCam);
+        wideTex = blurWideA.texture;
+      }
     }
 
-    // 4. 宽域柔光金字塔（1/8 分辨率，高画质启用）
-    let wideTex = blurTargetA.texture;
-    if (useWideBloom) {
-      blurMat.uniforms.uTexelSize.value.set(1 / ww, 1 / wh);
-      blurMat.uniforms.tDiffuse.value = blurTargetA.texture;
-      blurMat.uniforms.uDirection.value.set(1.35, 0);
-      renderer.setRenderTarget(blurWideB);
-      renderer.render(fsScene, fsCam);
-
-      blurMat.uniforms.tDiffuse.value = blurWideB.texture;
-      blurMat.uniforms.uDirection.value.set(0, 1.35);
-      renderer.setRenderTarget(blurWideA);
-      renderer.render(fsScene, fsCam);
-
-      blurMat.uniforms.tDiffuse.value = blurWideA.texture;
-      blurMat.uniforms.uDirection.value.set(2.1, 0);
-      renderer.setRenderTarget(blurWideB);
-      renderer.render(fsScene, fsCam);
-
-      blurMat.uniforms.tDiffuse.value = blurWideB.texture;
-      blurMat.uniforms.uDirection.value.set(0, 2.1);
-      renderer.setRenderTarget(blurWideA);
-      renderer.render(fsScene, fsCam);
-      wideTex = blurWideA.texture;
-    }
-
-    // 5. 合并双级 Bloom + 暗角 + ACES + sRGB 输出至主画布
+    // 5. 合并双级 Bloom（低画质跳过采样）+ 暗角 + ACES + sRGB 输出至主画布
     quad.material = compositeMat;
-    compositeMat.uniforms.tScene.value = sceneTarget.texture;
+    compositeMat.uniforms.tScene.value = activeSceneTarget.texture;
     compositeMat.uniforms.tBloom.value = blurTargetA.texture;
     compositeMat.uniforms.tBloomWide.value = wideTex;
     renderer.setRenderTarget(null);
     renderer.render(fsScene, fsCam);
 
-    renderer.toneMapping = prevToneMapping;
     renderer.autoClear = prevAutoClear;
   }
 
   function dispose() {
     sceneTarget.dispose();
+    lowSceneTarget.dispose();
     blurTargetA.dispose();
     blurTargetB.dispose();
     blurWideA.dispose();
@@ -361,6 +495,7 @@ export function createPostProcessor(renderer) {
     setQuality,
     setParams,
     resize,
+    warmUp,
     render,
     dispose,
   };

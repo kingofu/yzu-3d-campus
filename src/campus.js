@@ -1,7 +1,7 @@
 // 校园装配模块：组合建筑、环境与精巧不遮挡的中文地标悬浮铭牌。
 import * as THREE from 'three';
 import { CATEGORY_META } from './config.js';
-import { buildBuildings } from './buildings.js';
+import { buildBuildings, loadCampusHeroBuilders } from './buildings.js';
 import { buildEnvironment } from './environment.js';
 import { createCampusLife } from './life.js';
 
@@ -64,11 +64,15 @@ function createPillLabel(text, accentColor, position, priority = 2) {
   return sprite;
 }
 
-export function createCampus(scene, data, bounds) {
+export async function createCampus(scene, data, bounds, onProgress = null) {
   const campus = new THREE.Group();
   campus.name = `扬州大学${data.元信息?.校区名称 || ''}`;
   scene.add(campus);
 
+  const nextFrame = () => new Promise((r) => requestAnimationFrame(r));
+  const heroBuilders = await loadCampusHeroBuilders(data.元信息?.校区id || '');
+  onProgress?.('正在搭建校园建筑…');
+  await nextFrame();
   const {
     buildingsGroup,
     pickables,
@@ -79,9 +83,14 @@ export function createCampus(scene, data, bounds) {
     buildingRecords,
     setHighlight,
     setHover,
-  } = buildBuildings(campus, data);
+  } = buildBuildings(campus, data, heroBuilders);
+  onProgress?.('正在布置园林与水景…');
+  await nextFrame();
   const env = buildEnvironment(campus, data, bounds, pickables);
+  onProgress?.('正在唤醒萌猫与路人…');
+  await nextFrame();
   const life = createCampusLife(campus, data, pickables, bounds, env.bridges);
+  await nextFrame();
 
   // 分层中文标签组：严格由 JSON 的 核心地标: true 驱动
   const labelGroup = new THREE.Group();
@@ -127,7 +136,7 @@ export function createCampus(scene, data, bounds) {
   }
 
   function update(elapsed, camera, dt = 0.016, playerPos = null, isFirstPerson = false) {
-    env.update(elapsed, playerPos || camera?.position || null);
+    env.update(elapsed, playerPos || camera?.position || null, dt);
     life.update(dt, elapsed, playerPos);
     // 人视漫步与战斗模式下自动隐藏空中 3D 悬浮铭牌，保持画面纯净不遮挡雕像与建筑；鸟瞰模式正常显示
     labelGroup.visible = labelsEnabled && !isFirstPerson;
@@ -196,6 +205,9 @@ export function createCampus(scene, data, bounds) {
     setLandmarkHover: (meta) => updateLandmarkRing(hoverRing, meta),
     setLabelsVisible,
     setQuality: (tier) => env.setQuality?.(tier),
+    setWarmUpVisibility: (flag) => env.setWarmUpVisibility?.(flag),
+    setSeason: (seasonKey) => env.setSeason?.(seasonKey),
+    setWeather: (weatherKey) => env.setWeather?.(weatherKey),
     applyLightingPreset,
     update,
   };

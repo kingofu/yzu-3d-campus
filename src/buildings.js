@@ -19,6 +19,7 @@ import {
 import { ringBounds, ringCenter } from './data.js';
 import {
   applyGroundContactAO,
+  applyRoofSnow,
   computeOrientedBox,
   createCurvedGymRoof,
   createExtrudedPart,
@@ -31,31 +32,26 @@ import {
   findWallEdgeFacing,
   ringArea,
 } from './hero-helpers.js';
-import {
-  buildHehuachiActivityCenter,
-  buildHehuachiAdminBuilding,
-  buildHehuachiCenterCanteen,
-  buildHehuachiGymComplex,
-  buildHehuachiMainTowerComplex,
-  buildHehuachiYifuLibrary,
-} from './hero-hehuachi.js';
-import {
-  buildShouxiCanteen,
-  buildShouxiChemistryHall,
-  buildShouxiDongyuanCanteen,
-  buildShouxiEduScienceHall,
-  buildShouxiGym,
-  buildShouxiJingwenLibrary,
-  buildShouxiTwinBrickHall,
-  buildYangzijinCollegeHall,
-  buildYangzijinDuxingBuilding,
-  buildYangzijinJinyuanCanteen,
-  buildYangzijinRunyuanCanteen,
-  buildYangzijinSportsCenter,
-  buildYangzijinWencuiBuilding,
-  buildYangzijinWenjinBuilding,
-  buildZhaowenLibraryComplex,
-} from './hero-yangzijin-shouxi.js';
+// 校园 Hero 模块按校区原生 ES Module 动态 import() 懒加载（首屏仅下载当前校区所需精雕模块）
+const heroModuleCache = new Map();
+function loadHeroModule(specifier) {
+  if (!heroModuleCache.has(specifier)) {
+    heroModuleCache.set(specifier, import(specifier));
+  }
+  return heroModuleCache.get(specifier);
+}
+
+export async function loadCampusHeroBuilders(campusId) {
+  const specs = campusId === 'hehuachi'
+    ? ['./hero-hehuachi.js', './hero-tier2.js', './hero-tier3.js']
+    : campusId === 'shouxi'
+      ? ['./hero-yangzijin-shouxi.js', './hero-tier2.js', './hero-tier3.js']
+      : campusId === 'yangzijin'
+        ? ['./hero-yangzijin-shouxi.js', './hero-tier3.js']
+        : ['./hero-wenhuilu-jiangyang.js', './hero-tier2.js', './hero-tier3.js'];
+  const mods = await Promise.all(specs.map(loadHeroModule));
+  return Object.assign({}, ...mods);
+}
 import {
   addTeachingBuildingEntrance,
   collectDormDetails,
@@ -64,42 +60,6 @@ import {
   isDormBuilding,
   isTeachingEntranceEligible,
 } from './dormitories.js';
-import {
-  buildJybCanteen038,
-  buildJybIntlTeaching016,
-  buildJybLibrary017,
-  buildJybMedicalComplex019,
-  buildJybNewTeachingComplex,
-  buildJybOffice006,
-  buildJynCanteen036,
-  buildJynEngineeringHall018,
-  buildJynOldGym020,
-  buildJynOldLibrary013,
-  buildJynOldTeachingComplex,
-  buildJynTeaching025,
-  buildWenhuiluCanteen056,
-  buildWenhuiluGrandHall,
-  buildWenhuiluGym,
-  buildWenhuiluHistoryHall,
-  buildWenhuiluLifeScienceComplex,
-  buildWenhuiluOldLibSouth015,
-  buildWenhuiluTeaching023,
-  buildWenhuiluTianyuanCanteen,
-} from './hero-wenhuilu-jiangyang.js';
-import {
-  buildHehuachiAlumniHall,
-  buildJybAnatomyHall,
-  buildJybPharmacyLab,
-  buildJynArtDesignHall,
-  buildJynHydraulicAdmin,
-  buildJynHydraulicHall,
-  buildShouxiHongqiaoHotel,
-  buildShouxiLinfangHall,
-  buildShouxiTenghuaHall,
-  buildWenhuiluAgriLab,
-  buildWenhuiluAnimalHospital,
-  buildWenhuiluMusicHall,
-} from './hero-tier2.js';
 
 // 015老化学馆东西连廊圆拱过道（对照 12_老建筑连廊_红瓦灰墙圆拱过道.jpg 与官方 2.5D 底图）
 function createArchedCorridor(leftTop, leftBot, rightTop, rightBot, archClearW, mats, archWallMat) {
@@ -345,7 +305,7 @@ function buildOldChemComplex(bGroup, ring, height, plinthH, mats, darkPortalMat,
   };
 }
 
-export function buildBuildings(parentGroup, data) {
+export function buildBuildings(parentGroup, data, heroBuilders = {}) {
   const buildingsGroup = new THREE.Group();
   buildingsGroup.name = '校园建筑群';
   parentGroup.add(buildingsGroup);
@@ -386,14 +346,14 @@ export function buildBuildings(parentGroup, data) {
     });
     facadeMaterials.push(wallMat);
 
-    const roofCapMat = new THREE.MeshStandardMaterial({
+    const roofCapMat = applyRoofSnow(new THREE.MeshStandardMaterial({
       map: getFlatRoofTexture(pal.roof),
       bumpMap: flatRoofBump,
       bumpScale: 0.04,
       roughness: 0.86,
       metalness: 0.05,
-    });
-    const roofTileMat = new THREE.MeshStandardMaterial({
+    }), { minUp: 0.50, maxUp: 0.84, strength: 1.0 });
+    const roofTileMat = applyRoofSnow(new THREE.MeshStandardMaterial({
       map: getRoofTexture(pal.roof),
       bumpMap: roofPbr.bumpMap,
       bumpScale: 0.09,
@@ -401,17 +361,17 @@ export function buildBuildings(parentGroup, data) {
       roughness: 0.92,
       metalness: 0.06,
       envMapIntensity: 0.9,
-    });
+    }), { minUp: 0.44, maxUp: 0.82, strength: 0.96 });
     const plinthMat = applyGroundContactAO(new THREE.MeshStandardMaterial({
       color: new THREE.Color(pal.plinth),
       bumpMap: stoneBump,
       bumpScale: 0.05,
       roughness: 0.9,
     }), 0.85, 0.72);
-    const trimMat = new THREE.MeshStandardMaterial({
+    const trimMat = applyRoofSnow(new THREE.MeshStandardMaterial({
       color: new THREE.Color(pal.trim),
       roughness: 0.72,
-    });
+    }), { minUp: 0.72, maxUp: 0.92, strength: 0.78 });
     const accentMat = new THREE.MeshStandardMaterial({
       color: new THREE.Color(pal.accent),
       roughness: 0.76,
@@ -424,21 +384,21 @@ export function buildBuildings(parentGroup, data) {
   const darkPortalMat = new THREE.MeshStandardMaterial({ color: '#1d2730', roughness: 0.16, metalness: 0.35, envMapIntensity: 1.5 });
   const gymBrickMat = applyGroundContactAO(new THREE.MeshStandardMaterial({ color: '#9e453b', bumpMap: stoneBump, bumpScale: 0.05, roughness: 0.84 }), 2.4, 0.70);
   const solarMat = new THREE.MeshStandardMaterial({ color: '#264466', roughness: 0.14, metalness: 0.62, envMapIntensity: 1.5 });
-  const dormRoofMat = new THREE.MeshStandardMaterial({
+  const dormRoofMat = applyRoofSnow(new THREE.MeshStandardMaterial({
     map: getRoofTexture('#4c545e'),
     bumpMap: roofPbr.bumpMap,
     bumpScale: 0.08,
     roughnessMap: roofPbr.roughnessMap,
     roughness: 0.9,
-  });
-  const blueRoofMat = new THREE.MeshStandardMaterial({
+  }), { minUp: 0.44, maxUp: 0.82, strength: 0.96 });
+  const blueRoofMat = applyRoofSnow(new THREE.MeshStandardMaterial({
     map: getRoofTexture('#3973b8'),
     bumpMap: roofPbr.bumpMap,
     bumpScale: 0.08,
     roughnessMap: roofPbr.roughnessMap,
     roughness: 0.65,
     envMapIntensity: 1.1,
-  });
+  }), { minUp: 0.44, maxUp: 0.82, strength: 0.86 });
   const skylightMat = new THREE.MeshStandardMaterial({
     map: getSkylightGridTexture(),
     roughness: 0.12,
@@ -521,186 +481,246 @@ export function buildBuildings(parentGroup, data) {
       heroRes = buildOldChemComplex(bGroup, ring, height, plinthH, mats, darkPortalMat, archWallMat);
     } else if (campusId === 'hehuachi') {
       if (bName.includes('005教学主楼')) {
-        heroRes = buildHehuachiMainTowerComplex(bGroup, ring, mats, darkPortalMat, roofPbr, stoneBump);
+        heroRes = heroBuilders.buildHehuachiMainTowerComplex(bGroup, ring, mats, darkPortalMat, roofPbr, stoneBump);
         heroTopY = 50.0;
       } else if (bName.includes('002逸夫图书馆')) {
-        heroRes = buildHehuachiYifuLibrary(bGroup, ring, mats, darkPortalMat, roofPbr, stoneBump);
+        heroRes = heroBuilders.buildHehuachiYifuLibrary(bGroup, ring, mats, darkPortalMat, roofPbr, stoneBump);
         heroTopY = 26.0;
       } else if (bName.includes('001大学生活动中心')) {
-        heroRes = buildHehuachiActivityCenter(bGroup, ring, mats, darkPortalMat, roofPbr, stoneBump);
+        heroRes = heroBuilders.buildHehuachiActivityCenter(bGroup, ring, mats, darkPortalMat, roofPbr, stoneBump);
         heroTopY = 25.0;
       } else if (bName.includes('004行政楼')) {
-        heroRes = buildHehuachiAdminBuilding(bGroup, ring, mats, darkPortalMat, roofPbr, stoneBump);
+        heroRes = heroBuilders.buildHehuachiAdminBuilding(bGroup, ring, mats, darkPortalMat, roofPbr, stoneBump);
         heroTopY = 25.5;
       } else if (bName.includes('018体育馆')) {
-        heroRes = buildHehuachiGymComplex(bGroup, ring, mats, darkPortalMat, stoneBump);
+        heroRes = heroBuilders.buildHehuachiGymComplex(bGroup, ring, mats, darkPortalMat, stoneBump);
         heroTopY = 24.0;
       } else if (bName.includes('016中心食堂')) {
-        heroRes = buildHehuachiCenterCanteen(bGroup, ring, obb, mats, darkPortalMat, stoneBump);
+        heroRes = heroBuilders.buildHehuachiCenterCanteen(bGroup, ring, obb, mats, darkPortalMat, stoneBump);
         heroTopY = 16.0;
       } else if (bName.includes('003校友馆')) {
-        heroRes = buildHehuachiAlumniHall(bGroup, ring, obb, mats, darkPortalMat);
+        heroRes = heroBuilders.buildHehuachiAlumniHall(bGroup, ring, obb, mats, darkPortalMat);
         heroTopY = 12.2;
+      } else if (bName.includes('012学生宿舍1#')) {
+        heroRes = heroBuilders.buildHehuachiDorm012(bGroup, ring, obb, mats, darkPortalMat);
+        heroTopY = 22.0;
       }
     } else if (campusId === 'yangzijin') {
       if (bName.includes('014昭文图书馆')) {
-        heroRes = buildZhaowenLibraryComplex(bGroup, obb, darkPortalMat, stoneBump);
+        heroRes = heroBuilders.buildZhaowenLibraryComplex(bGroup, obb, darkPortalMat, stoneBump);
         heroTopY = 26.0;
       } else if (bName.includes('016文津楼')) {
-        heroRes = buildYangzijinWenjinBuilding(bGroup, ring, obb, mats, darkPortalMat, stoneBump);
+        heroRes = heroBuilders.buildYangzijinWenjinBuilding(bGroup, ring, obb, mats, darkPortalMat, stoneBump);
         heroTopY = 24.5;
       } else if (bName.includes('036文体馆')) {
-        heroRes = buildYangzijinSportsCenter(bGroup, obb, darkPortalMat, stoneBump);
+        heroRes = heroBuilders.buildYangzijinSportsCenter(bGroup, obb, darkPortalMat, stoneBump);
         heroTopY = 19.5;
       } else if (bName.includes('019润园')) {
-        heroRes = buildYangzijinRunyuanCanteen(bGroup, ring, obb, mats, darkPortalMat, stoneBump);
+        heroRes = heroBuilders.buildYangzijinRunyuanCanteen(bGroup, ring, obb, mats, darkPortalMat, stoneBump);
         heroTopY = 14.5;
       } else if (bName.includes('035津园')) {
-        heroRes = buildYangzijinJinyuanCanteen(bGroup, ring, obb, mats, darkPortalMat, stoneBump);
+        heroRes = heroBuilders.buildYangzijinJinyuanCanteen(bGroup, ring, obb, mats, darkPortalMat, stoneBump);
         heroTopY = 14.5;
       } else if (bName.includes('012文萃楼')) {
-        heroRes = buildYangzijinWencuiBuilding(bGroup, ring, obb, mats, darkPortalMat, stoneBump);
+        heroRes = heroBuilders.buildYangzijinWencuiBuilding(bGroup, ring, obb, mats, darkPortalMat, stoneBump);
         heroTopY = 23.0;
       } else if (bName.includes('015笃行北楼')) {
-        heroRes = buildYangzijinDuxingBuilding(bGroup, ring, obb, mats, darkPortalMat, stoneBump, { isNorth: true });
+        heroRes = heroBuilders.buildYangzijinDuxingBuilding(bGroup, ring, obb, mats, darkPortalMat, stoneBump, { isNorth: true });
         heroTopY = 21.0;
       } else if (bName.includes('015笃行南楼')) {
-        heroRes = buildYangzijinDuxingBuilding(bGroup, ring, obb, mats, darkPortalMat, stoneBump, { isNorth: false });
+        heroRes = heroBuilders.buildYangzijinDuxingBuilding(bGroup, ring, obb, mats, darkPortalMat, stoneBump, { isNorth: false });
         heroTopY = 21.0;
       } else if (bName.includes('013力行楼')) {
-        heroRes = buildYangzijinCollegeHall(bGroup, ring, obb, mats, darkPortalMat, stoneBump, { frontDir: -1, label: '力行楼' });
+        heroRes = heroBuilders.buildYangzijinCollegeHall(bGroup, ring, obb, mats, darkPortalMat, stoneBump, { frontDir: -1, label: '力行楼' });
         heroTopY = 25.0;
       } else if (bName.includes('006学行楼')) {
-        heroRes = buildYangzijinCollegeHall(bGroup, ring, obb, mats, darkPortalMat, stoneBump, { frontDir: 1, label: '学行楼' });
+        heroRes = heroBuilders.buildYangzijinCollegeHall(bGroup, ring, obb, mats, darkPortalMat, stoneBump, { frontDir: 1, label: '学行楼' });
         heroTopY = 25.0;
       } else if (bName.includes('005知行楼')) {
-        heroRes = buildYangzijinCollegeHall(bGroup, ring, obb, mats, darkPortalMat, stoneBump, { frontDir: -1, label: '知行楼' });
+        heroRes = heroBuilders.buildYangzijinCollegeHall(bGroup, ring, obb, mats, darkPortalMat, stoneBump, { frontDir: -1, label: '知行楼' });
         heroTopY = 25.0;
+      } else if (bName.includes('007向学楼')) {
+        heroRes = heroBuilders.buildYangzijinXiangxue007(bGroup, ring, obb, mats, darkPortalMat);
+        heroTopY = 20.5;
+      } else if (bName.includes('008立学楼')) {
+        heroRes = heroBuilders.buildYangzijinLixue008(bGroup, ring, obb, mats, darkPortalMat);
+        heroTopY = 20.5;
+      } else if (bName.includes('009笃学楼')) {
+        heroRes = heroBuilders.buildYangzijinDuxue009(bGroup, ring, obb, mats, darkPortalMat, roofPbr);
+        heroTopY = 22.0;
+      } else if (bName.includes('010博学楼')) {
+        heroRes = heroBuilders.buildYangzijinBoxue010(bGroup, ring, obb, mats, darkPortalMat);
+        heroTopY = 25.0;
+      } else if (bName.includes('020实学楼')) {
+        heroRes = heroBuilders.buildYangzijinShixue020(bGroup, ring, obb, mats, darkPortalMat, stoneBump);
+        heroTopY = 24.5;
       }
     } else if (campusId === 'shouxi') {
       if (bName.includes('039敬文图书馆')) {
-        heroRes = buildShouxiJingwenLibrary(bGroup, ring, obb, mats, darkPortalMat, stoneBump);
+        heroRes = heroBuilders.buildShouxiJingwenLibrary(bGroup, ring, obb, mats, darkPortalMat, stoneBump);
         heroTopY = 20.5;
       } else if (bName.includes('017体育馆')) {
-        heroRes = buildShouxiGym(bGroup, ring, obb, mats, darkPortalMat, stoneBump);
+        heroRes = heroBuilders.buildShouxiGym(bGroup, ring, obb, mats, darkPortalMat, stoneBump);
         heroTopY = 14.5;
       } else if (bName.includes('025食堂')) {
-        heroRes = buildShouxiCanteen(bGroup, ring, mats, darkPortalMat, stoneBump);
+        heroRes = heroBuilders.buildShouxiCanteen(bGroup, ring, mats, darkPortalMat, stoneBump);
         heroTopY = 14.5;
       } else if (bName.includes('043东苑餐厅')) {
-        heroRes = buildShouxiDongyuanCanteen(bGroup, ring, obb, mats, darkPortalMat, stoneBump);
+        heroRes = heroBuilders.buildShouxiDongyuanCanteen(bGroup, ring, obb, mats, darkPortalMat, stoneBump);
         heroTopY = 10.5;
       } else if (bName.includes('007化学化工学院')) {
-        heroRes = buildShouxiChemistryHall(bGroup, ring, obb, mats, darkPortalMat, stoneBump);
+        heroRes = heroBuilders.buildShouxiChemistryHall(bGroup, ring, obb, mats, darkPortalMat, stoneBump);
         heroTopY = 22.5;
       } else if (bName.includes('022文科楼')) {
-        heroRes = buildShouxiTwinBrickHall(bGroup, ring, obb, mats, darkPortalMat, roofPbr, { label: '文 科 楼', railColor: '#f0eee8' });
+        heroRes = heroBuilders.buildShouxiTwinBrickHall(bGroup, ring, obb, mats, darkPortalMat, roofPbr, { label: '文 科 楼', railColor: '#f0eee8' });
         heroTopY = 15.5;
       } else if (bName.includes('023理科楼')) {
-        heroRes = buildShouxiTwinBrickHall(bGroup, ring, obb, mats, darkPortalMat, roofPbr, { label: '理 科 楼', railColor: '#a8473b' });
+        heroRes = heroBuilders.buildShouxiTwinBrickHall(bGroup, ring, obb, mats, darkPortalMat, roofPbr, { label: '理 科 楼', railColor: '#a8473b' });
         heroTopY = 15.5;
       } else if (bName.includes('065教育科学院')) {
-        heroRes = buildShouxiEduScienceHall(bGroup, ring, obb, mats, darkPortalMat, stoneBump);
+        heroRes = heroBuilders.buildShouxiEduScienceHall(bGroup, ring, obb, mats, darkPortalMat, stoneBump);
         heroTopY = 15.0;
       } else if (bName.includes('036藤花馆')) {
-        heroRes = buildShouxiTenghuaHall(bGroup, ring, obb, mats, darkPortalMat, roofPbr);
+        heroRes = heroBuilders.buildShouxiTenghuaHall(bGroup, ring, obb, mats, darkPortalMat, roofPbr);
         heroTopY = 12.0;
       } else if (bName.includes('037林芳馆')) {
-        heroRes = buildShouxiLinfangHall(bGroup, ring, obb, mats, darkPortalMat);
+        heroRes = heroBuilders.buildShouxiLinfangHall(bGroup, ring, obb, mats, darkPortalMat);
         heroTopY = 9.4;
       } else if (bName.includes('020虹桥专家楼')) {
-        heroRes = buildShouxiHongqiaoHotel(bGroup, ring, obb, mats, darkPortalMat, roofPbr);
+        heroRes = heroBuilders.buildShouxiHongqiaoHotel(bGroup, ring, obb, mats, darkPortalMat, roofPbr);
         heroTopY = 15.6;
+      } else if (bName.includes('056商经楼')) {
+        heroRes = heroBuilders.buildShouxiShangjing056(bGroup, ring, obb, mats, darkPortalMat, stoneBump);
+        heroTopY = 21.8;
+      } else if (bName.includes('057物理楼')) {
+        heroRes = heroBuilders.buildShouxiPhysics057(bGroup, ring, obb, mats, darkPortalMat, stoneBump);
+        heroTopY = 23.5;
+      } else if (bName.includes('008教学楼')) {
+        heroRes = heroBuilders.buildShouxiTeaching008(bGroup, ring, obb, mats, darkPortalMat);
+        heroTopY = 17.5;
+      } else if (bName.includes('念泗1#')) {
+        heroRes = heroBuilders.buildShouxiNiansi01(bGroup, ring, obb, mats, darkPortalMat);
+        heroTopY = 24.5;
       }
     } else if (campusId === 'wenhuilu') {
       if (bName.includes('024校史馆')) {
-        heroRes = buildWenhuiluHistoryHall(bGroup, ring, obb, mats, darkPortalMat, roofPbr, stoneBump);
+        heroRes = heroBuilders.buildWenhuiluHistoryHall(bGroup, ring, obb, mats, darkPortalMat, roofPbr, stoneBump);
         heroTopY = 11.5;
       } else if (bName.includes('009大礼堂')) {
-        heroRes = buildWenhuiluGrandHall(bGroup, ring, obb, mats, darkPortalMat, roofPbr, stoneBump);
+        heroRes = heroBuilders.buildWenhuiluGrandHall(bGroup, ring, obb, mats, darkPortalMat, roofPbr, stoneBump);
         heroTopY = 15.5;
       } else if (bName.includes('068生命科学大楼')) {
-        heroRes = buildWenhuiluLifeScienceComplex(bGroup, ring, obb, mats, darkPortalMat, roofPbr);
+        heroRes = heroBuilders.buildWenhuiluLifeScienceComplex(bGroup, ring, obb, mats, darkPortalMat, roofPbr);
         heroTopY = 26.0;
       } else if (bName.includes('040体育馆')) {
-        heroRes = buildWenhuiluGym(bGroup, ring, obb, mats, darkPortalMat);
+        heroRes = heroBuilders.buildWenhuiluGym(bGroup, ring, obb, mats, darkPortalMat);
         heroTopY = 12.5;
       } else if (bName.includes('023教学楼')) {
-        heroRes = buildWenhuiluTeaching023(bGroup, ring, obb, mats, darkPortalMat, roofPbr);
+        heroRes = heroBuilders.buildWenhuiluTeaching023(bGroup, ring, obb, mats, darkPortalMat, roofPbr);
         heroTopY = 17.5;
       } else if (bName.includes('056食堂')) {
-        heroRes = buildWenhuiluCanteen056(bGroup, ring, obb, mats, darkPortalMat);
+        heroRes = heroBuilders.buildWenhuiluCanteen056(bGroup, ring, obb, mats, darkPortalMat);
         heroTopY = 11.5;
       } else if (bName.includes('017田园餐厅')) {
-        heroRes = buildWenhuiluTianyuanCanteen(bGroup, ring, obb, mats, darkPortalMat);
+        heroRes = heroBuilders.buildWenhuiluTianyuanCanteen(bGroup, ring, obb, mats, darkPortalMat);
         heroTopY = 12.0;
       } else if (bName.includes('015原图书馆南楼')) {
-        heroRes = buildWenhuiluOldLibSouth015(bGroup, ring, obb, mats, darkPortalMat, roofPbr);
+        heroRes = heroBuilders.buildWenhuiluOldLibSouth015(bGroup, ring, obb, mats, darkPortalMat, roofPbr);
         heroTopY = 12.0;
       } else if (bName.includes('020音乐学院行政楼')) {
-        heroRes = buildWenhuiluMusicHall(bGroup, ring, obb, mats, darkPortalMat, roofPbr);
+        heroRes = heroBuilders.buildWenhuiluMusicHall(bGroup, ring, obb, mats, darkPortalMat, roofPbr);
         heroTopY = 12.6;
       } else if (bName.includes('034动物医院')) {
-        heroRes = buildWenhuiluAnimalHospital(bGroup, ring, obb, mats, darkPortalMat, roofPbr);
+        heroRes = heroBuilders.buildWenhuiluAnimalHospital(bGroup, ring, obb, mats, darkPortalMat, roofPbr);
         heroTopY = 17.8;
       } else if (bName.includes('029农牧实验楼')) {
-        heroRes = buildWenhuiluAgriLab(bGroup, ring, obb, mats, darkPortalMat);
+        heroRes = heroBuilders.buildWenhuiluAgriLab(bGroup, ring, obb, mats, darkPortalMat);
         heroTopY = 19.2;
+      } else if (bName.includes('021生技科研楼')) {
+        heroRes = heroBuilders.buildWenhuiluBiotech021(bGroup, ring, obb, mats, darkPortalMat);
+        heroTopY = 21.5;
+      } else if (bName.includes('028动科楼')) {
+        heroRes = heroBuilders.buildWenhuiluAnimalSci028(bGroup, ring, obb, mats, darkPortalMat, roofPbr);
+        heroTopY = 18.0;
+      } else if (bName.includes('071牛奶加工厂')) {
+        heroRes = heroBuilders.buildWenhuiluDairy071(bGroup, ring, obb, mats, darkPortalMat);
+        heroTopY = 11.2;
+      } else if (bName.includes('标本馆')) {
+        heroRes = heroBuilders.buildWenhuiluSpecimenHall(bGroup, ring, obb, mats, darkPortalMat, stoneBump);
+        heroTopY = 10.6;
       }
     } else if (campusId === 'jiangyangbei') {
       if (bName.includes('005新教学楼')) {
-        heroRes = buildJybNewTeachingComplex(bGroup, ring, obb, mats, darkPortalMat);
+        heroRes = heroBuilders.buildJybNewTeachingComplex(bGroup, ring, obb, mats, darkPortalMat);
         heroTopY = 30.5;
       } else if (bName.includes('016留学生教学楼')) {
-        heroRes = buildJybIntlTeaching016(bGroup, ring, obb, mats, darkPortalMat, roofPbr, stoneBump);
+        heroRes = heroBuilders.buildJybIntlTeaching016(bGroup, ring, obb, mats, darkPortalMat, roofPbr, stoneBump);
         heroTopY = 12.0;
       } else if (bName.includes('017图书馆')) {
-        heroRes = buildJybLibrary017(bGroup, obb, mats, darkPortalMat, stoneBump);
+        heroRes = heroBuilders.buildJybLibrary017(bGroup, obb, mats, darkPortalMat, stoneBump);
         heroTopY = 16.5;
       } else if (bName.includes('019医学院综合楼')) {
-        heroRes = buildJybMedicalComplex019(bGroup, ring, obb, mats, darkPortalMat);
+        heroRes = heroBuilders.buildJybMedicalComplex019(bGroup, ring, obb, mats, darkPortalMat);
         heroTopY = 38.0;
       } else if (bName.includes('006办公楼')) {
-        heroRes = buildJybOffice006(bGroup, ring, obb, mats, darkPortalMat);
+        heroRes = heroBuilders.buildJybOffice006(bGroup, ring, obb, mats, darkPortalMat);
         heroTopY = 13.5;
       } else if (bName.includes('038食堂')) {
-        heroRes = buildJybCanteen038(bGroup, ring, obb, mats, darkPortalMat);
+        heroRes = heroBuilders.buildJybCanteen038(bGroup, ring, obb, mats, darkPortalMat);
         heroTopY = 13.0;
       } else if (bName.includes('011解剖楼')) {
-        heroRes = buildJybAnatomyHall(bGroup, ring, obb, mats, darkPortalMat, roofPbr);
+        heroRes = heroBuilders.buildJybAnatomyHall(bGroup, ring, obb, mats, darkPortalMat, roofPbr);
         heroTopY = 10.6;
       } else if (bName.includes('010药学实验楼')) {
-        heroRes = buildJybPharmacyLab(bGroup, ring, obb, mats, darkPortalMat);
+        heroRes = heroBuilders.buildJybPharmacyLab(bGroup, ring, obb, mats, darkPortalMat);
         heroTopY = 16.0;
+      } else if (bName.includes('002行园')) {
+        heroRes = heroBuilders.buildJybXingyuan002(bGroup, ring, obb, mats, darkPortalMat);
+        heroTopY = 18.2;
+      } else if (bName.includes('007实验动物楼')) {
+        heroRes = heroBuilders.buildJybAnimalLab007(bGroup, ring, obb, mats, darkPortalMat, roofPbr);
+        heroTopY = 10.5;
+      } else if (bName.includes('028医学院科研楼')) {
+        heroRes = heroBuilders.buildJybMedLab028(bGroup, ring, obb, mats, darkPortalMat);
+        heroTopY = 23.8;
+      } else if (bName.includes('045医疗中心楼')) {
+        heroRes = heroBuilders.buildJybMedCenter045(bGroup, ring, obb, mats, darkPortalMat);
+        heroTopY = 16.8;
       }
     } else if (campusId === 'jiangyangnan') {
       if (bName.includes('004老教学楼')) {
-        heroRes = buildJynOldTeachingComplex(bGroup, ring, obb, mats, darkPortalMat, roofPbr);
+        heroRes = heroBuilders.buildJynOldTeachingComplex(bGroup, ring, obb, mats, darkPortalMat, roofPbr);
         heroTopY = 16.5;
       } else if (bName.includes('013原图书馆')) {
-        heroRes = buildJynOldLibrary013(bGroup, obb, mats, darkPortalMat, stoneBump);
+        heroRes = heroBuilders.buildJynOldLibrary013(bGroup, obb, mats, darkPortalMat, stoneBump);
         heroTopY = 17.5;
       } else if (bName.includes('018工程馆')) {
-        heroRes = buildJynEngineeringHall018(bGroup, ring, obb, mats, darkPortalMat);
+        heroRes = heroBuilders.buildJynEngineeringHall018(bGroup, ring, obb, mats, darkPortalMat);
         heroTopY = 21.0;
       } else if (bName.includes('025教学楼')) {
-        heroRes = buildJynTeaching025(bGroup, ring, obb, mats, darkPortalMat);
+        heroRes = heroBuilders.buildJynTeaching025(bGroup, ring, obb, mats, darkPortalMat);
         heroTopY = 24.5;
       } else if (bName.includes('020原体育馆')) {
-        heroRes = buildJynOldGym020(bGroup, obb, mats, darkPortalMat, roofPbr);
+        heroRes = heroBuilders.buildJynOldGym020(bGroup, obb, mats, darkPortalMat, roofPbr);
         heroTopY = 12.5;
       } else if (bName.includes('036食堂')) {
-        heroRes = buildJynCanteen036(bGroup, ring, obb, mats, darkPortalMat);
+        heroRes = heroBuilders.buildJynCanteen036(bGroup, ring, obb, mats, darkPortalMat);
         heroTopY = 13.5;
       } else if (bName.includes('021水工试验大厅')) {
-        heroRes = buildJynHydraulicHall(bGroup, ring, obb, mats, darkPortalMat);
+        heroRes = heroBuilders.buildJynHydraulicHall(bGroup, ring, obb, mats, darkPortalMat);
         heroTopY = 13.5;
       } else if (bName.includes('022水利行政楼')) {
-        heroRes = buildJynHydraulicAdmin(bGroup, ring, obb, mats, darkPortalMat);
+        heroRes = heroBuilders.buildJynHydraulicAdmin(bGroup, ring, obb, mats, darkPortalMat);
         heroTopY = 16.5;
       } else if (bName.includes('017美术学院设计楼')) {
-        heroRes = buildJynArtDesignHall(bGroup, ring, obb, mats, darkPortalMat);
+        heroRes = heroBuilders.buildJynArtDesignHall(bGroup, ring, obb, mats, darkPortalMat);
         heroTopY = 20.5;
+      } else if (bName.includes('019马院行政楼')) {
+        heroRes = heroBuilders.buildJynMarxAdmin019(bGroup, ring, obb, mats, darkPortalMat, roofPbr);
+        heroTopY = 18.0;
+      } else if (bName.includes('050水文大厅')) {
+        heroRes = heroBuilders.buildJynHydrology050(bGroup, ring, obb, mats, darkPortalMat);
+        heroTopY = 10.2;
       }
     }
 
@@ -942,7 +962,14 @@ export function buildBuildings(parentGroup, data) {
         const gymSignTex = getSignTexture(gymLabel, 'granite_gold');
         const gymSign = new THREE.Mesh(
           new THREE.PlaneGeometry(8.5, 1.8),
-          new THREE.MeshStandardMaterial({ map: gymSignTex, transparent: true, roughness: 0.35 })
+          new THREE.MeshStandardMaterial({
+            map: gymSignTex,
+            alphaTest: 0.35,
+            roughness: 0.30,
+            metalness: 0.28,
+            emissive: '#3a2706',
+            emissiveIntensity: 0.20,
+          })
         );
         gymSign.position.set(0, 5.2, 1.7);
         entry.add(redWall, canopy, door, gymSign);
@@ -1105,7 +1132,7 @@ export function buildBuildings(parentGroup, data) {
       journal: Boolean(building.手账收录),
       source: building.数据来源,
       photo: building.实景图 || '',
-      description: building.简介 || `扬州大学${campusName}建筑。`,
+      description: building.简介 || `${campusName}校园建筑。`,
       center: { x: center.x, y: height * 0.5, z: center.z },
       topY: heroTopY ?? (height + (roofType === 'flat_parapet' ? 3 : 6)),
       span: Math.max(obb.length, obb.width),

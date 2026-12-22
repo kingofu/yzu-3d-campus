@@ -45,6 +45,65 @@ export function createControls(camera, renderer, initialView, bounds, signal = n
   let fpsSpeedMult = 1.0;
   let walkSpeedMult = 1.0;
   const touchMove = { x: 0, z: 0, sprint: false };
+  const modeListeners = new Set();
+  const externalRide = {
+    active: false,
+    x: 0,
+    z: 0,
+    yaw: 0,
+    lookYawOffset: 0,
+    lookPitchOffset: 0.16,
+  };
+
+  function setExternalRide(active, pos = null) {
+    const next = Boolean(active);
+    externalRide.active = next;
+    externalRide.lookYawOffset = 0;
+    externalRide.lookPitchOffset = 0.16;
+    if (pos) {
+      externalRide.x = pos.x;
+      externalRide.z = pos.z;
+      if (Number.isFinite(pos.yaw)) {
+        externalRide.yaw = pos.yaw;
+        walkState.yaw = pos.yaw;
+      }
+      camera.position.x = pos.x;
+      camera.position.z = pos.z;
+      camera.position.y = getEyeY(pos.x, pos.z);
+      walkState.pitch = -0.04;
+      applyWalkOrientation();
+    }
+    if (!next && Math.abs(camera.fov - 46) > 0.1) {
+      camera.fov = 46;
+      camera.updateProjectionMatrix();
+    }
+  }
+
+  function updateExternalRidePos(x, z, yaw) {
+    externalRide.x = x;
+    externalRide.z = z;
+    externalRide.yaw = yaw;
+    walkState.yaw = yaw;
+  }
+
+  function getRideInput() {
+    return {
+      keys: walkState.keys,
+      touchMove,
+      lookYawOffset: externalRide.lookYawOffset,
+      lookPitchOffset: externalRide.lookPitchOffset,
+      dragging: walkState.dragging,
+    };
+  }
+
+  function dampRideLookOffset(amount) {
+    externalRide.lookYawOffset *= Math.max(0, 1 - amount);
+    if (Math.abs(externalRide.lookYawOffset) < 0.005) externalRide.lookYawOffset = 0;
+  }
+
+  function onModeChange(cb) {
+    modeListeners.add(cb);
+  }
 
   // 人视漫步 / FPS 状态（估算：眼高在地面之上约 2.08 米，漫步 16 米/秒，FPS 9.5 米/秒，冲刺 14.5 米/秒）
   const WALK_EYE_OFFSET = 2.08;
@@ -159,6 +218,11 @@ export function createControls(camera, renderer, initialView, bounds, signal = n
     const dy = e.clientY - walkState.lastY;
     walkState.lastX = e.clientX;
     walkState.lastY = e.clientY;
+    if (externalRide.active) {
+      externalRide.lookYawOffset -= dx * 0.0052;
+      externalRide.lookPitchOffset = Math.max(-0.08, Math.min(0.65, externalRide.lookPitchOffset + dy * 0.0036));
+      return;
+    }
     walkState.yaw -= dx * 0.0042;
     walkState.pitch = Math.max(-0.75, Math.min(0.75, walkState.pitch - dy * 0.0036));
     applyWalkOrientation();
@@ -405,6 +469,7 @@ export function createControls(camera, renderer, initialView, bounds, signal = n
       );
       orbit.update();
     }
+    for (const cb of modeListeners) cb(mode, prevMode);
     return mode;
   }
 
@@ -518,6 +583,10 @@ export function createControls(camera, renderer, initialView, bounds, signal = n
     movingNow = false;
     if (isFirstPersonMode(mode)) {
       if (walkPaused) return;
+      if (externalRide.active) {
+        movingNow = true;
+        return;
+      }
       const hasTouch = Math.hypot(touchMove.x, touchMove.z) > 0.05;
       const sprint = walkState.keys.has('ShiftLeft') || walkState.keys.has('ShiftRight') || (hasTouch && touchMove.sprint);
       const baseSpeed = isCombatMode(mode)
@@ -611,7 +680,12 @@ export function createControls(camera, renderer, initialView, bounds, signal = n
     getMode: () => mode,
     getYaw: () => walkState.yaw,
     isMoving: () => movingNow,
-    getPlayerPos: () => (isFirstPersonMode(mode) ? { x: camera.position.x, z: camera.position.z } : null),
+    getPlayerPos: () => (isFirstPersonMode(mode) ? (externalRide.active ? { x: externalRide.x, z: externalRide.z } : { x: camera.position.x, z: camera.position.z }) : null),
+    setExternalRide,
+    updateExternalRidePos,
+    getRideInput,
+    dampRideLookOffset,
+    onModeChange,
     setWalkValidator,
     setGroundHeightProvider,
     setTouchMove,

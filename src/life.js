@@ -1,6 +1,8 @@
 // 校园生态互动模块：10 只不同花色校园小猫（按真实比例建模与多态投喂反应）与随机漫步路人（互动赠送少量猫粮）。
 // 所有实体严格约束于校园边界内、避开水体与建筑墙体，且绝不放置车辆或地图插画。
 import * as THREE from 'three';
+import RBush from '../vendor/rbush.js';
+import { createRiggedCatModel, createRiggedWaterfowlModel } from './animal-models.js';
 import {
   getAnimalAffinityLabel,
   getAnimalAffinityLevel,
@@ -121,77 +123,321 @@ const DEFAULT_PEDESTRIAN_ROLES = [
   },
 ];
 
-// 通用水禽校宠模型构建器（支持 hehuachi 白色校鹅 goose 与 yangzijin 朗月湖黑天鹅 black_swan）
+// 柔顺绒毛/羽毛逆光菲涅尔柔边着色器（消除低粗糙塑料反光感）
+function applySoftFurSheen(mat, rimStrength = 0.16, tintHex = '#fff8ee') {
+  const rimCol = new THREE.Color(tintHex);
+  mat.onBeforeCompile = (shader) => {
+    shader.uniforms.uFurRimStrength = { value: rimStrength };
+    shader.uniforms.uFurRimColor = { value: rimCol };
+    shader.fragmentShader = shader.fragmentShader
+      .replace(
+        '#include <common>',
+        `#include <common>
+        uniform float uFurRimStrength;
+        uniform vec3 uFurRimColor;`
+      )
+      .replace(
+        '#include <dithering_fragment>',
+        `vec3 furN = normalize(normal);
+        vec3 furV = normalize(vViewPosition);
+        float furRim = pow(1.0 - clamp(abs(dot(furN, furV)), 0.0, 1.0), 2.4);
+        gl_FragColor.rgb += uFurRimColor * furRim * uFurRimStrength;
+        #include <dithering_fragment>`
+      );
+  };
+  mat.customProgramCacheKey = () => `soft_fur_sheen_${rimStrength.toFixed(2)}_${tintHex}`;
+  return mat;
+}
+
+// 精雕水禽校宠模型构建器（支持 hehuachi 白色校鹅 goose 与 yangzijin 朗月湖黑天鹅 black_swan）
+// 估算：校鹅高约 0.85m，黑天鹅优雅 S 颈高约 1.05m
 function buildWaterfowlModel(spec) {
+  const rigged = createRiggedWaterfowlModel(spec);
+  if (rigged) return rigged;
   const isSwan = spec.type === 'black_swan';
   const root = new THREE.Group();
-  const bodyMat = new THREE.MeshStandardMaterial({
-    color: isSwan ? '#1f2328' : '#f4f4ef',
-    roughness: 0.72,
-  });
-  const wingMat = new THREE.MeshStandardMaterial({
-    color: isSwan ? '#2e333b' : '#e6e4db',
-    roughness: 0.78,
-  });
+
+  const featherBump = getCatFurBumpTexture();
+  const plumageMat = applySoftFurSheen(
+    new THREE.MeshStandardMaterial({
+      color: '#ffffff',
+      vertexColors: true,
+      roughness: isSwan ? 0.72 : 0.80,
+      metalness: 0.0,
+      bumpMap: featherBump,
+      bumpScale: 0.0022,
+    }),
+    isSwan ? 0.22 : 0.16,
+    isSwan ? '#9aa8ba' : '#fffaf0'
+  );
+  const whiteTipMat = new THREE.MeshStandardMaterial({ color: '#f2f2ee', roughness: 0.82 });
   const beakMat = new THREE.MeshStandardMaterial({
-    color: isSwan ? '#d9483b' : '#e68428',
-    roughness: 0.5,
+    color: isSwan ? '#d9382e' : '#ea8622',
+    roughness: 0.34,
+    metalness: 0.04,
   });
+  const beakBandMat = new THREE.MeshStandardMaterial({ color: '#f5f2ec', roughness: 0.42 });
+  const beakNailMat = new THREE.MeshStandardMaterial({ color: '#242220', roughness: 0.40 });
   const footMat = new THREE.MeshStandardMaterial({
-    color: isSwan ? '#2e3136' : '#e07a24',
-    roughness: 0.7,
+    color: isSwan ? '#292d33' : '#e07a24',
+    roughness: 0.62,
   });
+  const eyeRingMat = new THREE.MeshStandardMaterial({ color: isSwan ? '#3a2224' : '#3a3228', roughness: 0.60 });
+  const eyeMat = new THREE.MeshStandardMaterial({ color: isSwan ? '#1f0b0b' : '#111418', roughness: 0.06, metalness: 0.08 });
+  const catchlightMat = new THREE.MeshBasicMaterial({ color: '#ffffff' });
+
+  const bodyColBase = new THREE.Color(isSwan ? '#1d2129' : '#faf8f2');
+  const bodyColBack = new THREE.Color(isSwan ? '#2f3642' : '#f2eee4');
+  const bodyColBelly = new THREE.Color(isSwan ? '#161920' : '#e6e4dc');
 
   const bodyPivot = new THREE.Group();
   bodyPivot.position.y = 0.42;
   root.add(bodyPivot);
 
-  const torso = new THREE.Mesh(new THREE.SphereGeometry(0.28, 12, 10), bodyMat);
-  torso.scale.set(0.86, 0.78, 1.38);
-  torso.castShadow = true;
-  bodyPivot.add(torso);
+  // 1) 水滴流线放样躯干（挺胸收腹、尾端微翘）
+  const torsoGeo = buildCatLoftedGeometry(
+    24,
+    18,
+    true,
+    (u, v) => {
+      const theta = u * Math.PI * 2;
+      const cosT = Math.cos(theta);
+      const sinT = Math.sin(theta);
+      const z = -0.34 + v * 0.66;
+      const cap = Math.pow(Math.sin(Math.max(0.001, Math.min(0.999, v)) * Math.PI), 0.52);
+      const chest = Math.exp(-Math.pow((v - 0.72) / 0.24, 2));
+      const rearLift = catSmoothstep(0.32, 0.0, v) * 0.08;
+      const cy = 0.01 + rearLift + 0.03 * chest;
+      const rx = (0.21 + 0.045 * chest) * cap;
+      const ry = (0.17 + 0.045 * chest) * cap;
+      const px = -sinT * rx;
+      let py = cy + cosT * ry;
+      if (cosT < 0) py = cy + cosT * ry * 0.76; // 微扁水禽腹底
+      return [px, py, z];
+    },
+    (px, py, pz, u, v, c) => {
+      const dorsal = catSmoothstep(-0.04, 0.14, py);
+      c.copy(bodyColBelly).lerp(bodyColBase, 0.5 + dorsal * 0.5).lerp(bodyColBack, dorsal * 0.45);
+    }
+  );
+  const torsoMesh = new THREE.Mesh(torsoGeo, plumageMat);
+  torsoMesh.castShadow = true;
+  torsoMesh.receiveShadow = true;
+  bodyPivot.add(torsoMesh);
 
-  const wingL = new THREE.Mesh(new THREE.SphereGeometry(0.2, 8, 8), wingMat);
-  wingL.scale.set(0.28, 0.55, 1.15);
-  wingL.position.set(0.2, 0.04, -0.02);
-  const wingR = wingL.clone();
-  wingR.position.x = -0.2;
-  bodyPivot.add(wingL, wingR);
-
-  const neckPivot = new THREE.Group();
-  neckPivot.position.set(0, 0.14, 0.25);
-  bodyPivot.add(neckPivot);
-
-  const neck = new THREE.Mesh(new THREE.CylinderGeometry(0.055, 0.075, isSwan ? 0.54 : 0.42, 8), bodyMat);
-  neck.position.set(0, isSwan ? 0.24 : 0.18, 0.05);
-  neck.rotation.x = isSwan ? 0.15 : 0.08;
-  neck.castShadow = true;
-  neckPivot.add(neck);
-
-  const head = new THREE.Mesh(new THREE.SphereGeometry(0.095, 10, 10), bodyMat);
-  head.position.set(0, isSwan ? 0.5 : 0.39, 0.09);
-  head.castShadow = true;
-  const beak = new THREE.Mesh(new THREE.ConeGeometry(0.045, 0.14, 6), beakMat);
-  beak.rotation.x = Math.PI / 2;
-  beak.position.set(0, isSwan ? 0.49 : 0.38, 0.19);
-  neckPivot.add(head, beak);
-
-  const legs = [];
-  for (const lx of [-0.1, 0.1]) {
-    const leg = new THREE.Mesh(new THREE.CylinderGeometry(0.025, 0.03, 0.28, 6), footMat);
-    leg.position.set(lx, 0.15, 0);
-    root.add(leg);
-    legs.push(leg);
+  // 2) 黑天鹅背部卷曲饰羽 / 大白鹅饱满尾羽扇
+  if (isSwan) {
+    const plumeMat = new THREE.MeshStandardMaterial({ color: '#242934', roughness: 0.74 });
+    for (let i = 0; i < 4; i += 1) {
+      const zPos = -0.02 - i * 0.068;
+      const xSide = i % 2 === 0 ? 0.085 : -0.085;
+      const plume = new THREE.Mesh(new THREE.TorusGeometry(0.065, 0.022, 6, 12, Math.PI * 1.15), plumeMat);
+      plume.position.set(xSide, 0.19 - i * 0.008, zPos);
+      plume.rotation.set(0.3, Math.PI * 0.5, xSide > 0 ? -0.45 : 0.45);
+      plume.castShadow = true;
+      bodyPivot.add(plume);
+    }
   }
 
+  const tailPivot = new THREE.Group();
+  tailPivot.position.set(0, 0.11, -0.31);
+  bodyPivot.add(tailPivot);
+  const tailFeatherMat = new THREE.MeshStandardMaterial({
+    color: isSwan ? '#1f242d' : '#f4f1ea',
+    roughness: 0.78,
+  });
+  for (let i = -2; i <= 2; i += 1) {
+    const feather = new THREE.Mesh(new THREE.ConeGeometry(0.042, 0.19, 6), tailFeatherMat);
+    feather.scale.set(1.15, 1.0, 0.30);
+    feather.rotation.set(-1.12, i * 0.16, 0);
+    feather.position.set(i * 0.036, 0.02 - Math.abs(i) * 0.008, -0.06 + Math.abs(i) * 0.01);
+    feather.castShadow = true;
+    tailPivot.add(feather);
+  }
+
+  // 3) 双层叠羽飞翼（wingL 在 +X 侧，wingR 在 -X 侧；黑天鹅外缘藏白色飞羽尖）
+  const buildWing = (side) => {
+    const wPivot = new THREE.Group();
+    wPivot.position.set(side * 0.165, 0.065, 0.06);
+    const upperMat = new THREE.MeshStandardMaterial({
+      color: isSwan ? '#252b35' : '#efede6',
+      roughness: 0.76,
+    });
+    const shell = new THREE.Mesh(new THREE.SphereGeometry(0.18, 12, 10), upperMat);
+    shell.scale.set(0.32, 0.58, 1.55);
+    shell.position.set(side * 0.04, 0.01, -0.10);
+    shell.rotation.y = side * -0.12;
+    shell.castShadow = true;
+    wPivot.add(shell);
+    for (let ti = 0; ti < 3; ti += 1) {
+      const fGeo = new THREE.ConeGeometry(0.045, 0.24 - ti * 0.02, 5);
+      fGeo.scale(0.32, 1.0, 1.05);
+      const fm = new THREE.Mesh(fGeo, isSwan && ti === 2 ? whiteTipMat : upperMat);
+      fm.rotation.set(-Math.PI * 0.52 + ti * 0.05, side * -0.16, 0);
+      fm.position.set(side * (0.055 + ti * 0.008), -0.01 - ti * 0.022, -0.22 - ti * 0.04);
+      fm.castShadow = true;
+      wPivot.add(fm);
+    }
+    return wPivot;
+  };
+  const wingL = buildWing(1);
+  const wingR = buildWing(-1);
+  bodyPivot.add(wingL, wingR);
+
+  // 4) 优雅 S 形弯曲放样长颈（显式正交标架，法线 100% 朝外无扭转）
+  const neckPivot = new THREE.Group();
+  neckPivot.position.set(0, 0.13, 0.23);
+  bodyPivot.add(neckPivot);
+
+  const neckCurvePts = isSwan
+    ? [
+      new THREE.Vector3(0, -0.02, -0.02),
+      new THREE.Vector3(0, 0.08, 0.13),
+      new THREE.Vector3(0, 0.28, 0.02),
+      new THREE.Vector3(0, 0.46, 0.08),
+      new THREE.Vector3(0, 0.57, 0.13),
+    ]
+    : [
+      new THREE.Vector3(0, -0.02, -0.01),
+      new THREE.Vector3(0, 0.08, 0.09),
+      new THREE.Vector3(0, 0.24, 0.03),
+      new THREE.Vector3(0, 0.41, 0.09),
+    ];
+  const neckCurve = new THREE.CatmullRomCurve3(neckCurvePts);
+  const neckSegs = 18;
+  const neckPts = neckCurve.getPoints(neckSegs);
+  const neckRight = new THREE.Vector3(1, 0, 0);
+  const neckUps = neckPts.map((_, i) => {
+    const tang = neckCurve.getTangent(i / neckSegs).normalize();
+    return new THREE.Vector3().crossVectors(tang, neckRight).normalize();
+  });
+  const neckGeo = buildCatLoftedGeometry(
+    14,
+    neckSegs,
+    true,
+    (u, v) => {
+      const idx = Math.min(neckSegs, Math.round(v * neckSegs));
+      const p = neckPts[idx];
+      const U = neckUps[idx];
+      const theta = u * Math.PI * 2;
+      const rBase = isSwan ? 0.068 : 0.076;
+      const rTop = isSwan ? 0.044 : 0.052;
+      const r = rBase + (rTop - rBase) * Math.pow(v, 0.72) + 0.008 * Math.sin(v * Math.PI);
+      return [
+        p.x + Math.cos(theta) * r * 0.92,
+        p.y + Math.sin(theta) * U.y * r,
+        p.z + Math.sin(theta) * U.z * r,
+      ];
+    },
+    (px, py, pz, u, v, c) => {
+      c.copy(bodyColBase).lerp(bodyColBack, 0.28 * (1 - v));
+    }
+  );
+  const neckMesh = new THREE.Mesh(neckGeo, plumageMat);
+  neckMesh.castShadow = true;
+  neckPivot.add(neckMesh);
+
+  // 5) 精雕头部（独立 headPivot，含高光亮眼与特征扁喙/鹅额瘤/黑天鹅白带红喙）
+  const headTop = neckCurvePts[neckCurvePts.length - 1];
+  const headPivot = new THREE.Group();
+  headPivot.position.set(headTop.x, headTop.y, headTop.z);
+  neckPivot.add(headPivot);
+
+  const headGeo = new THREE.SphereGeometry(isSwan ? 0.082 : 0.088, 16, 12);
+  headGeo.scale(0.86, 0.90, 1.18);
+  const headMat = applySoftFurSheen(
+    new THREE.MeshStandardMaterial({ color: isSwan ? '#1f232b' : '#fbf9f3', roughness: 0.74 }),
+    isSwan ? 0.22 : 0.14,
+    isSwan ? '#9aa8ba' : '#fffaf0'
+  );
+  const headMesh = new THREE.Mesh(headGeo, headMat);
+  headMesh.position.set(0, 0.01, 0.03);
+  headMesh.castShadow = true;
+  headPivot.add(headMesh);
+
+  // 特征扁平鸭/鹅/天鹅喙
+  const upperBill = new THREE.Mesh(new THREE.BoxGeometry(0.058, 0.034, 0.13), beakMat);
+  upperBill.position.set(0, -0.008, 0.155);
+  upperBill.rotation.x = 0.08;
+  const billTip = new THREE.Mesh(new THREE.SphereGeometry(0.029, 10, 8), beakMat);
+  billTip.scale.set(1.0, 0.56, 1.15);
+  billTip.position.set(0, -0.015, 0.215);
+  const billNail = new THREE.Mesh(new THREE.SphereGeometry(0.011, 8, 6), beakNailMat);
+  billNail.position.set(0, -0.014, 0.238);
+  headPivot.add(upperBill, billTip, billNail);
+
+  if (isSwan) {
+    // 黑天鹅标志性红喙前端白环
+    const band = new THREE.Mesh(new THREE.BoxGeometry(0.062, 0.038, 0.022), beakBandMat);
+    band.position.set(0, -0.012, 0.192);
+    headPivot.add(band);
+  } else {
+    // 扬州大白鹅标志性橙红圆润额瘤
+    const knob = new THREE.Mesh(new THREE.SphereGeometry(0.030, 10, 8), beakMat);
+    knob.scale.set(0.85, 0.92, 0.78);
+    knob.position.set(0, 0.042, 0.118);
+    headPivot.add(knob);
+  }
+
+  // 双眼 + 深色眼圈 + 白色眼神光
+  for (const side of [-1, 1]) {
+    const ring = new THREE.Mesh(new THREE.SphereGeometry(0.0155, 10, 8), eyeRingMat);
+    ring.position.set(side * 0.056, 0.026, 0.072);
+    const ball = new THREE.Mesh(new THREE.SphereGeometry(0.013, 10, 8), eyeMat);
+    ball.position.set(side * 0.062, 0.027, 0.076);
+    const spark = new THREE.Mesh(new THREE.SphereGeometry(0.0042, 6, 6), catchlightMat);
+    spark.position.set(side * 0.071, 0.032, 0.083);
+    headPivot.add(ring, ball, spark);
+  }
+
+  // 6) 修长腿部与三趾扇形蹼足（legs = [左, 右]）
+  const footShape = new THREE.Shape();
+  footShape.moveTo(0, 0);
+  footShape.lineTo(-0.068, 0.11);
+  footShape.quadraticCurveTo(-0.022, 0.135, 0, 0.125);
+  footShape.quadraticCurveTo(0.022, 0.135, 0.068, 0.11);
+  footShape.closePath();
+  const webFootGeo = new THREE.ExtrudeGeometry(footShape, { depth: 0.016, bevelEnabled: false });
+  webFootGeo.rotateX(Math.PI * 0.5);
+  webFootGeo.translate(0, 0.016, -0.02);
+
+  const legs = [];
+  for (const lx of [-0.105, 0.105]) {
+    const legPivot = new THREE.Group();
+    legPivot.position.set(lx, 0.28, -0.02);
+    const shin = new THREE.Mesh(new THREE.CylinderGeometry(0.021, 0.024, 0.28, 8), footMat);
+    shin.position.y = -0.14;
+    shin.castShadow = true;
+    const webFoot = new THREE.Mesh(webFootGeo, footMat);
+    webFoot.position.y = -0.28;
+    webFoot.castShadow = true;
+    legPivot.add(shin, webFoot);
+    root.add(legPivot);
+    legs.push(legPivot);
+  }
+
+  // 柔和接地投影椭圆
+  const shadowPlane = new THREE.Mesh(
+    new THREE.PlaneGeometry(0.46, 0.72),
+    new THREE.MeshBasicMaterial({
+      map: getCatShadowTexture(),
+      transparent: true,
+      depthWrite: false,
+      opacity: 0.76,
+    })
+  );
+  shadowPlane.rotation.x = -Math.PI / 2;
+  shadowPlane.position.set(0, 0.012, 0.0);
+  root.add(shadowPlane);
+
   const hitMesh = new THREE.Mesh(
-    new THREE.SphereGeometry(0.65, 8, 8),
+    new THREE.SphereGeometry(0.68, 8, 8),
     new THREE.MeshBasicMaterial({ visible: false })
   );
   hitMesh.position.y = 0.55;
   root.add(hitMesh);
 
-  return { root, bodyPivot, neckPivot, wingL, wingR, legs, hitMesh };
+  return { root, bodyPivot, neckPivot, headPivot, tailPivot, wingL, wingR, legs, hitMesh };
 }
 
 let cachedCatFurBump = null;
@@ -275,19 +521,20 @@ function getCatEyeTexture(eyeHex) {
   const brightIris = iris.clone().lerp(new THREE.Color('#fff5cf'), 0.36);
   const deepIris = iris.clone().multiplyScalar(0.45);
 
-  // Outer sclera / subtle dark rim
-  ctx.fillStyle = `#${deepIris.getHexString()}`;
+  // Outer dark feline lash rim / soft almond border
+  ctx.clearRect(0, 0, size, size);
+  ctx.fillStyle = '#181414';
   ctx.fillRect(0, 0, size, size);
 
-  // Radial iris body
-  const grad = ctx.createRadialGradient(cx, cy, size * 0.1, cx, cy, size * 0.48);
+  // Luminous radial iris body
+  const grad = ctx.createRadialGradient(cx, cy, size * 0.12, cx, cy, size * 0.46);
   grad.addColorStop(0.0, `#${brightIris.getHexString()}`);
-  grad.addColorStop(0.42, `#${iris.getHexString()}`);
+  grad.addColorStop(0.45, `#${iris.getHexString()}`);
   grad.addColorStop(0.84, `#${deepIris.getHexString()}`);
-  grad.addColorStop(1.0, '#121010');
+  grad.addColorStop(1.0, '#141111');
   ctx.fillStyle = grad;
   ctx.beginPath();
-  ctx.arc(cx, cy, size * 0.49, 0, Math.PI * 2);
+  ctx.ellipse(cx, cy, size * 0.47, size * 0.43, 0, 0, Math.PI * 2);
   ctx.fill();
 
   // Fine radial iris fibers
@@ -295,36 +542,43 @@ function getCatEyeTexture(eyeHex) {
   ctx.translate(cx, cy);
   for (let i = 0; i < 48; i += 1) {
     const a = (i / 48) * Math.PI * 2;
-    ctx.strokeStyle = i % 2 === 0 ? 'rgba(255,250,225,0.18)' : 'rgba(15,12,10,0.16)';
+    ctx.strokeStyle = i % 2 === 0 ? 'rgba(255,250,225,0.22)' : 'rgba(15,12,10,0.16)';
     ctx.lineWidth = 1.2;
     ctx.beginPath();
-    ctx.moveTo(Math.cos(a) * size * 0.13, Math.sin(a) * size * 0.13);
-    ctx.lineTo(Math.cos(a) * size * 0.44, Math.sin(a) * size * 0.44);
+    ctx.moveTo(Math.cos(a) * size * 0.13, Math.sin(a) * size * 0.12);
+    ctx.lineTo(Math.cos(a) * size * 0.43, Math.sin(a) * size * 0.39);
     ctx.stroke();
   }
   ctx.restore();
 
-  // Friendly vertical almond cat pupil
+  // Expressive vertical almond cat pupil (friendly daytime dilation)
   ctx.fillStyle = '#09090b';
   ctx.beginPath();
-  ctx.ellipse(cx, cy, size * 0.135, size * 0.275, 0, 0, Math.PI * 2);
+  ctx.ellipse(cx, cy, size * 0.155, size * 0.295, 0, 0, Math.PI * 2);
   ctx.fill();
 
-  // Upper shadow from eyelid
-  const lidGrad = ctx.createLinearGradient(0, 0, 0, size * 0.42);
-  lidGrad.addColorStop(0, 'rgba(10,8,8,0.52)');
+  // Soft upper eyelid shadow for depth
+  const lidGrad = ctx.createLinearGradient(0, size * 0.05, 0, size * 0.46);
+  lidGrad.addColorStop(0, 'rgba(10,8,8,0.58)');
   lidGrad.addColorStop(1, 'rgba(10,8,8,0)');
   ctx.fillStyle = lidGrad;
-  ctx.fillRect(0, 0, size, size * 0.42);
+  ctx.fillRect(0, 0, size, size * 0.46);
+
+  // Subtle dark upper eyelash arch framing almond silhouette
+  ctx.strokeStyle = 'rgba(12,10,10,0.92)';
+  ctx.lineWidth = 9;
+  ctx.beginPath();
+  ctx.arc(cx, cy + size * 0.08, size * 0.46, Math.PI * 1.12, Math.PI * 1.88);
+  ctx.stroke();
 
   // Dual glossy catchlights
-  ctx.fillStyle = 'rgba(255,255,255,0.92)';
+  ctx.fillStyle = 'rgba(255,255,255,0.94)';
   ctx.beginPath();
-  ctx.ellipse(cx - size * 0.12, cy - size * 0.13, size * 0.075, size * 0.055, -0.35, 0, Math.PI * 2);
+  ctx.ellipse(cx - size * 0.13, cy - size * 0.13, size * 0.082, size * 0.062, -0.35, 0, Math.PI * 2);
   ctx.fill();
-  ctx.fillStyle = 'rgba(255,255,255,0.62)';
+  ctx.fillStyle = 'rgba(255,255,255,0.68)';
   ctx.beginPath();
-  ctx.arc(cx + size * 0.13, cy + size * 0.11, size * 0.032, 0, Math.PI * 2);
+  ctx.arc(cx + size * 0.14, cy + size * 0.11, size * 0.036, 0, Math.PI * 2);
   ctx.fill();
 
   const tex = new THREE.CanvasTexture(canvas);
@@ -337,6 +591,13 @@ function getCatEyeTexture(eyeHex) {
 function catSmoothstep(edge0, edge1, x) {
   const t = Math.max(0, Math.min(1, (x - edge0) / (edge1 - edge0 || 1e-6)));
   return t * t * (3 - 2 * t);
+}
+
+function lerpAngle(cur, target, alpha) {
+  let diff = target - cur;
+  while (diff > Math.PI) diff -= Math.PI * 2;
+  while (diff < -Math.PI) diff += Math.PI * 2;
+  return cur + diff * Math.min(1, Math.max(0, alpha));
 }
 
 function buildCatLoftedGeometry(uSegs, vSegs, closedU, evalPoint, evalColor) {
@@ -408,116 +669,120 @@ function evalCatCoatColor(part, x, y, z, u, v, pal, pattern, outColor) {
   const ax = Math.abs(x);
 
   if (part === 'torso') {
-    // Belly and chest bib transition
-    const bellyFactor = catSmoothstep(0.215, 0.135, y) * catSmoothstep(0.095, 0.015, ax);
-    const chestBib = catSmoothstep(0.08, 0.19, z) * catSmoothstep(0.285, 0.175, y) * catSmoothstep(0.075, 0.015, ax);
-    const ventral = Math.max(bellyFactor, chestBib * (pattern === 'solid' ? 0.35 : 0.92));
+    // Belly and chest bib transition (tuned for sleek torso y∈[0.14..0.31], z∈[-0.185..0.18])
+    const bellyFactor = catSmoothstep(0.220, 0.148, y) * catSmoothstep(0.082, 0.012, ax);
+    const chestBib = catSmoothstep(0.055, 0.155, z) * catSmoothstep(0.295, 0.180, y) * catSmoothstep(0.068, 0.012, ax);
+    const ventral = Math.max(bellyFactor, chestBib * (pattern === 'solid' ? 0.32 : 0.92));
 
     if (pattern === 'tabby') {
-      const wave = Math.sin(z * 48 + Math.sin(y * 26) * 1.15 + ax * 10);
-      const stripe = catSmoothstep(0.32, 0.78, wave) * catSmoothstep(0.16, 0.23, y);
-      const spine = catSmoothstep(0.042, 0.008, ax) * catSmoothstep(0.245, 0.285, y);
+      const wave = Math.sin(z * 54 + Math.sin(y * 30) * 1.15 + ax * 11);
+      const stripe = catSmoothstep(0.32, 0.78, wave) * catSmoothstep(0.165, 0.235, y);
+      const spine = catSmoothstep(0.036, 0.008, ax) * catSmoothstep(0.245, 0.290, y);
       outColor.lerp(pal.patch, Math.min(0.92, Math.max(stripe * 0.85, spine * 0.9)));
       outColor.lerp(pal.belly, ventral * 0.92);
     } else if (pattern === 'calico') {
       const isDarkBase = pal.baseLum < 0.22;
       if (isDarkBase) {
-        // Tortoiseshell marbling
-        const m1 = Math.sin(z * 26 + x * 24 + y * 18) * Math.cos(z * 15 - y * 22);
-        const m2 = Math.sin(z * 34 - x * 29 + 1.4) * Math.cos(x * 19 + y * 25);
+        const m1 = Math.sin(z * 28 + x * 26 + y * 20) * Math.cos(z * 16 - y * 24);
+        const m2 = Math.sin(z * 36 - x * 31 + 1.4) * Math.cos(x * 21 + y * 27);
         outColor.lerp(pal.patch, catSmoothstep(0.12, 0.52, m1) * 0.88);
         outColor.lerp(pal.patch2, catSmoothstep(0.22, 0.62, m2) * 0.82);
         outColor.lerp(pal.belly, ventral * 0.68);
       } else {
-        const d1 = Math.hypot((x - 0.055) * 1.1, (y - 0.265) * 1.35, (z + 0.07) * 0.85);
-        const d2 = Math.hypot((x + 0.06) * 1.05, (y - 0.255) * 1.25, (z - 0.05) * 0.9);
-        const d3 = Math.hypot((x - 0.03) * 1.2, (y - 0.26) * 1.3, (z + 0.165) * 1.15);
-        const pOrange = Math.max(catSmoothstep(0.135, 0.095, d1), catSmoothstep(0.095, 0.062, d3));
-        const pDark = catSmoothstep(0.125, 0.088, d2);
+        const d1 = Math.hypot((x - 0.048) * 1.15, (y - 0.265) * 1.35, (z + 0.06) * 0.9);
+        const d2 = Math.hypot((x + 0.052) * 1.1, (y - 0.258) * 1.25, (z - 0.045) * 0.95);
+        const d3 = Math.hypot((x - 0.025) * 1.2, (y - 0.262) * 1.3, (z + 0.145) * 1.2);
+        const pOrange = Math.max(catSmoothstep(0.120, 0.082, d1), catSmoothstep(0.085, 0.052, d3));
+        const pDark = catSmoothstep(0.112, 0.075, d2);
         outColor.lerp(pal.patch, pOrange * 0.96);
         outColor.lerp(pal.patch2, pDark * 0.96);
         outColor.lerp(pal.belly, ventral * 0.88);
       }
     } else if (pattern === 'cow') {
-      const saddle = catSmoothstep(0.195, 0.245, y) * catSmoothstep(0.16, 0.09, z) * catSmoothstep(-0.21, -0.15, z);
-      const flankBlob = catSmoothstep(0.105, 0.072, Math.hypot(x - 0.07, (y - 0.225) * 1.3, z + 0.03));
-      const rumpSpot = catSmoothstep(0.11, 0.075, Math.hypot(x + 0.04, (y - 0.235) * 1.2, z + 0.145));
+      const saddle = catSmoothstep(0.205, 0.255, y) * catSmoothstep(0.14, 0.07, z) * catSmoothstep(-0.185, -0.12, z);
+      const flankBlob = catSmoothstep(0.095, 0.062, Math.hypot(x - 0.06, (y - 0.23) * 1.3, z + 0.025));
+      const rumpSpot = catSmoothstep(0.095, 0.065, Math.hypot(x + 0.036, (y - 0.24) * 1.2, z + 0.125));
       outColor.lerp(pal.patch, Math.min(1, Math.max(saddle, flankBlob, rumpSpot)) * 0.97);
       outColor.lerp(pal.belly, ventral * 0.95);
     } else if (pattern === 'bicolor') {
-      // Ragdoll soft dorsal saddle + fluffy white neck ruff & chest
-      const saddle = catSmoothstep(0.205, 0.265, y) * catSmoothstep(0.115, 0.02, z) * catSmoothstep(-0.21, -0.12, z);
+      const saddle = catSmoothstep(0.21, 0.27, y) * catSmoothstep(0.10, 0.015, z) * catSmoothstep(-0.185, -0.10, z);
       outColor.lerp(pal.patch, saddle * 0.85);
-      outColor.lerp(pal.belly, Math.max(ventral, catSmoothstep(0.09, 0.17, z) * 0.88));
+      outColor.lerp(pal.belly, Math.max(ventral, catSmoothstep(0.07, 0.145, z) * 0.88));
     } else if (pattern === 'tuxedo_soft') {
-      const dorsal = catSmoothstep(0.21, 0.285, y) * 0.55;
+      const dorsal = catSmoothstep(0.22, 0.29, y) * 0.55;
       outColor.lerp(pal.patch, dorsal);
       outColor.lerp(pal.belly, ventral * 0.65);
     } else if (pattern === 'siamese') {
-      // Soft toasted shading on upper back/rump
-      const toast = catSmoothstep(0.22, 0.295, y) * catSmoothstep(0.08, -0.14, z) * 0.26;
+      const toast = catSmoothstep(0.225, 0.30, y) * catSmoothstep(0.07, -0.12, z) * 0.26;
       outColor.lerp(pal.patch, toast);
       outColor.lerp(pal.belly, ventral * 0.55);
     } else {
-      outColor.lerp(pal.belly, ventral * 0.42);
+      outColor.lerp(pal.belly, ventral * 0.40);
     }
 
-    // Gentle fur ambient occlusion under belly & groin
-    const ao = 0.84 + 0.16 * catSmoothstep(0.11, 0.26, y);
+    const ao = 0.85 + 0.15 * catSmoothstep(0.13, 0.27, y);
     outColor.multiplyScalar(ao);
   } else if (part === 'head') {
-    const muzzleWhite = catSmoothstep(0.045, 0.082, z) * catSmoothstep(0.012, -0.028, y) * catSmoothstep(0.056, 0.018, ax);
-    const chinWhite = catSmoothstep(-0.015, -0.052, y) * catSmoothstep(0.02, 0.068, z);
+    const muzzleWhite = catSmoothstep(0.034, 0.068, z) * catSmoothstep(0.010, -0.022, y) * catSmoothstep(0.044, 0.014, ax);
+    const chinWhite = catSmoothstep(-0.014, -0.044, y) * catSmoothstep(0.018, 0.056, z);
 
     if (pattern === 'siamese') {
-      // Signature Siamese dark chocolate face mask centered on nose/muzzle/eyes
-      const maskDist = Math.hypot(x * 1.12, (y + 0.005) * 1.25, (z - 0.072) * 0.95);
-      const mask = catSmoothstep(0.092, 0.056, maskDist);
+      const maskDist = Math.hypot(x * 1.12, (y + 0.004) * 1.25, (z - 0.060) * 0.95);
+      const mask = catSmoothstep(0.078, 0.048, maskDist);
       outColor.lerp(pal.patch, mask * 0.96);
     } else if (pattern === 'bicolor') {
-      // Ragdoll classic inverted-V white blaze on nose/cheeks, taupe crown & outer cheeks
-      const blazeHalfWidth = 0.012 + Math.max(0, 0.046 - y) * 0.62;
-      const inBlaze = catSmoothstep(blazeHalfWidth + 0.016, blazeHalfWidth - 0.008, ax) * catSmoothstep(0.02, 0.055, z) * catSmoothstep(0.064, 0.025, y);
-      const cap = catSmoothstep(-0.018, 0.028, y) * (1 - inBlaze);
+      const blazeHalfWidth = 0.010 + Math.max(0, 0.038 - y) * 0.60;
+      const inBlaze = catSmoothstep(blazeHalfWidth + 0.013, blazeHalfWidth - 0.006, ax) * catSmoothstep(0.016, 0.046, z) * catSmoothstep(0.054, 0.020, y);
+      const cap = catSmoothstep(-0.015, 0.024, y) * (1 - inBlaze);
       outColor.lerp(pal.patch, cap * 0.92);
       outColor.lerp(pal.belly, Math.max(inBlaze, chinWhite) * 0.92);
     } else if (pattern === 'cow') {
-      // Cow cat black forehead/ear cap + crisp white blaze down nose bridge & lower cheeks
-      const blazeHalfWidth = 0.011 + Math.max(0, 0.038 - y) * 0.58;
-      const inBlaze = catSmoothstep(blazeHalfWidth + 0.014, blazeHalfWidth - 0.006, ax) * catSmoothstep(0.02, 0.058, z) * catSmoothstep(0.055, 0.018, y);
-      const mask = catSmoothstep(-0.004, 0.032, y) * (1 - inBlaze);
+      const blazeHalfWidth = 0.009 + Math.max(0, 0.032 - y) * 0.56;
+      const inBlaze = catSmoothstep(blazeHalfWidth + 0.012, blazeHalfWidth - 0.005, ax) * catSmoothstep(0.016, 0.048, z) * catSmoothstep(0.048, 0.014, y);
+      const mask = catSmoothstep(-0.004, 0.028, y) * (1 - inBlaze);
       outColor.lerp(pal.patch, mask * 0.97);
       outColor.lerp(pal.belly, Math.max(inBlaze, muzzleWhite, chinWhite) * 0.95);
     } else if (pattern === 'calico') {
       const isDarkBase = pal.baseLum < 0.22;
       if (isDarkBase) {
-        const blot = Math.sin(x * 42 + y * 36 + z * 28);
+        const blot = Math.sin(x * 48 + y * 42 + z * 34);
         outColor.lerp(pal.patch, catSmoothstep(0.15, 0.65, blot) * 0.85);
         outColor.lerp(pal.belly, chinWhite * 0.65);
       } else {
-        const rightCap = catSmoothstep(0.068, 0.042, Math.hypot(x + 0.038, y - 0.042, z - 0.005));
-        const leftCap = catSmoothstep(0.066, 0.040, Math.hypot(x - 0.042, y - 0.036, z + 0.008));
+        const rightCap = catSmoothstep(0.058, 0.034, Math.hypot(x + 0.032, y - 0.036, z - 0.004));
+        const leftCap = catSmoothstep(0.056, 0.033, Math.hypot(x - 0.035, y - 0.030, z + 0.006));
         outColor.lerp(pal.patch, rightCap * 0.95);
         outColor.lerp(pal.patch2, leftCap * 0.95);
         outColor.lerp(pal.belly, Math.max(muzzleWhite, chinWhite) * 0.9);
       }
     } else if (pattern === 'tabby') {
-      // Forehead M stripes + cheek tabby lines + cream muzzle/chin
-      const crownZone = catSmoothstep(0.018, 0.055, y) * catSmoothstep(0.01, 0.065, z);
-      const mStripes = catSmoothstep(0.45, 0.85, Math.cos(ax * 165 - y * 22)) * crownZone;
-      const cheekLine = catSmoothstep(0.024, 0.055, ax) * catSmoothstep(0.025, 0.065, z)
-        * catSmoothstep(0.65, 0.92, Math.cos((y + 0.005) * 190));
+      const crownZone = catSmoothstep(0.016, 0.048, y) * catSmoothstep(0.008, 0.055, z);
+      const mStripes = catSmoothstep(0.45, 0.85, Math.cos(ax * 195 - y * 24)) * crownZone;
+      const cheekLine = catSmoothstep(0.020, 0.046, ax) * catSmoothstep(0.020, 0.055, z)
+        * catSmoothstep(0.65, 0.92, Math.cos((y + 0.004) * 225));
       outColor.lerp(pal.patch, Math.max(mStripes * 0.82, cheekLine * 0.55));
       outColor.lerp(pal.belly, Math.max(muzzleWhite * 0.92, chinWhite * 0.95));
     } else if (pattern === 'tuxedo_soft') {
-      outColor.lerp(pal.patch, catSmoothstep(0.025, 0.07, y) * 0.35);
+      outColor.lerp(pal.patch, catSmoothstep(0.020, 0.060, y) * 0.35);
       outColor.lerp(pal.belly, Math.max(muzzleWhite * 0.35, chinWhite * 0.55));
     } else {
       outColor.lerp(pal.belly, chinWhite * 0.35);
     }
 
-    // Subtle cheek/jaw shadow
-    const headAo = 0.87 + 0.13 * catSmoothstep(-0.068, 0.04, y);
+    // Subtle baked philtrum & gentle mouth seam shading directly beneath nose (zero floating dark wires)
+    const philtrumMask = catSmoothstep(0.0042, 0.0012, ax)
+      * catSmoothstep(-0.010, -0.014, y) * catSmoothstep(-0.026, -0.019, y)
+      * catSmoothstep(0.058, 0.072, z);
+    const mouthY = -0.022 + Math.pow(ax / 0.013, 2) * 0.0022;
+    const mouthMask = catSmoothstep(0.015, 0.010, ax)
+      * catSmoothstep(0.0032, 0.0008, Math.abs(y - mouthY))
+      * catSmoothstep(0.058, 0.070, z);
+    const seamDark = Math.max(philtrumMask * 0.55, mouthMask * 0.48);
+    if (seamDark > 0.01) {
+      outColor.lerp(new THREE.Color('#2a2020'), seamDark);
+    }
+
+    const headAo = 0.88 + 0.12 * catSmoothstep(-0.060, 0.036, y);
     outColor.multiplyScalar(headAo);
   } else if (part === 'leg') {
     // v = 0 at top hip/shoulder, v = 1 at bottom paw
@@ -566,6 +831,8 @@ function evalCatCoatColor(part, x, y, z, u, v, pal, pattern, outColor) {
 
 // 估算：校园小猫体长约 0.48 米、肩高约 0.28 米（含耳尖高约 0.41 米），严格符合真实猫咪与人类/建筑比例
 function buildCatModel(spec) {
+  const rigged = createRiggedCatModel(spec);
+  if (rigged) return rigged;
   const root = new THREE.Group();
   const pattern = spec.pattern || 'solid';
 
@@ -594,14 +861,18 @@ function buildCatModel(spec) {
   const fluffTail = pattern === 'bicolor' ? 1.28 : pattern === 'tuxedo_soft' ? 1.12 : 1.0;
 
   const furBump = getCatFurBumpTexture();
-  const furMat = new THREE.MeshStandardMaterial({
-    color: '#ffffff',
-    vertexColors: true,
-    roughness: 0.87,
-    metalness: 0.0,
-    bumpMap: furBump,
-    bumpScale: 0.0032,
-  });
+  const furMat = applySoftFurSheen(
+    new THREE.MeshStandardMaterial({
+      color: '#ffffff',
+      vertexColors: true,
+      roughness: 0.90,
+      metalness: 0.0,
+      bumpMap: furBump,
+      bumpScale: 0.0040,
+    }),
+    0.17,
+    baseLum < 0.22 ? '#c4cbd4' : '#fff6e8'
+  );
 
   const earInColor = new THREE.Color(spec.earInner || '#efb3a8');
   const earInMat = new THREE.MeshStandardMaterial({
@@ -638,62 +909,70 @@ function buildCatModel(spec) {
   const bodyPivot = new THREE.Group();
   root.add(bodyPivot);
 
-  // 1. 精雕躯干与柔韧颈部（参数化放样曲面：圆润臀部 -> 收紧腰腹 -> 饱满胸廓 -> 柔和颈胸毛）
+  // 1. 精雕躯干与上扬弧形颈部（CatmullRom 脊柱放样 + 显式正交标架，法线 100% 朝外无折痕）
+  const spineCurve = new THREE.CatmullRomCurve3([
+    new THREE.Vector3(0, 0.214, -0.185), // 臀端
+    new THREE.Vector3(0, 0.224, -0.105), // 后胯
+    new THREE.Vector3(0, 0.218, 0.0),    // 纤细腰腹
+    new THREE.Vector3(0, 0.232, 0.108),  // 饱满肩胸
+    new THREE.Vector3(0, 0.270, 0.156),  // 挺拔颈中
+    new THREE.Vector3(0, 0.305, 0.178),  // 颅底衔接
+  ]);
+  const spineSegs = 30;
+  const spinePts = spineCurve.getPoints(spineSegs);
+  const spineRight = new THREE.Vector3(1, 0, 0);
+  const spineUps = spinePts.map((_, i) => {
+    const tang = spineCurve.getTangent(i / spineSegs).normalize();
+    return new THREE.Vector3().crossVectors(tang, spineRight).normalize();
+  });
+
   const torsoGeo = buildCatLoftedGeometry(
-    34,
-    28,
+    36,
+    spineSegs,
     true,
     (u, v) => {
+      const idx = Math.min(spineSegs, Math.round(v * spineSegs));
+      const p = spinePts[idx];
+      const U = spineUps[idx];
       const theta = u * Math.PI * 2;
       const cosT = Math.cos(theta);
       const sinT = Math.sin(theta);
 
-      // Spine trajectory from rump (-0.215) to neck top (+0.205)
-      const z = -0.215 + v * 0.42;
-      let cy;
       let rx;
       let ry;
-
-      if (v < 0.80) {
-        const s = v / 0.80; // 0 = rump, 0.5 = waist, 0.85 = chest, 1 = shoulder base
-        const rumpCap = catSmoothstep(0.0, 0.14, s);
-        const waistDip = Math.exp(-Math.pow((s - 0.46) / 0.20, 2));
-        const chestFull = Math.exp(-Math.pow((s - 0.84) / 0.22, 2));
-        const haunchFull = Math.exp(-Math.pow((s - 0.18) / 0.16, 2));
-
-        cy = 0.205 + 0.016 * Math.sin(s * Math.PI) + 0.024 * catSmoothstep(0.68, 1.0, s) - 0.012 * (1 - rumpCap);
-        rx = (0.088 + 0.014 * haunchFull - 0.012 * waistDip + 0.011 * chestFull) * plump * Math.pow(rumpCap, 0.48);
-        ry = (0.084 + 0.012 * haunchFull - 0.010 * waistDip + 0.016 * chestFull) * plump * Math.pow(rumpCap, 0.48);
-
-        // Gently pinch very back end closed
+      if (v < 0.74) {
+        const s = v / 0.74;
+        const rumpCap = catSmoothstep(0.0, 0.15, s);
+        const waistDip = Math.exp(-Math.pow((s - 0.46) / 0.22, 2));
+        const chestFull = Math.exp(-Math.pow((s - 0.86) / 0.20, 2));
+        const haunchFull = Math.exp(-Math.pow((s - 0.18) / 0.17, 2));
+        rx = (0.068 + 0.011 * haunchFull - 0.008 * waistDip + 0.009 * chestFull) * plump * Math.pow(rumpCap, 0.48);
+        ry = (0.066 + 0.010 * haunchFull - 0.007 * waistDip + 0.012 * chestFull) * plump * Math.pow(rumpCap, 0.48);
         if (v === 0) {
           rx = 0.002;
           ry = 0.002;
         }
       } else {
-        // Neck seamlessly curving up into headPivot
-        const ns = (v - 0.80) / 0.20; // 0..1
-        const neckCurve = Math.sin(ns * Math.PI * 0.5);
-        cy = 0.229 + 0.046 * neckCurve;
-        const neckEndCap = v === 1 ? 0.004 : 1.0;
-        rx = (0.084 * (1 - ns * 0.40) * plump) * neckEndCap;
-        ry = (0.086 * (1 - ns * 0.42) * plump) * neckEndCap;
+        const ns = (v - 0.74) / 0.26;
+        const cap = v === 1 ? 0.12 : 1.0;
+        rx = (0.066 * (1 - ns * 0.34) * plump) * cap;
+        ry = (0.068 * (1 - ns * 0.32) * plump) * cap;
       }
 
-      // Natural feline cross-section: narrower dorsal spine, fuller chest/flanks, tucked belly
-      // Negative sinT ensures outward-facing normals for +Z loft direction
-      let px = -sinT * rx;
-      let py = cy + cosT * ry;
+      let xOff = -sinT * rx;
+      let uOff = cosT * ry;
       if (cosT > 0) {
-        // Slight narrowing toward spine ridge
-        px *= 1.0 - 0.14 * cosT * cosT;
+        xOff *= 1.0 - 0.10 * cosT * cosT;
       } else {
-        // Soft ventral tuck + chest ruff protrusion near v ~ 0.72..0.88
-        const ruff = Math.exp(-Math.pow((v - 0.80) / 0.10, 2)) * (pattern === 'bicolor' ? 0.022 : 0.011);
-        py -= (-cosT) * ruff;
-        px *= 1.0 - 0.10 * cosT * cosT;
+        const chestSoft = Math.exp(-Math.pow((v - 0.70) / 0.10, 2)) * 0.008;
+        uOff += cosT * chestSoft;
+        xOff *= 1.0 - 0.08 * cosT * cosT;
       }
-      return [px, py, z];
+      return [
+        p.x + xOff,
+        p.y + U.y * uOff,
+        p.z + U.z * uOff,
+      ];
     },
     (px, py, pz, u, v, c) => evalCatCoatColor('torso', px, py, pz, u, v, pal, pattern, c)
   );
@@ -702,68 +981,63 @@ function buildCatModel(spec) {
   torsoMesh.receiveShadow = true;
   bodyPivot.add(torsoMesh);
 
-  // 2. 精雕头部枢轴（圆润颅骨 + 颊部毛颊 + 立体吻部与胡须垫 + 眼窝 + 杏仁光泽猫眼 + 立体杯状耳 + 胡须）
+  // 2. 精雕心形圆润猫头枢轴（去除所有拼贴圆球/黑圈/悬空胡线，回归真实优雅家猫轮廓）
   const headPivot = new THREE.Group();
-  headPivot.position.set(0, 0.282, 0.205);
+  headPivot.position.set(0, 0.306, 0.182);
   bodyPivot.add(headPivot);
 
   const headGeo = buildCatLoftedGeometry(
-    32,
-    24,
+    36,
+    28,
     true,
     (u, v) => {
-      const theta = u * Math.PI * 2; // 0 = +Z front, PI/2 = +X, PI = -Z back
-      const phi = (v - 0.5) * Math.PI; // -PI/2 bottom chin/neck, +PI/2 top crown
+      const theta = u * Math.PI * 2;
+      const phi = (v - 0.5) * Math.PI;
       const cosP = Math.cos(phi);
       const sinP = Math.sin(phi);
       const sinT = Math.sin(theta);
       const cosT = Math.cos(theta);
 
-      // Base feline cranium radii (wider across cheeks, gently rounded crown)
-      let rx = 0.082 * plump;
-      let ry = 0.068 * (0.98 + 0.03 * plump);
-      let rz = 0.076;
+      const rx = 0.068 * plump;
+      const ry = 0.064 * (0.98 + 0.02 * plump);
+      const rz = 0.066;
 
       let x = sinT * cosP * rx;
       let y = sinP * ry;
       let z = cosT * cosP * rz;
 
-      // Full cute feline cheeks/jowls slightly lower and wider
-      const cheekMask = Math.exp(-Math.pow((Math.abs(sinT) - 0.78) / 0.34, 2))
-        * Math.exp(-Math.pow((sinP + 0.22) / 0.42, 2))
-        * catSmoothstep(-0.35, 0.55, cosT);
-      x *= 1 + cheekMask * (0.16 * plump);
-      y -= cheekMask * 0.005;
+      // 柔和饱满腮颊向下收窄至精致下巴，形成经典家猫圆润心形脸
+      const cheekMask = Math.exp(-Math.pow((Math.abs(sinT) - 0.72) / 0.36, 2))
+        * Math.exp(-Math.pow((sinP + 0.24) / 0.38, 2))
+        * catSmoothstep(-0.25, 0.65, cosT);
+      x *= 1 + cheekMask * (0.11 * plump);
+      y -= cheekMask * 0.003;
 
-      // Slightly flattened crown between ears
-      if (sinP > 0.55) {
-        y -= (sinP - 0.55) * 0.011;
+      // 轻微柔平双耳间额顶
+      if (sinP > 0.60) {
+        y -= (sinP - 0.60) * 0.007;
       }
 
-      // Forward-projecting cat muzzle / snout bridge
-      const snoutMask = Math.pow(Math.max(0, cosT), 3.4) * Math.exp(-Math.pow((sinP + 0.17) / 0.36, 2));
-      z += snoutMask * 0.028;
-      x *= 1 - snoutMask * 0.24;
+      // 短巧秀气吻部 + 柔和胡须垫
+      const snoutMask = Math.pow(Math.max(0, cosT), 3.6) * Math.exp(-Math.pow((sinP + 0.18) / 0.34, 2));
+      z += snoutMask * 0.019;
+      x *= 1 - snoutMask * 0.20;
 
-      // Twin plump whisker pads flanking philtrum
-      const padL = Math.exp(-Math.pow((x - 0.018) / 0.016, 2) - Math.pow((y + 0.022) / 0.014, 2)) * catSmoothstep(0.55, 0.95, cosT);
-      const padR = Math.exp(-Math.pow((x + 0.018) / 0.016, 2) - Math.pow((y + 0.022) / 0.014, 2)) * catSmoothstep(0.55, 0.95, cosT);
-      z += (padL + padR) * 0.011;
-      y -= (padL + padR) * 0.003;
+      const padL = Math.exp(-Math.pow((x - 0.014) / 0.013, 2) - Math.pow((y + 0.018) / 0.012, 2)) * catSmoothstep(0.55, 0.95, cosT);
+      const padR = Math.exp(-Math.pow((x + 0.014) / 0.013, 2) - Math.pow((y + 0.018) / 0.012, 2)) * catSmoothstep(0.55, 0.95, cosT);
+      z += (padL + padR) * 0.0085;
 
-      // Subtle chin bulge under mouth
-      const chinMask = Math.pow(Math.max(0, cosT), 2.5) * Math.exp(-Math.pow((sinP + 0.52) / 0.22, 2));
-      z += chinMask * 0.011;
-      y -= chinMask * 0.004;
+      const chinMask = Math.pow(Math.max(0, cosT), 2.6) * Math.exp(-Math.pow((sinP + 0.50) / 0.22, 2));
+      z += chinMask * 0.008;
+      y -= chinMask * 0.002;
 
-      // Slight nasal bridge contour
-      const noseBridge = Math.pow(Math.max(0, cosT), 7) * Math.exp(-Math.pow((sinP - 0.04) / 0.20, 2));
-      z += noseBridge * 0.010;
+      const noseBridge = Math.pow(Math.max(0, cosT), 7) * Math.exp(-Math.pow((sinP - 0.02) / 0.18, 2));
+      z += noseBridge * 0.0065;
 
-      // Subtle orbital hollows so eyes nest naturally inside skull
-      const eyeL = Math.exp(-Math.pow((x - 0.035) / 0.018, 2) - Math.pow((y - 0.011) / 0.016, 2)) * catSmoothstep(0.45, 0.88, cosT);
-      const eyeR = Math.exp(-Math.pow((x + 0.035) / 0.018, 2) - Math.pow((y - 0.011) / 0.016, 2)) * catSmoothstep(0.45, 0.88, cosT);
-      z -= (eyeL + eyeR) * 0.0085;
+      // 柔和眼窝凹陷，使杏仁猫眼自然嵌合颅骨
+      const eyeL = Math.exp(-Math.pow((x - 0.0285) / 0.016, 2) - Math.pow((y - 0.0075) / 0.014, 2)) * catSmoothstep(0.45, 0.88, cosT);
+      const eyeR = Math.exp(-Math.pow((x + 0.0285) / 0.016, 2) - Math.pow((y - 0.0075) / 0.014, 2)) * catSmoothstep(0.45, 0.88, cosT);
+      z -= (eyeL + eyeR) * 0.0075;
 
       return [x, y, z];
     },
@@ -774,7 +1048,7 @@ function buildCatModel(spec) {
   headMesh.receiveShadow = true;
   headPivot.add(headMesh);
 
-  // 2a. 立体杯状双耳（外耳壳 + 凹面耳廓粉肉 + 耳内绒毛簇）
+  // 2a. 宽基圆尖立体杯状双耳（根部埋入颅骨无缝衔接）
   const earOuterMatForSide = (side) => {
     let col = pal.base.clone();
     if (pattern === 'siamese' || pattern === 'cow' || pattern === 'bicolor') {
@@ -784,36 +1058,59 @@ function buildCatModel(spec) {
     } else if (pattern === 'tabby' || pattern === 'tuxedo_soft') {
       col = pal.base.clone().lerp(pal.patch, 0.42);
     }
-    return new THREE.MeshStandardMaterial({
-      color: col,
-      roughness: 0.88,
-      metalness: 0.0,
-      bumpMap: furBump,
-      bumpScale: 0.0028,
-      side: THREE.DoubleSide,
-    });
+    return applySoftFurSheen(
+      new THREE.MeshStandardMaterial({
+        color: col,
+        roughness: 0.90,
+        metalness: 0.0,
+        bumpMap: furBump,
+        bumpScale: 0.0032,
+        side: THREE.DoubleSide,
+      }),
+      0.16,
+      '#fff5e6'
+    );
   };
 
+  // 部分校园常驻亲人猫佩戴贴合颈项的小项圈与金色微铃铛
+  const idHash = [...String(spec.id || '')].reduce((acc, ch) => acc + ch.charCodeAt(0), 0);
+  if (spec.collarColor || idHash % 2 === 0) {
+    const collarPalette = ['#c94c4c', '#3d7a8c', '#4c8c64', '#d48d3a', '#7c5ca8'];
+    const cHex = spec.collarColor || collarPalette[idHash % collarPalette.length];
+    const collar = new THREE.Mesh(
+      new THREE.TorusGeometry(0.046 * plump, 0.0065, 8, 20),
+      new THREE.MeshStandardMaterial({ color: cHex, roughness: 0.62 })
+    );
+    collar.position.set(0, 0.266, 0.156);
+    collar.rotation.x = Math.PI * 0.5 + 0.42;
+    const bell = new THREE.Mesh(
+      new THREE.SphereGeometry(0.0095, 10, 8),
+      new THREE.MeshStandardMaterial({ color: '#ecc048', roughness: 0.25, metalness: 0.72, emissive: '#382805', emissiveIntensity: 0.2 })
+    );
+    bell.position.set(0, 0.232, 0.190);
+    bodyPivot.add(collar, bell);
+  }
+
+  const earPivots = [];
   for (const side of [-1, 1]) {
     const earGrp = new THREE.Group();
-    earGrp.position.set(side * 0.048 * plump, 0.052, -0.006);
-    earGrp.rotation.set(0.14, side * 0.26, -side * 0.24);
+    earGrp.position.set(side * 0.040 * plump, 0.045, -0.004);
+    earGrp.rotation.set(0.08, side * 0.22, -side * 0.20);
+    earGrp.userData.baseRotZ = -side * 0.20;
 
-    // Sculpted cupped outer ear shell (open forward)
     const outerEarGeo = buildCatLoftedGeometry(
       14,
       10,
       false,
       (u, v) => {
-        // u: 0..1 across ear width (curved back C-cup), v: 0 base -> 1 rounded tip
-        const angle = (u - 0.5) * Math.PI * 1.15;
-        const widthTaper = Math.pow(1 - v, 0.72);
-        const w = 0.032 * widthTaper + 0.0025;
-        const depth = 0.020 * widthTaper;
-        const h = v * 0.068;
+        const angle = (u - 0.5) * Math.PI * 1.12;
+        const widthTaper = Math.pow(1 - v, 0.68);
+        const w = 0.029 * widthTaper + 0.0028;
+        const depth = 0.019 * widthTaper;
+        const h = -0.008 + v * 0.070;
         const px = Math.sin(angle) * w;
-        const pz = -Math.cos(angle) * depth + 0.006 * v;
-        const py = h - Math.pow(Math.abs(u - 0.5) * 2, 2) * 0.008 * (1 - v);
+        const pz = -Math.cos(angle) * depth + 0.005 * v;
+        const py = h - Math.pow(Math.abs(u - 0.5) * 2, 2) * 0.006 * (1 - v);
         return [px, py, pz];
       },
       (px, py, pz, u, v, c) => c.set('#ffffff')
@@ -822,19 +1119,18 @@ function buildCatModel(spec) {
     outerEar.castShadow = true;
     earGrp.add(outerEar);
 
-    // Concave pink inner ear lining slightly nested forward
     const innerEarGeo = buildCatLoftedGeometry(
       10,
       8,
       false,
       (u, v) => {
-        const angle = (u - 0.5) * Math.PI * 0.92;
-        const widthTaper = Math.pow(1 - v, 0.78);
-        const w = 0.022 * widthTaper + 0.0015;
-        const depth = 0.013 * widthTaper;
-        const h = 0.007 + v * 0.052;
+        const angle = (u - 0.5) * Math.PI * 0.88;
+        const widthTaper = Math.pow(1 - v, 0.74);
+        const w = 0.020 * widthTaper + 0.0018;
+        const depth = 0.012 * widthTaper;
+        const h = 0.002 + v * 0.052;
         const px = Math.sin(angle) * w;
-        const pz = -Math.cos(angle) * depth + 0.004 + 0.006 * v;
+        const pz = -Math.cos(angle) * depth + 0.003 + 0.005 * v;
         return [px, h, pz];
       },
       (px, py, pz, u, v, c) => c.set('#ffffff')
@@ -842,18 +1138,12 @@ function buildCatModel(spec) {
     const innerEar = new THREE.Mesh(innerEarGeo, earInMat);
     earGrp.add(innerEar);
 
-    // Delicate pale inner ear tuft fur near ear base
-    const tuftMat = new THREE.MeshStandardMaterial({ color: pal.belly, roughness: 0.92 });
-    const tuft = new THREE.Mesh(new THREE.ConeGeometry(0.008, 0.022, 5), tuftMat);
-    tuft.position.set(-side * 0.008, 0.016, 0.001);
-    tuft.rotation.set(0.35, 0, side * 0.65);
-    earGrp.add(tuft);
-
     headPivot.add(earGrp);
+    earPivots.push(earGrp);
   }
 
-  // 2b. 光泽立体猫眼（带深色眼线轮廓 + 平面前投影零畸变虹膜与立瞳 + 高光眼神光）
-  const eyeRadius = 0.0185;
+  // 2b. 灵动杏仁光泽猫眼（缩放式无破面眨眼，彻底告别泳镜黑环与额头穿模眼盖）
+  const eyeRadius = 0.0168;
   const eyeGeo = new THREE.SphereGeometry(eyeRadius, 18, 14);
   {
     const posAttr = eyeGeo.getAttribute('position');
@@ -872,68 +1162,46 @@ function buildCatModel(spec) {
     }
     uvAttr.needsUpdate = true;
   }
-  const lidGeo = new THREE.TorusGeometry(0.0182, 0.0025, 8, 18);
+  const eyelids = [];
   for (const side of [-1, 1]) {
     const eyeGrp = new THREE.Group();
-    eyeGrp.position.set(side * 0.0345, 0.011, 0.0635);
-    eyeGrp.rotation.y = side * 0.30;
-    eyeGrp.rotation.x = -0.04;
+    eyeGrp.position.set(side * 0.0285, 0.0075, 0.0545);
+    eyeGrp.rotation.set(-0.04, side * 0.25, side * 0.09);
+    eyeGrp.userData.isScaleLid = true;
 
     const eyeball = new THREE.Mesh(eyeGeo, eyeMat);
-    eyeball.scale.set(1.04, 0.94, 0.82);
+    eyeball.scale.set(1.10, 0.92, 0.65);
     eyeGrp.add(eyeball);
 
-    const lidRim = new THREE.Mesh(lidGeo, darkDetailMat);
-    lidRim.scale.set(1.06, 0.94, 0.65);
-    lidRim.position.z = 0.0055;
-    eyeGrp.add(lidRim);
-
+    eyelids.push(eyeGrp);
     headPivot.add(eyeGrp);
   }
 
-  // 2c. 倒三角心形鼻头 + 人中与 “:3” 微笑嘴角
+  // 2c. 精致贴面小三角鼻头（人中与微笑嘴线已烘焙进面部顶点色，干净自然零浮线）
   const noseGrp = new THREE.Group();
-  noseGrp.position.set(0, -0.010, 0.097);
-  const noseTop = new THREE.Mesh(new THREE.SphereGeometry(0.0115, 12, 10), noseMat);
-  noseTop.scale.set(1.18, 0.72, 0.68);
-  const noseTip = new THREE.Mesh(new THREE.ConeGeometry(0.0095, 0.012, 8), noseMat);
+  noseGrp.position.set(0, -0.009, 0.081);
+  const noseTop = new THREE.Mesh(new THREE.SphereGeometry(0.0082, 12, 10), noseMat);
+  noseTop.scale.set(1.18, 0.72, 0.65);
+  const noseTip = new THREE.Mesh(new THREE.ConeGeometry(0.0068, 0.0085, 8), noseMat);
   noseTip.rotation.x = Math.PI;
-  noseTip.position.set(0, -0.005, -0.001);
+  noseTip.position.set(0, -0.0038, -0.0005);
   noseGrp.add(noseTop, noseTip);
   headPivot.add(noseGrp);
 
-  // Subtle philtrum & curved ":3" mouth line
-  const philtrum = new THREE.Mesh(new THREE.CylinderGeometry(0.0014, 0.0014, 0.012, 6), darkDetailMat);
-  philtrum.position.set(0, -0.023, 0.094);
-  philtrum.rotation.x = 0.25;
-  headPivot.add(philtrum);
-  for (const side of [-1, 1]) {
-    const smile = new THREE.Mesh(new THREE.TorusGeometry(0.0085, 0.0013, 6, 10, Math.PI * 0.78), darkDetailMat);
-    smile.position.set(side * 0.0082, -0.027, 0.090);
-    smile.rotation.set(0.15, side * 0.35, Math.PI * 1.12);
-    headPivot.add(smile);
-  }
-
-  // 2d. 纤细胡须（左右各 3 根 + 眉须各 1 根）
-  const whiskerGeo = new THREE.CylinderGeometry(0.0005, 0.0011, 0.066, 5);
-  const browWhiskerGeo = new THREE.CylinderGeometry(0.0004, 0.0009, 0.032, 5);
+  // 2d. 根部埋入胡须垫的纤细胡须（左右各 3 根）
+  const whiskerGeo = new THREE.CylinderGeometry(0.00045, 0.0009, 0.054, 5);
+  whiskerGeo.translate(0, 0.027, 0);
   for (const side of [-1, 1]) {
     for (let w = 0; w < 3; w += 1) {
       const whisk = new THREE.Mesh(whiskerGeo, whiskerMat);
-      const spreadY = (w - 1) * 0.0055;
-      whisk.position.set(side * 0.048, -0.021 + spreadY, 0.082 - Math.abs(w - 1) * 0.004);
-      whisk.rotation.z = side * (Math.PI / 2 + (w - 1) * 0.14 + 0.08);
-      whisk.rotation.y = -side * (0.22 + w * 0.06);
+      whisk.position.set(side * 0.024, -0.015 + (w - 1) * 0.0032, 0.068 - Math.abs(w - 1) * 0.002);
+      whisk.rotation.z = -side * (Math.PI / 2 + (w - 1) * 0.14 + 0.06);
+      whisk.rotation.y = -side * (0.28 + w * 0.06);
       headPivot.add(whisk);
     }
-    const brow = new THREE.Mesh(browWhiskerGeo, whiskerMat);
-    brow.position.set(side * 0.036, 0.034, 0.062);
-    brow.rotation.z = -side * 0.62;
-    brow.rotation.x = 0.42;
-    headPivot.add(brow);
   }
 
-  // 3. 精雕四肢与肉垫猫爪（保持 legs = [前右, 前左, 后右, 后左] 索引顺序以完全兼容对角小跑步态）
+  // 3. 纤细柔韧四肢与紧凑猫爪（保持 legs = [前右, 前左, 后右, 后左] 索引顺序）
   const buildLegMesh = (isHind) => {
     const legGeo = buildCatLoftedGeometry(
       14,
@@ -944,35 +1212,31 @@ function buildCatModel(spec) {
         const sinT = Math.sin(theta);
         const cosT = Math.cos(theta);
 
-        // v: 0 = hip/shoulder tucked inside body (+0.025), 1 = paw sole touching y = 0 (-0.170)
-        const y = 0.025 - v * 0.195;
+        const y = 0.048 - v * 0.220;
         let cz;
         let rx;
         let rz;
 
         if (!isHind) {
-          // Front limb: muscular shoulder -> slender forearm -> rounded forward paw
-          cz = 0.006 * Math.sin(v * Math.PI) + 0.022 * catSmoothstep(0.80, 1.0, v);
-          const pawSpread = catSmoothstep(0.82, 0.98, v);
-          rx = (0.031 * (1 - 0.36 * v) + 0.007 * pawSpread) * plump;
-          rz = (0.034 * (1 - 0.36 * v) + 0.015 * pawSpread) * plump;
+          cz = 0.005 * Math.sin(v * Math.PI) + 0.016 * catSmoothstep(0.82, 1.0, v);
+          const pawSpread = catSmoothstep(0.84, 0.98, v);
+          rx = (0.024 * (1 - 0.34 * v) + 0.004 * pawSpread) * plump;
+          rz = (0.027 * (1 - 0.34 * v) + 0.010 * pawSpread) * plump;
         } else {
-          // Hind limb: muscular haunch -> knee forward -> hock/ankle sweeping back -> vertical shin -> paw
           const thigh = Math.exp(-Math.pow((v - 0.18) / 0.22, 2));
           const hock = Math.exp(-Math.pow((v - 0.62) / 0.18, 2));
-          const pawSpread = catSmoothstep(0.84, 0.98, v);
-          cz = 0.022 * thigh - 0.030 * hock + 0.020 * pawSpread;
-          rx = (0.036 * (1 - 0.46 * v) + 0.008 * thigh + 0.006 * pawSpread) * plump;
-          rz = (0.044 * (1 - 0.48 * v) + 0.016 * thigh + 0.015 * pawSpread) * plump;
+          const pawSpread = catSmoothstep(0.85, 0.98, v);
+          cz = 0.020 * thigh - 0.026 * hock + 0.015 * pawSpread;
+          rx = (0.029 * (1 - 0.44 * v) + 0.007 * thigh + 0.004 * pawSpread) * plump;
+          rz = (0.036 * (1 - 0.46 * v) + 0.014 * thigh + 0.010 * pawSpread) * plump;
         }
 
-        // Taper smoothly at top cap and bottom sole (negative sinT gives outward normals for -Y loft)
         if (v === 0) {
-          rx *= 0.35;
-          rz *= 0.35;
+          rx *= 0.78;
+          rz *= 0.78;
         } else if (v === 1) {
-          rx *= 0.65;
-          rz *= 0.65;
+          rx *= 0.68;
+          rz *= 0.68;
         }
 
         return [-sinT * rx, y, cz + cosT * rz];
@@ -986,13 +1250,13 @@ function buildCatModel(spec) {
   };
 
   const legs = [];
-  const toeGeo = new THREE.SphereGeometry(0.0085, 8, 6);
-  const padGeo = new THREE.SphereGeometry(0.0105, 8, 6);
+  const toeGeo = new THREE.SphereGeometry(0.006, 8, 6);
+  const padGeo = new THREE.SphereGeometry(0.0085, 8, 6);
   const legSpecs = [
-    { x: -0.054 * plump, y: 0.170, z: 0.125, hind: false },
-    { x: 0.054 * plump, y: 0.170, z: 0.125, hind: false },
-    { x: -0.056 * plump, y: 0.170, z: -0.118, hind: true },
-    { x: 0.056 * plump, y: 0.170, z: -0.118, hind: true },
+    { x: -0.044 * plump, y: 0.171, z: 0.105, hind: false },
+    { x: 0.044 * plump, y: 0.171, z: 0.105, hind: false },
+    { x: -0.046 * plump, y: 0.171, z: -0.108, hind: true },
+    { x: 0.046 * plump, y: 0.171, z: -0.108, hind: true },
   ];
   for (const ls of legSpecs) {
     const legPivot = new THREE.Group();
@@ -1000,38 +1264,37 @@ function buildCatModel(spec) {
     const legMesh = buildLegMesh(ls.hind);
     legPivot.add(legMesh);
 
-    // Subtle sculpted front toe beans + underside paw pad (visible during belly_roll / happy_jump)
-    const pawZ = ls.hind ? 0.028 : 0.032;
+    const pawZ = ls.hind ? 0.021 : 0.023;
     const pawColor = (pattern === 'siamese')
       ? pal.patch
       : (pattern === 'cow' || pattern === 'bicolor' || pattern === 'tabby')
         ? pal.belly
         : pal.base;
     const toeMat = new THREE.MeshStandardMaterial({ color: pawColor, roughness: 0.88 });
-    for (const tx of [-0.011, 0, 0.011]) {
+    for (const tx of [-0.008, 0, 0.008]) {
       const toe = new THREE.Mesh(toeGeo, toeMat);
-      toe.scale.set(0.92, 0.72, 1.15);
-      toe.position.set(tx, -0.161, pawZ + (tx === 0 ? 0.005 : 0));
+      toe.scale.set(0.95, 0.72, 1.15);
+      toe.position.set(tx, -0.165, pawZ + (tx === 0 ? 0.003 : 0));
       legPivot.add(toe);
     }
     const pad = new THREE.Mesh(padGeo, padMat);
-    pad.scale.set(1.15, 0.36, 1.15);
-    pad.position.set(0, -0.168, pawZ - 0.010);
+    pad.scale.set(1.12, 0.34, 1.12);
+    pad.position.set(0, -0.170, pawZ - 0.008);
     legPivot.add(pad);
 
     bodyPivot.add(legPivot);
     legs.push(legPivot);
   }
 
-  // 4. 优雅 S 型蓬松猫尾（可自然左右摆动，显式正交标架保证法线 100% 朝外无扭转）
+  // 4. 优雅高翘问号形猫尾（显式正交标架，纤细流畅）
   const tailPivot = new THREE.Group();
-  tailPivot.position.set(0, 0.236, -0.192);
+  tailPivot.position.set(0, 0.236, -0.168);
   const tailCurve = new THREE.CatmullRomCurve3([
-    new THREE.Vector3(0, 0, 0.018),
-    new THREE.Vector3(0, 0.028, -0.072),
-    new THREE.Vector3(0, 0.115, -0.145),
-    new THREE.Vector3(0, 0.215, -0.172),
-    new THREE.Vector3(0, 0.268, -0.132),
+    new THREE.Vector3(0, 0, 0.014),
+    new THREE.Vector3(0, 0.028, -0.068),
+    new THREE.Vector3(0, 0.112, -0.132),
+    new THREE.Vector3(0, 0.205, -0.145),
+    new THREE.Vector3(0, 0.250, -0.102),
   ]);
   const tailSegs = 18;
   const tailPoints = tailCurve.getPoints(tailSegs);
@@ -1051,7 +1314,7 @@ function buildCatModel(spec) {
       const U = tailUps[idx];
       const theta = u * Math.PI * 2;
       const tipCap = v === 1 ? 0.16 : 1.0;
-      const r = (0.023 * (1 - 0.34 * v) + 0.003 * Math.sin(v * Math.PI)) * fluffTail * tipCap;
+      const r = (0.0185 * (1 - 0.30 * v) + 0.0025 * Math.sin(v * Math.PI)) * fluffTail * tipCap;
       const ox = Math.cos(theta) * r;
       const oy = Math.sin(theta) * U.y * r;
       const oz = Math.sin(theta) * U.z * r;
@@ -1096,7 +1359,7 @@ function buildCatModel(spec) {
   hitMesh.position.y = 0.4;
   root.add(hitMesh);
 
-  return { root, bodyPivot, headPivot, tailPivot, legs, haloRing, hitMesh };
+  return { root, bodyPivot, headPivot, tailPivot, legs, haloRing, hitMesh, eyelids, earPivots };
 }
 
 // 估算：校园路人身高约 1.68–1.76 米，肩宽约 0.44 米，严格对照 3.6 米层高与门洞比例
@@ -1349,8 +1612,42 @@ export function createCampusLife(parentGroup, data, pickables, bounds = null, br
       solidCircles.push([l.位置[0], l.位置[1], l.类型 === 'abstract_sculpture' ? 4.8 : 2.9]);
     }
   }
+  for (const g of data.校门 || []) {
+    if (g.类型 === 'main_gate' && g.位置) {
+      const [gx, gz] = g.位置;
+      const yaw = (-(g.朝向度 || 0) * Math.PI) / 180;
+      const cosY = Math.cos(yaw);
+      const sinY = Math.sin(yaw);
+      // 同步登记南门小岗亭与道闸机箱碰撞圆（保持中央主轴宽敞可通行）
+      for (const [lx, lz, cr] of [[-2.6, -0.3, 1.15], [2.6, -0.3, 0.55]]) {
+        solidCircles.push([gx + lx * cosY + lz * sinY, gz - lx * sinY + lz * cosY, cr]);
+      }
+    }
+  }
 
   const plazaPolys = (data.广场 || []).map((p) => p.轮廓).filter((r) => r && r.length >= 3);
+  const ringToBBox = (ring) => {
+    let minX = Infinity; let minZ = Infinity; let maxX = -Infinity; let maxZ = -Infinity;
+    for (let i = 0; i < ring.length; i += 1) {
+      const rx = ring[i][0]; const rz = ring[i][1];
+      if (rx < minX) minX = rx;
+      if (rx > maxX) maxX = rx;
+      if (rz < minZ) minZ = rz;
+      if (rz > maxZ) maxZ = rz;
+    }
+    return { minX, minY: minZ, maxX, maxY: maxZ, ring };
+  };
+  // rbush 2D R-Tree 空间索引（世界坐标 Z 映射至 R-Tree Y 轴），将碰撞与地面高度查询由 O(N) 降至 O(log N)
+  const solidPolyTree = new RBush();
+  solidPolyTree.load(solidPolys.map(ringToBBox));
+  const waterPolyTree = new RBush();
+  waterPolyTree.load(waterRings.filter((r) => r && r.length >= 3).map(ringToBBox));
+  const plazaPolyTree = new RBush();
+  plazaPolyTree.load(plazaPolys.map(ringToBBox));
+  const solidCircleTree = new RBush();
+  solidCircleTree.load(solidCircles.map(([cx, cz, cr]) => ({
+    minX: cx - cr, minY: cz - cr, maxX: cx + cr, maxY: cz + cr, cx, cz, cr,
+  })));
   const groundZones = (data.高台区域 || []).map((z) => ({
     ...z,
     cosA: Math.cos(z.旋转弧度 || 0),
@@ -1381,8 +1678,9 @@ export function createCampusLife(parentGroup, data, pickables, bounds = null, br
       const lz = dx * gz.sinA + dz * gz.cosA;
       if (Math.abs(lx) <= gz.半宽 && lz >= gz.z起 && lz <= gz.z止) return gz.y || 0.175;
     }
-    for (const pr of plazaPolys) {
-      if (pointInPoly(x, z, pr)) return 0.12;
+    const pHits = plazaPolyTree.search({ minX: x, minY: z, maxX: x, maxY: z });
+    for (let i = 0; i < pHits.length; i += 1) {
+      if (pointInPoly(x, z, pHits[i].ring)) return 0.12;
     }
     return 0.125;
   }
@@ -1394,15 +1692,22 @@ export function createCampusLife(parentGroup, data, pickables, bounds = null, br
     }
     const onBridge = sampleBridge(x, z, 0.85, Math.min(0.75, wallPad * 0.5));
     if (!onBridge) {
-      for (const wr of waterRings) {
+      const wHits = waterPolyTree.search({ minX: x - 1.35, minY: z - 1.35, maxX: x + 1.35, maxY: z + 1.35 });
+      for (let i = 0; i < wHits.length; i += 1) {
+        const wr = wHits[i].ring;
         if (pointInPoly(x, z, wr) || distToPolyEdge(x, z, wr) < 1.3) return false;
       }
     }
-    for (const bp of solidPolys) {
+    const bHits = solidPolyTree.search({ minX: x - wallPad - 0.05, minY: z - wallPad - 0.05, maxX: x + wallPad + 0.05, maxY: z + wallPad + 0.05 });
+    for (let i = 0; i < bHits.length; i += 1) {
+      const bp = bHits[i].ring;
       if (pointInPoly(x, z, bp) || distToPolyEdge(x, z, bp) < wallPad) return false;
     }
-    for (const [cx, cz, cr] of solidCircles) {
-      if (Math.hypot(x - cx, z - cz) < cr + wallPad * 0.5) return false;
+    const cPad = wallPad * 0.5 + 0.05;
+    const cHits = solidCircleTree.search({ minX: x - cPad, minY: z - cPad, maxX: x + cPad, maxY: z + cPad });
+    for (let i = 0; i < cHits.length; i += 1) {
+      const c = cHits[i];
+      if (Math.hypot(x - c.cx, z - c.cz) < c.cr + wallPad * 0.5) return false;
     }
     return true;
   }
@@ -1838,6 +2143,13 @@ export function createCampusLife(parentGroup, data, pickables, bounds = null, br
       poseLookTarget: null,
       attackCooldown: 0,
       lungeTimer: 0,
+      phase: rand() * Math.PI * 2,
+      blinkTimer: 1.5 + rand() * 3.5,
+      blinkDuration: 0,
+      earTwitchTimer: 2.0 + rand() * 4.5,
+      earTwitchSide: 0,
+      idleStyle: rand() < 0.45 ? 'sit' : rand() < 0.82 ? 'loaf' : 'stand',
+      idleElapsed: 0,
     });
   }
 
@@ -1897,6 +2209,9 @@ export function createCampusLife(parentGroup, data, pickables, bounds = null, br
       beckonTarget: null,
       beckonTimer: 0,
       poseLookTarget: null,
+      phase: rand() * Math.PI * 2,
+      chasing: false,
+      dodgeBaseYaw: 0,
     });
   }
 
@@ -2908,6 +3223,7 @@ export function createCampusLife(parentGroup, data, pickables, bounds = null, br
 
     if (a.spec.personality === 'proud' && a.pacifiedTimer <= 0 && a.meta.affinity === 0) {
       a.reactionKind = 'sassy_dodge';
+      a.dodgeBaseYaw = a.model.root.rotation.y;
       a.reactionTimer = 1.8;
       a.meta.moodText = '霸总戒备';
       spawnBubble(pos.x, pos.y + 1.5, pos.z, '先喂零食或酸奶再摸头!', 'rgba(186, 86, 32, 0.94)', 2.3);
@@ -2966,6 +3282,7 @@ export function createCampusLife(parentGroup, data, pickables, bounds = null, br
     const isSwan = a.spec.type === 'black_swan';
     if (a.spec.personality === 'proud' && a.pacifiedTimer <= 0 && a.meta.affinity === 0) {
       a.reactionKind = 'sassy_dodge';
+      a.dodgeBaseYaw = a.model.root.rotation.y;
       a.reactionTimer = 1.8;
       spawnBubble(pos.x, pos.y + 1.5, pos.z, '霸总出场费：先投喂一份!', 'rgba(186, 86, 32, 0.94)', 2.4);
       playPetSound(isSwan ? 'swan_call' : 'goose_honk');
@@ -3045,6 +3362,7 @@ export function createCampusLife(parentGroup, data, pickables, bounds = null, br
     const isSwan = a.spec.type === 'black_swan';
     if (a.spec.personality === 'proud' && a.pacifiedTimer <= 0 && a.meta.affinity === 0) {
       a.reactionKind = 'sassy_dodge';
+      a.dodgeBaseYaw = a.model.root.rotation.y;
       a.reactionTimer = 1.8;
       spawnBubble(pos.x, pos.y + 1.5, pos.z, '没有零食喊不动哦~', 'rgba(186, 86, 32, 0.94)', 2.3);
       playPetSound(isSwan ? 'swan_call' : 'goose_honk');
@@ -3190,10 +3508,52 @@ export function createCampusLife(parentGroup, data, pickables, bounds = null, br
         }
       }
 
-      // 复位身体姿态
+      // 复位身体姿态与自然呼吸律动
+      const breath = Math.sin(safeElapsed * 2.5 + (cat.phase || 0)) * 0.014;
       model.bodyPivot.position.y = 0;
       model.bodyPivot.rotation.set(0, 0, 0);
+      model.bodyPivot.scale.set(1 + breath * 0.6, 1 + breath, 1);
       model.headPivot.rotation.set(0, 0, 0);
+      model.tailPivot.rotation.set(0, 0, 0);
+
+      // 自然眨眼与独立抖耳微动作（缩放式眼睑零破面）
+      if (model.eyelids?.length === 2) {
+        cat.blinkTimer -= stepDt;
+        if (cat.blinkDuration > 0) {
+          cat.blinkDuration = Math.max(0, cat.blinkDuration - stepDt);
+        } else if (cat.blinkTimer <= 0) {
+          cat.blinkDuration = 0.16;
+          cat.blinkTimer = 2.8 + rand() * 2.6;
+        }
+        const blinkAmt = cat.blinkDuration > 0 ? Math.sin((cat.blinkDuration / 0.16) * Math.PI) : 0;
+        const happySquint = (cat.reactionKind === 'purr_knead' || cat.reactionKind === 'purr_nuzzle' || cat.reactionKind === 'full_nap')
+          ? 0.65
+          : (cat.idleElapsed > 1.8 && cat.idleStyle === 'loaf')
+            ? 0.42
+            : 0;
+        const closeAmt = Math.max(blinkAmt, happySquint);
+        for (const lid of model.eyelids) {
+          if (lid.userData?.isScaleLid) {
+            lid.scale.y = Math.max(0.14, 1.0 - closeAmt * 0.86);
+          } else {
+            lid.rotation.x = -1.25 + closeAmt * 1.48;
+          }
+        }
+      }
+      if (model.earPivots?.length === 2) {
+        cat.earTwitchTimer -= stepDt;
+        let twitchOffset = 0;
+        if (cat.earTwitchTimer <= 0 && cat.earTwitchTimer > -0.18) {
+          twitchOffset = Math.sin(((-cat.earTwitchTimer) / 0.18) * Math.PI * 2) * 0.28;
+        } else if (cat.earTwitchTimer <= -0.18) {
+          cat.earTwitchTimer = 2.6 + rand() * 5.2;
+          cat.earTwitchSide = rand() < 0.5 ? 0 : 1;
+        }
+        for (let ei = 0; ei < 2; ei += 1) {
+          const baseZ = model.earPivots[ei].userData.baseRotZ || 0;
+          model.earPivots[ei].rotation.z = baseZ + (ei === cat.earTwitchSide ? twitchOffset : 0);
+        }
+      }
 
       // 午夜模式：仅最高亲密度（Lv.5）小猫出战，在玩家附近时自动协助抓击丧尸
       if (apocalypseMode) {
@@ -3305,6 +3665,18 @@ export function createCampusLife(parentGroup, data, pickables, bounds = null, br
           model.legs[0].rotation.x = -p * 1.1;
           model.legs[1].rotation.x = -p * 1.1;
           model.headPivot.rotation.x = -p * 0.22;
+        }
+        if (model.isRigged) {
+          const moveMode = (targetZombie && targetDist > 1.75) || (playerPos && distToPlayer > 3.2 && distToPlayer <= CAT_COMBAT_PLAYER_RANGE)
+            ? 'run'
+            : 'idle';
+          model.updateRig(stepDt, {
+            mode: moveMode,
+            speedScale: moveMode === 'run' ? 1.25 : 1.0,
+            headYaw: model.headPivot.rotation.y,
+            headPitch: model.headPivot.rotation.x,
+            tailWag: model.tailPivot.rotation.z,
+          });
         }
 
         meta.center.x = pos.x;
@@ -3418,6 +3790,7 @@ export function createCampusLife(parentGroup, data, pickables, bounds = null, br
         const shouldFollow = playerPos && meta.affinityLevel >= 3 && !meta.followPaused && !isFocused && cat.reactionKind !== 'aloof_walk' && distToPlayer < followRange;
 
         if (shouldFollow) {
+          cat.idleElapsed = 0;
           const dx = playerPos.x - pos.x;
           const dz = playerPos.z - pos.z;
           if (distToPlayer > 2.5) {
@@ -3428,7 +3801,7 @@ export function createCampusLife(parentGroup, data, pickables, bounds = null, br
               pos.x = nx;
               pos.y = getGroundY(nx, nz);
               pos.z = nz;
-              model.root.rotation.y = Math.atan2(dx, dz);
+              model.root.rotation.y = lerpAngle(model.root.rotation.y, Math.atan2(dx, dz), stepDt * 7.5);
               const swing = Math.sin(safeElapsed * 13) * 0.48;
               model.legs[0].rotation.x = swing;
               model.legs[1].rotation.x = -swing;
@@ -3438,15 +3811,18 @@ export function createCampusLife(parentGroup, data, pickables, bounds = null, br
             }
           } else {
             for (const leg of model.legs) leg.rotation.x = 0;
-            model.root.rotation.y = Math.atan2(dx, dz);
+            model.root.rotation.y = lerpAngle(model.root.rotation.y, Math.atan2(dx, dz), stepDt * 6.5);
+            model.headPivot.rotation.x = -0.14;
             model.tailPivot.rotation.z = Math.sin(safeElapsed * 8) * 0.32;
           }
         } else if (cat.state === 'walk' && !isFocused) {
+          cat.idleElapsed = 0;
           const dx = cat.targetX - pos.x;
           const dz = cat.targetZ - pos.z;
           const dist = Math.hypot(dx, dz);
           if (dist < 0.35 || cat.stateTimer <= 0) {
             cat.state = 'idle';
+            cat.idleStyle = rand() < 0.45 ? 'sit' : rand() < 0.85 ? 'loaf' : 'stand';
             cat.stateTimer = 2.0 + rand() * 4.5;
             for (const leg of model.legs) leg.rotation.x = 0;
           } else {
@@ -3457,7 +3833,7 @@ export function createCampusLife(parentGroup, data, pickables, bounds = null, br
               pos.x = nx;
               pos.y = getGroundY(nx, nz);
               pos.z = nz;
-              model.root.rotation.y = Math.atan2(dx, dz);
+              model.root.rotation.y = lerpAngle(model.root.rotation.y, Math.atan2(dx, dz), stepDt * 7.5);
               const swing = Math.sin(safeElapsed * 11) * 0.45;
               model.legs[0].rotation.x = swing;
               model.legs[1].rotation.x = -swing;
@@ -3470,9 +3846,43 @@ export function createCampusLife(parentGroup, data, pickables, bounds = null, br
             }
           }
         } else {
+          cat.idleElapsed = (cat.idleElapsed || 0) + stepDt;
           for (const leg of model.legs) leg.rotation.x = 0;
+          // 闲置时真实端坐 / 揣手母鸡蹲
+          if (cat.idleElapsed > 1.5 && !isFocused) {
+            const t = Math.min(1, (cat.idleElapsed - 1.5) / 0.8);
+            if (cat.idleStyle === 'sit') {
+              model.bodyPivot.position.y = -0.042 * t;
+              model.bodyPivot.rotation.x = -0.44 * t;
+              model.legs[0].rotation.x = 0.44 * t;
+              model.legs[1].rotation.x = 0.44 * t;
+              model.legs[2].rotation.x = -0.92 * t;
+              model.legs[3].rotation.x = -0.92 * t;
+              model.headPivot.rotation.x += 0.38 * t;
+              model.tailPivot.rotation.x = -0.52 * t;
+              model.tailPivot.rotation.y = 0.42 * t;
+            } else if (cat.idleStyle === 'loaf') {
+              model.bodyPivot.position.y = -0.092 * t;
+              model.legs[0].rotation.x = -1.16 * t;
+              model.legs[1].rotation.x = -1.16 * t;
+              model.legs[2].rotation.x = -1.12 * t;
+              model.legs[3].rotation.x = -1.12 * t;
+              model.tailPivot.rotation.x = -0.68 * t;
+              model.tailPivot.rotation.y = 0.72 * t;
+            }
+          }
           model.tailPivot.rotation.z = Math.sin(safeElapsed * 2.8 + pos.x) * 0.16;
-          model.headPivot.rotation.y = Math.sin(safeElapsed * 1.4 + pos.z) * 0.22;
+          // 玩家靠近 8.5m 内好奇转头盯人
+          if (playerPos && distToPlayer < 8.5) {
+            const targetYaw = Math.atan2(playerPos.x - pos.x, playerPos.z - pos.z);
+            let relYaw = targetYaw - model.root.rotation.y;
+            while (relYaw > Math.PI) relYaw -= Math.PI * 2;
+            while (relYaw < -Math.PI) relYaw += Math.PI * 2;
+            model.headPivot.rotation.y = Math.max(-0.65, Math.min(0.65, relYaw));
+            model.headPivot.rotation.x = -0.12;
+          } else {
+            model.headPivot.rotation.y = Math.sin(safeElapsed * 1.4 + pos.z) * 0.22;
+          }
           if (cat.stateTimer <= 0) {
             const next = pickWalkTarget(pos.x, pos.z, 4, 14, cat.homeX, cat.homeZ, 24);
             if (next) {
@@ -3485,6 +3895,24 @@ export function createCampusLife(parentGroup, data, pickables, bounds = null, br
             }
           }
         }
+      }
+
+      if (model.isRigged) {
+        const isCatMoving = cat.reactionKind === 'beckon_run'
+          || (cat.state === 'walk' && focusedEntityId !== cat.spec.id)
+          || (playerPos && meta.affinityLevel >= 3 && !meta.followPaused && focusedEntityId !== cat.spec.id && cat.reactionKind !== 'aloof_walk' && Math.hypot(playerPos.x - pos.x, playerPos.z - pos.z) > 2.5 && Math.hypot(playerPos.x - pos.x, playerPos.z - pos.z) < (meta.affinityLevel >= 4 ? 22 : 16));
+        const mode = cat.reactionKind === 'beckon_run' ? 'run' : (isCatMoving ? 'walk' : 'idle');
+        model.bodyPivot.rotation.x = Math.max(-0.22, Math.min(0.22, model.bodyPivot.rotation.x));
+        if (cat.reactionKind === null && !isCatMoving) {
+          model.bodyPivot.position.y = Math.max(0, model.bodyPivot.position.y);
+        }
+        model.updateRig(stepDt, {
+          mode,
+          speedScale: mode === 'run' ? 1.2 : 1.0,
+          headYaw: model.headPivot.rotation.y,
+          headPitch: model.headPivot.rotation.x,
+          tailWag: model.tailPivot.rotation.z,
+        });
       }
 
       meta.center.x = pos.x;
@@ -3501,41 +3929,54 @@ export function createCampusLife(parentGroup, data, pickables, bounds = null, br
         if (a.pacifiedTimer > 0) a.pacifiedTimer = Math.max(0, a.pacifiedTimer - stepDt);
         if (a.chaseWarnCooldown > 0) a.chaseWarnCooldown = Math.max(0, a.chaseWarnCooldown - stepDt);
 
-        model.bodyPivot.position.y = 0.42;
+        const phase = a.phase || 0;
+        const basePivotY = model.isRigged ? 0 : 0.42;
+        model.bodyPivot.position.y = basePivotY;
         model.bodyPivot.rotation.set(0, 0, 0);
         model.neckPivot.rotation.set(0, 0, 0);
+        model.headPivot?.rotation.set(0, 0, 0);
+        model.tailPivot?.rotation.set(0, 0, 0);
         model.wingL.rotation.z = 0;
         model.wingR.rotation.z = 0;
 
         if (a.reactionTimer > 0) {
           a.reactionTimer -= stepDt;
+          a.chasing = false;
           model.legs[0].rotation.x = 0;
           model.legs[1].rotation.x = 0;
           if (a.reactionKind === 'happy_flap') {
-            const flap = Math.abs(Math.sin(safeElapsed * 12)) * 0.72;
+            const flap = (0.5 - 0.5 * Math.cos(safeElapsed * 7.0 + phase)) * 0.56;
             model.wingL.rotation.z = flap;
             model.wingR.rotation.z = -flap;
-            model.bodyPivot.position.y = 0.42 + Math.abs(Math.sin(safeElapsed * 6)) * 0.06;
-            model.neckPivot.rotation.x = -0.14 + Math.sin(safeElapsed * 7) * 0.14;
+            model.bodyPivot.position.y = basePivotY + (0.5 - 0.5 * Math.cos(safeElapsed * 7.0 + phase)) * 0.035;
+            model.neckPivot.rotation.x = -0.10 + Math.sin(safeElapsed * 3.5 + phase) * 0.08;
           } else if (a.reactionKind === 'pet_preen') {
-            model.neckPivot.rotation.x = 0.24 + Math.sin(safeElapsed * 4.5) * 0.12;
-            model.neckPivot.rotation.z = Math.sin(safeElapsed * 3.5) * 0.14;
-            model.wingL.rotation.z = 0.16 + Math.abs(Math.sin(safeElapsed * 5)) * 0.14;
-            model.wingR.rotation.z = -(0.16 + Math.abs(Math.sin(safeElapsed * 5)) * 0.14);
+            model.neckPivot.rotation.x = 0.18 + Math.sin(safeElapsed * 3.5 + phase) * 0.09;
+            model.neckPivot.rotation.z = Math.sin(safeElapsed * 2.8 + phase) * 0.10;
+            const ruffle = 0.10 + (0.5 - 0.5 * Math.cos(safeElapsed * 4.5 + phase)) * 0.16;
+            model.wingL.rotation.z = ruffle;
+            model.wingR.rotation.z = -ruffle;
           } else if (a.reactionKind === 'wing_pose') {
             if (a.poseLookTarget) {
-              model.root.rotation.y = Math.atan2(a.poseLookTarget.x - pos.x, a.poseLookTarget.z - pos.z);
+              model.root.rotation.y = lerpAngle(
+                model.root.rotation.y,
+                Math.atan2(a.poseLookTarget.x - pos.x, a.poseLookTarget.z - pos.z),
+                stepDt * 6.0
+              );
             }
-            model.bodyPivot.position.y = 0.45;
-            model.wingL.rotation.z = 0.85;
-            model.wingR.rotation.z = -0.85;
+            model.bodyPivot.position.y = basePivotY + 0.02;
+            model.wingL.rotation.z = 0.78;
+            model.wingR.rotation.z = -0.78;
             model.neckPivot.rotation.x = -0.12;
-            model.neckPivot.rotation.z = Math.sin(safeElapsed * 2.2) * 0.08;
+            model.neckPivot.rotation.z = Math.sin(safeElapsed * 2.2 + phase) * 0.06;
           } else if (a.reactionKind === 'sassy_dodge') {
-            model.root.rotation.y += stepDt * 3.2;
-            const flap = Math.abs(Math.sin(safeElapsed * 14)) * 0.65;
-            model.wingL.rotation.z = flap;
-            model.wingR.rotation.z = -flap;
+            // 优雅傲娇侧身昂首（替代高速原地旋转与高频尖角抖翅）
+            model.root.rotation.y = lerpAngle(model.root.rotation.y, (a.dodgeBaseYaw || 0) + 0.65, stepDt * 4.5);
+            model.neckPivot.rotation.x = -0.18;
+            if (model.headPivot) model.headPivot.rotation.y = -0.35;
+            const puff = (0.5 - 0.5 * Math.cos(safeElapsed * 5.8 + phase)) * 0.44;
+            model.wingL.rotation.z = puff;
+            model.wingR.rotation.z = -puff;
           } else if (a.reactionKind === 'beckon_waddle') {
             const tgt = playerPos || a.beckonTarget;
             if (tgt) {
@@ -3543,7 +3984,7 @@ export function createCampusLife(parentGroup, data, pickables, bounds = null, br
               const dz = tgt.z - pos.z;
               const dist = Math.hypot(dx, dz);
               if (dist <= 2.4) {
-                model.root.rotation.y = Math.atan2(dx, dz);
+                model.root.rotation.y = lerpAngle(model.root.rotation.y, Math.atan2(dx, dz), stepDt * 6.5);
                 a.reactionKind = 'pet_preen';
                 a.reactionTimer = 2.4;
                 a.beckonTarget = null;
@@ -3558,12 +3999,12 @@ export function createCampusLife(parentGroup, data, pickables, bounds = null, br
                   pos.x = nx;
                   pos.y = getGroundY(nx, nz);
                   pos.z = nz;
-                  model.root.rotation.y = Math.atan2(dx, dz);
-                  const waddle = Math.sin(safeElapsed * 12) * 0.45;
+                  model.root.rotation.y = lerpAngle(model.root.rotation.y, Math.atan2(dx, dz), stepDt * 6.5);
+                  const waddle = Math.sin(safeElapsed * 9 + phase) * 0.38;
                   model.legs[0].rotation.x = waddle;
                   model.legs[1].rotation.x = -waddle;
-                  model.wingL.rotation.z = Math.abs(waddle) * 0.5;
-                  model.wingR.rotation.z = -Math.abs(waddle) * 0.5;
+                  model.wingL.rotation.z = Math.abs(waddle) * 0.35;
+                  model.wingR.rotation.z = -Math.abs(waddle) * 0.35;
                 } else {
                   a.reactionKind = 'happy_flap';
                   a.reactionTimer = 1.6;
@@ -3577,6 +4018,14 @@ export function createCampusLife(parentGroup, data, pickables, bounds = null, br
             a.poseLookTarget = null;
             meta.moodText = a.spec.type === 'black_swan' ? '朗月湖巡游' : '校道昂首巡街';
           }
+          if (model.isRigged) {
+            model.updateRig(stepDt, {
+              mode: a.reactionKind === 'beckon_waddle' ? 'walk' : 'idle',
+              wingSpread: model.wingL.rotation.z * 0.55,
+              neckPitch: model.neckPivot.rotation.x,
+              neckYaw: model.headPivot?.rotation.y || 0,
+            });
+          }
           meta.center.x = pos.x;
           meta.center.y = pos.y + 0.6;
           meta.center.z = pos.z;
@@ -3584,65 +4033,118 @@ export function createCampusLife(parentGroup, data, pickables, bounds = null, br
         }
 
         const distP = playerPos ? Math.hypot(playerPos.x - pos.x, playerPos.z - pos.z) : Infinity;
-        const shouldChase = playerPos && a.pacifiedTimer <= 0 && distP < 7.5 && distP > 1.8 && a.spec.personality === 'proud';
-        if (shouldChase) {
-          const dx = playerPos.x - pos.x;
-          const dz = playerPos.z - pos.z;
-          const step = Math.min(distP - 1.6, a.speed * 1.35 * stepDt);
-          const nx = pos.x + (dx / distP) * step;
-          const nz = pos.z + (dz / distP) * step;
-          if (isWalkable(nx, nz, 0.9)) {
-            pos.x = nx;
-            pos.y = getGroundY(nx, nz);
-            pos.z = nz;
-            model.root.rotation.y = Math.atan2(dx, dz);
-            const waddle = Math.sin(safeElapsed * 12) * 0.45;
-            model.legs[0].rotation.x = waddle;
-            model.legs[1].rotation.x = -waddle;
-            model.wingL.rotation.z = Math.abs(waddle) * 0.6;
-            model.wingR.rotation.z = -Math.abs(waddle) * 0.6;
-          }
-          if (a.chaseWarnCooldown <= 0 && distP < 4.8) {
-            a.chaseWarnCooldown = 7.0;
-            const call = a.spec.type === 'black_swan' ? '朗月湖霸总巡街中 · 请礼让!' : '校鹅嘎嘎追人中 · 喂零食安抚!';
-            spawnBubble(pos.x, 1.5, pos.z, call, 'rgba(186, 86, 32, 0.94)', 2.6);
+        const isFocused = focusedEntityId === a.spec.id;
+        if (isFocused) {
+          // 选中聚焦时保持优雅原地停驻并缓慢转向玩家（彻底消除点击后追逐回弹抽搐）
+          a.chasing = false;
+          model.legs[0].rotation.x = 0;
+          model.legs[1].rotation.x = 0;
+          if (playerPos && distP < 14 && distP > 0.2) {
+            model.root.rotation.y = lerpAngle(model.root.rotation.y, Math.atan2(playerPos.x - pos.x, playerPos.z - pos.z), stepDt * 4.2);
           }
         } else {
-          a.stateTimer -= stepDt;
-          const dx = a.targetX - pos.x;
-          const dz = a.targetZ - pos.z;
-          const dist = Math.hypot(dx, dz);
-          if (dist < 0.5 || a.stateTimer <= 0) {
-            const next = pickWalkTarget(pos.x, pos.z, 3, 12, a.homeX, a.homeZ, a.spec.radius || 22);
-            if (next) {
-              a.targetX = next[0];
-              a.targetZ = next[1];
-              a.stateTimer = 4.0 + rand() * 4.0;
+          // 迟滞追逐状态机（进入阈值 6.8m / 退出阈值 8.5m，近身 <=2.35m 原地昂首威慑）
+          if (!a.chasing && playerPos && a.pacifiedTimer <= 0 && a.spec.personality === 'proud' && distP < 6.8 && distP > 2.4) {
+            a.chasing = true;
+          } else if (a.chasing && (!playerPos || a.pacifiedTimer > 0 || distP > 8.5)) {
+            a.chasing = false;
+          }
+
+          if (a.chasing) {
+            const dx = playerPos.x - pos.x;
+            const dz = playerPos.z - pos.z;
+            model.root.rotation.y = lerpAngle(model.root.rotation.y, Math.atan2(dx, dz), stepDt * 6.5);
+            if (distP > 2.35) {
+              const step = Math.min(distP - 2.30, a.speed * 1.35 * stepDt);
+              const nx = pos.x + (dx / distP) * step;
+              const nz = pos.z + (dz / distP) * step;
+              if (isWalkable(nx, nz, 0.9)) {
+                pos.x = nx;
+                pos.y = getGroundY(nx, nz);
+                pos.z = nz;
+                const waddle = Math.sin(safeElapsed * 9 + phase) * 0.38;
+                model.legs[0].rotation.x = waddle;
+                model.legs[1].rotation.x = -waddle;
+                model.wingL.rotation.z = Math.abs(waddle) * 0.42;
+                model.wingR.rotation.z = -Math.abs(waddle) * 0.42;
+              } else {
+                model.legs[0].rotation.x = 0;
+                model.legs[1].rotation.x = 0;
+              }
             } else {
-              a.stateTimer = 2.0;
+              model.legs[0].rotation.x = 0;
+              model.legs[1].rotation.x = 0;
+              model.wingL.rotation.z = 0.22;
+              model.wingR.rotation.z = -0.22;
+              model.neckPivot.rotation.x = -0.12;
             }
-            model.legs[0].rotation.x = 0;
-            model.legs[1].rotation.x = 0;
-            model.wingL.rotation.z = 0;
-            model.wingR.rotation.z = 0;
+            if (a.chaseWarnCooldown <= 0 && distP < 4.8) {
+              a.chaseWarnCooldown = 7.0;
+              const call = a.spec.type === 'black_swan' ? '朗月湖霸总巡街中 · 请礼让!' : '校鹅嘎嘎追人中 · 喂零食安抚!';
+              spawnBubble(pos.x, 1.5, pos.z, call, 'rgba(186, 86, 32, 0.94)', 2.6);
+            }
           } else {
-            const step = Math.min(dist, a.speed * stepDt);
-            const nx = pos.x + (dx / dist) * step;
-            const nz = pos.z + (dz / dist) * step;
-            if (isWalkable(nx, nz, 0.9)) {
-              pos.x = nx;
-              pos.y = getGroundY(nx, nz);
-              pos.z = nz;
-              model.root.rotation.y = Math.atan2(dx, dz);
-              const waddle = Math.sin(safeElapsed * 8) * 0.35;
-              model.legs[0].rotation.x = waddle;
-              model.legs[1].rotation.x = -waddle;
+            a.stateTimer -= stepDt;
+            const dx = a.targetX - pos.x;
+            const dz = a.targetZ - pos.z;
+            const dist = Math.hypot(dx, dz);
+            if (dist < 0.5 || a.stateTimer <= 0) {
+              const next = pickWalkTarget(pos.x, pos.z, 3, 12, a.homeX, a.homeZ, a.spec.radius || 22);
+              if (next) {
+                a.targetX = next[0];
+                a.targetZ = next[1];
+                a.stateTimer = 4.0 + rand() * 4.0;
+              } else {
+                a.stateTimer = 2.0;
+              }
+              model.legs[0].rotation.x = 0;
+              model.legs[1].rotation.x = 0;
+              model.wingL.rotation.z = 0;
+              model.wingR.rotation.z = 0;
             } else {
-              a.stateTimer = 0.5;
+              const step = Math.min(dist, a.speed * stepDt);
+              const nx = pos.x + (dx / dist) * step;
+              const nz = pos.z + (dz / dist) * step;
+              if (isWalkable(nx, nz, 0.9)) {
+                pos.x = nx;
+                pos.y = getGroundY(nx, nz);
+                pos.z = nz;
+                model.root.rotation.y = lerpAngle(model.root.rotation.y, Math.atan2(dx, dz), stepDt * 5.2);
+                const waddle = Math.sin(safeElapsed * 8 + phase) * 0.35;
+                model.legs[0].rotation.x = waddle;
+                model.legs[1].rotation.x = -waddle;
+              } else {
+                model.legs[0].rotation.x = 0;
+                model.legs[1].rotation.x = 0;
+                a.stateTimer = 1.6;
+              }
             }
           }
         }
-        model.neckPivot.rotation.x = Math.sin(safeElapsed * 2.2 + pos.x) * 0.1;
+        model.bodyPivot.position.y = basePivotY + (model.isRigged ? 0 : Math.sin(safeElapsed * 2.2 + phase) * 0.012);
+        if (!a.chasing || distP > 2.35) {
+          model.neckPivot.rotation.x = Math.sin(safeElapsed * 2.0 + phase) * 0.07;
+        }
+        model.neckPivot.rotation.z = Math.sin(safeElapsed * 1.3 + phase) * 0.04;
+        if (model.headPivot) {
+          model.headPivot.rotation.y = Math.sin(safeElapsed * 1.6 + phase) * 0.18;
+        }
+        if (model.tailPivot) {
+          model.tailPivot.rotation.y = Math.sin(safeElapsed * 3.1 + phase) * 0.12;
+        }
+        if (model.isRigged) {
+          const isBirdMoving = !isFocused && (
+            (a.chasing && distP > 2.35)
+            || (!a.chasing && Math.hypot(a.targetX - pos.x, a.targetZ - pos.z) >= 0.5 && a.stateTimer > 0)
+          );
+          model.updateRig(stepDt, {
+            mode: a.chasing && isBirdMoving ? 'run' : (isBirdMoving ? 'walk' : 'idle'),
+            speedScale: a.chasing ? 1.15 : 0.95,
+            wingSpread: model.wingL.rotation.z * 0.5,
+            neckPitch: model.neckPivot.rotation.x,
+            neckYaw: model.headPivot?.rotation.y || 0,
+          });
+        }
         meta.center.x = pos.x;
         meta.center.y = pos.y + 0.6;
         meta.center.z = pos.z;

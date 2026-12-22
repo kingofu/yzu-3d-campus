@@ -32,9 +32,16 @@ export function createCampusSoundscape() {
   let rainFilter = null;
   let waterGain = null;
   let waterFilter = null;
+  let cicadaGain = null;
+  let cicadaFilter = null;
   let enabled = false;
   let presetKey = 'afternoon';
+  let seasonKey = 'summer';
+  let weatherKey = 'clear';
+  let rideSpeedRatio = 0;
+  let lastBellStamp = '';
   let birdTimer = null;
+  let frogTimer = null;
   let courtTimer = null;
   let suspendTimer = null;
   const pendingTimeouts = new Set();
@@ -60,6 +67,7 @@ export function createCampusSoundscape() {
     for (const id of pendingTimeouts) window.clearTimeout(id);
     pendingTimeouts.clear();
     birdTimer = null;
+    frogTimer = null;
     courtTimer = null;
     suspendTimer = null;
   }
@@ -170,21 +178,51 @@ export function createCampusSoundscape() {
     waveLfoGain.connect(waterFilter.frequency);
     waveLfo.start();
 
+    // 通道 4：夏季蝉鸣和声（高频 AM 调制带通噪声，仅夏季晴日激活）
+    const cicadaSrc = ctx.createBufferSource();
+    cicadaSrc.buffer = buffer;
+    cicadaSrc.loop = true;
+    cicadaFilter = ctx.createBiquadFilter();
+    cicadaFilter.type = 'bandpass';
+    cicadaFilter.frequency.value = 4450;
+    cicadaFilter.Q.value = 3.2;
+    cicadaGain = ctx.createGain();
+    cicadaGain.gain.value = 0.0001;
+    const cicadaMod = ctx.createGain();
+    cicadaMod.gain.value = 0.65;
+    const cicadaLfo = ctx.createOscillator();
+    cicadaLfo.type = 'sine';
+    cicadaLfo.frequency.value = 6.2;
+    const cicadaLfoAmp = ctx.createGain();
+    cicadaLfoAmp.gain.value = 0.35;
+    cicadaLfo.connect(cicadaLfoAmp);
+    cicadaLfoAmp.connect(cicadaMod.gain);
+    cicadaSrc.connect(cicadaFilter);
+    cicadaFilter.connect(cicadaMod);
+    cicadaMod.connect(cicadaGain);
+    cicadaGain.connect(masterGain);
+    cicadaSrc.start();
+    cicadaLfo.start();
+
     return true;
   }
 
   function triggerBirdChirp() {
     if (!enabled || !ctx || ctx.state !== 'running') return;
+    if (seasonKey === 'winter' || weatherKey === 'rain') return;
     if (presetKey !== 'afternoon' && presetKey !== 'morning' && presetKey !== 'dusk') return;
 
     const now = ctx.currentTime;
     const osc = ctx.createOscillator();
     const g = ctx.createGain();
     const isDusk = presetKey === 'dusk';
+    const isSpring = seasonKey === 'spring';
     const baseFreq = isDusk
       ? (3200 + Math.random() * 650)
-      : (2300 + Math.random() * 1250);
-    const amp = (isDusk ? 0.012 : 0.021) * (0.55 + greenProx * 0.65) * altAtten;
+      : isSpring
+        ? (2650 + Math.random() * 1450)
+        : (2300 + Math.random() * 1250);
+    const amp = (isDusk ? 0.012 : isSpring ? 0.025 : 0.020) * (0.55 + greenProx * 0.65) * altAtten;
     osc.type = 'sine';
     osc.frequency.setValueAtTime(baseFreq, now);
     osc.frequency.exponentialRampToValueAtTime(baseFreq * (isDusk ? 0.94 : 1.24), now + 0.075);
@@ -219,22 +257,90 @@ export function createCampusSoundscape() {
     osc.stop(now + 0.13);
   }
 
+  function triggerFrogCroak() {
+    if (!enabled || !ctx || ctx.state !== 'running') return;
+    if (seasonKey !== 'summer' || waterProx < 0.16) return;
+    if (presetKey !== 'dusk' && presetKey !== 'dawn') return;
+    const now = ctx.currentTime;
+    for (let k = 0; k < 2; k += 1) {
+      const t0 = now + k * 0.16;
+      const osc = ctx.createOscillator();
+      const g = ctx.createGain();
+      osc.type = 'sawtooth';
+      osc.frequency.setValueAtTime(165 + Math.random() * 25, t0);
+      osc.frequency.exponentialRampToValueAtTime(245 + Math.random() * 30, t0 + 0.08);
+      const filt = ctx.createBiquadFilter();
+      filt.type = 'lowpass';
+      filt.frequency.value = 620;
+      const amp = 0.016 * waterProx * altAtten;
+      g.gain.setValueAtTime(0.0001, t0);
+      g.gain.linearRampToValueAtTime(Math.max(0.001, amp), t0 + 0.02);
+      g.gain.exponentialRampToValueAtTime(0.0001, t0 + 0.11);
+      osc.connect(filt);
+      filt.connect(g);
+      g.connect(masterGain);
+      osc.start(t0);
+      osc.stop(t0 + 0.12);
+    }
+  }
+
+  function playCampusBell() {
+    if (!ctx) {
+      if (!ensureContext()) return false;
+    }
+    if (ctx.state === 'suspended') ctx.resume().catch(() => {});
+    const now = ctx.currentTime;
+    // 扬大钟声四音旋律（Westminster：E5 - C5 - D5 - G4，双泛音青铜钟质感）
+    const notes = [659.25, 523.25, 587.33, 392.0];
+    notes.forEach((freq, idx) => {
+      const t0 = now + idx * 0.62;
+      const partials = [[1.0, 0.065, 1.8], [2.756, 0.022, 0.85]];
+      for (const [ratio, gainVal, dur] of partials) {
+        const osc = ctx.createOscillator();
+        const g = ctx.createGain();
+        osc.type = 'sine';
+        osc.frequency.setValueAtTime(freq * ratio, t0);
+        g.gain.setValueAtTime(0.0001, t0);
+        g.gain.linearRampToValueAtTime(gainVal, t0 + 0.018);
+        g.gain.exponentialRampToValueAtTime(0.0001, t0 + dur);
+        osc.connect(g);
+        g.connect(masterGain || ctx.destination);
+        osc.start(t0);
+        osc.stop(t0 + dur + 0.05);
+      }
+    });
+    return true;
+  }
+
   function scheduleBirds() {
     birdTimer = cancelTimeout(birdTimer);
     if (!enabled) return;
-    const baseDelay = presetKey === 'morning'
-      ? (2000 + Math.random() * 3200)
-      : presetKey === 'afternoon'
-        ? (3100 + Math.random() * 4400)
-        : (4400 + Math.random() * 5400);
+    const baseDelay = seasonKey === 'spring'
+      ? (1500 + Math.random() * 2400)
+      : presetKey === 'morning'
+        ? (2000 + Math.random() * 3200)
+        : presetKey === 'afternoon'
+          ? (3100 + Math.random() * 4400)
+          : (4400 + Math.random() * 5400);
     const delay = baseDelay / (0.75 + greenProx * 0.55);
     birdTimer = trackTimeout(() => {
       birdTimer = null;
       triggerBirdChirp();
-      if (Math.random() > 0.55) {
+      if (Math.random() > (seasonKey === 'spring' ? 0.35 : 0.55)) {
         trackTimeout(triggerBirdChirp, 210 + Math.random() * 160);
       }
       scheduleBirds();
+    }, delay);
+  }
+
+  function scheduleFrogs() {
+    frogTimer = cancelTimeout(frogTimer);
+    if (!enabled) return;
+    const delay = 2200 + Math.random() * 3600;
+    frogTimer = trackTimeout(() => {
+      frogTimer = null;
+      triggerFrogCroak();
+      scheduleFrogs();
     }, delay);
   }
 
@@ -255,19 +361,28 @@ export function createCampusSoundscape() {
   function applyMix() {
     if (!ctx || !masterGain) return;
     const now = ctx.currentTime;
-    const isRain = presetKey === 'dawn';
+    const isRainStorm = presetKey === 'dawn';
+    const isDrizzle = !isRainStorm && weatherKey === 'rain';
     const isApoc = presetKey === 'apocalypse';
+    const isWinter = seasonKey === 'winter';
+    const isSummerDay = seasonKey === 'summer' && !isRainStorm && !isDrizzle && !isApoc && (presetKey === 'afternoon' || presetKey === 'morning');
     const targetMaster = enabled ? 0.34 : 0.0001;
     masterGain.gain.cancelScheduledValues(now);
     masterGain.gain.setTargetAtTime(targetMaster, now, 0.22);
 
-    const windBase = isRain ? 0.14 : isApoc ? 0.34 : (0.20 + (1 - altAtten) * 0.10);
+    const bikeWindBoost = rideSpeedRatio * 0.24;
+    const windBase = (isRainStorm ? 0.14 : isApoc ? 0.34 : isWinter ? 0.38 : (0.20 + (1 - altAtten) * 0.10)) + bikeWindBoost;
+    const windFreq = isApoc ? 260 : isRainStorm ? 340 : isWinter ? 305 : seasonKey === 'autumn' ? 680 : 440;
     windGain.gain.setTargetAtTime(windBase, now, 0.35);
-    windFilter.frequency.setTargetAtTime(isApoc ? 260 : isRain ? 340 : 440, now, 0.35);
-    rainGain.gain.setTargetAtTime(isRain ? 0.42 : 0.0001, now, 0.35);
+    windFilter.frequency.setTargetAtTime(windFreq + rideSpeedRatio * 340, now, 0.28);
+    rainGain.gain.setTargetAtTime(isRainStorm ? 0.42 : isDrizzle ? 0.30 : 0.0001, now, 0.35);
     if (waterGain) {
-      const targetWater = isRain ? 0.08 * waterProx : 0.29 * waterProx * altAtten;
+      const rideLakeBoost = 1 + rideSpeedRatio * 0.45;
+      const targetWater = (isRainStorm ? 0.08 * waterProx : 0.29 * waterProx * altAtten) * rideLakeBoost;
       waterGain.gain.setTargetAtTime(Math.max(0.0001, targetWater), now, 0.35);
+    }
+    if (cicadaGain) {
+      cicadaGain.gain.setTargetAtTime(isSummerDay ? (0.095 * (0.4 + greenProx * 0.6) * altAtten) : 0.0001, now, 0.45);
     }
   }
 
@@ -299,10 +414,25 @@ export function createCampusSoundscape() {
     if (ctx && ctx.state === 'running') applyMix();
   }
 
-  function updateListener(pos, isFp = false, camY = 60) {
+  function updateListener(pos, isFp = false, camY = 60, rideInfo = null) {
     if (!pos || !Number.isFinite(pos.x) || !Number.isFinite(pos.z)) return;
     const prevAltAtten = altAtten;
+    const prevRide = rideSpeedRatio;
     altAtten = isFp ? 1.0 : Math.max(0.32, Math.min(0.85, 1.0 - (Math.max(0, camY - 24) / 220)));
+    rideSpeedRatio = rideInfo?.riding ? Math.max(0, Math.min(1, (rideInfo.speedKmh || 0) / 38)) : 0;
+
+    // 整点 / 下课时刻自动敲响一次扬大钟声（仅在音效开启时）
+    if (enabled) {
+      const d = new Date();
+      const mm = d.getMinutes();
+      if (mm === 0 || mm === 45) {
+        const stamp = `${d.getHours()}:${mm}`;
+        if (stamp !== lastBellStamp) {
+          lastBellStamp = stamp;
+          playCampusBell();
+        }
+      }
+    }
 
     let minWaterD = Infinity;
     for (const ring of waterRings) {
@@ -327,7 +457,8 @@ export function createCampusSoundscape() {
 
     const changed = Math.abs(nextWater - waterProx) > 0.04
       || Math.abs(nextSport - sportProx) > 0.05
-      || Math.abs(altAtten - prevAltAtten) > 0.03;
+      || Math.abs(altAtten - prevAltAtten) > 0.03
+      || Math.abs(rideSpeedRatio - prevRide) > 0.06;
     waterProx = nextWater;
     sportProx = nextSport;
     greenProx = nextGreen;
@@ -345,6 +476,7 @@ export function createCampusSoundscape() {
       if (ctx.state === 'suspended') ctx.resume().catch(() => {});
       applyMix();
       scheduleBirds();
+      scheduleFrogs();
       scheduleCourt();
     } else {
       clearPendingTimeouts();
@@ -367,6 +499,16 @@ export function createCampusSoundscape() {
     applyMix();
   }
 
+  function setSeason(key) {
+    seasonKey = key || 'summer';
+    applyMix();
+  }
+
+  function setWeather(key) {
+    weatherKey = key || 'clear';
+    applyMix();
+  }
+
   function dispose() {
     enabled = false;
     clearPendingTimeouts();
@@ -381,6 +523,8 @@ export function createCampusSoundscape() {
     rainFilter = null;
     waterGain = null;
     waterFilter = null;
+    cicadaGain = null;
+    cicadaFilter = null;
   }
 
   return {
@@ -388,6 +532,9 @@ export function createCampusSoundscape() {
     toggle: () => setEnabled(!enabled),
     isEnabled: () => enabled,
     setPreset,
+    setSeason,
+    setWeather,
+    playCampusBell,
     setCampusData,
     updateListener,
     dispose,

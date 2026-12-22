@@ -1,7 +1,189 @@
 // 建筑几何与立面精雕共享工具模块（供 buildings.js 与各校区 hero-*.js 复用）
 import * as THREE from 'three';
-import { getSignTexture } from './textures.js';
+import { getRoofTexture, getSignTexture } from './textures.js';
 import { ringBounds } from './data.js';
+import { mergeGeometries } from '../vendor/utils/BufferGeometryUtils.js';
+
+const sharedSolidMatCache = new Map();
+const sharedTileRoofMatCache = new Map();
+
+// 全局屋顶积雪进度 uniform（冬季设为 0.92，其余季节 0.0；共享引用实现 0ms 无重编译切换）
+export const GLOBAL_SNOW_UNIFORM = { value: 0.0 };
+
+// 为屋顶、檐口、女儿墙等朝上表面注入基于法线的自然积雪（dot(worldNormal, up)）
+// 注意：仅用于未挂载 applyGroundContactAO 的材质，避免覆盖 onBeforeCompile 钩子
+export function applyRoofSnow(material, { minUp = 0.50, maxUp = 0.84, strength = 1.0 } = {}) {
+  const key = `yzu_roof_snow_v1_${minUp.toFixed(2)}_${maxUp.toFixed(2)}_${strength.toFixed(2)}`;
+  material.customProgramCacheKey = () => key;
+  material.onBeforeCompile = (shader) => {
+    shader.uniforms.uGlobalSnow = GLOBAL_SNOW_UNIFORM;
+    shader.vertexShader = shader.vertexShader
+      .replace(
+        '#include <common>',
+        `#include <common>
+        varying vec3 vSnowWorldPos;
+        varying vec3 vSnowWorldNorm;`
+      )
+      .replace(
+        '#include <project_vertex>',
+        `#include <project_vertex>
+        vec4 snowWp = modelMatrix * vec4(transformed, 1.0);
+        vSnowWorldPos = snowWp.xyz;
+        vSnowWorldNorm = normalize(mat3(modelMatrix) * objectNormal);`
+      );
+    shader.fragmentShader = shader.fragmentShader
+      .replace(
+        '#include <common>',
+        `#include <common>
+        uniform float uGlobalSnow;
+        varying vec3 vSnowWorldPos;
+        varying vec3 vSnowWorldNorm;`
+      )
+      .replace(
+        '#include <map_fragment>',
+        `#include <map_fragment>
+        if (uGlobalSnow > 0.01) {
+          vec3 sN = normalize(vSnowWorldNorm);
+          float upMask = smoothstep(${minUp.toFixed(3)}, ${maxUp.toFixed(3)}, sN.y);
+          float driftA = sin(vSnowWorldPos.x * 0.17 + vSnowWorldPos.z * 0.13) * 0.5 + 0.5;
+          float driftB = sin(vSnowWorldPos.x * 0.43 - vSnowWorldPos.z * 0.37) * 0.5 + 0.5;
+          float drift = 0.72 + (driftA * 0.65 + driftB * 0.35) * 0.36;
+          float snowAmt = clamp(upMask * uGlobalSnow * ${strength.toFixed(3)} * drift, 0.0, 0.94);
+          vec3 snowCol = vec3(0.91, 0.95, 0.98) + (driftA - 0.5) * 0.04;
+          diffuseColor.rgb = mix(diffuseColor.rgb, snowCol, snowAmt);
+        }`
+      );
+  };
+  return material;
+}
+
+// 共享纯色材质池（标记 userData.shared = true，切校区 disposeObject3D 时自动保留）
+export function getCachedSolidMat(color, roughness = 0.78, metalness = 0.04, envMapIntensity = null) {
+  const key = `${color}|${roughness}|${metalness}|${envMapIntensity ?? ''}`;
+  if (!sharedSolidMatCache.has(key)) {
+    const params = { color, roughness, metalness };
+    if (envMapIntensity !== null) params.envMapIntensity = envMapIntensity;
+    const mat = new THREE.MeshStandardMaterial(params);
+    mat.userData.shared = true;
+    sharedSolidMatCache.set(key, mat);
+  }
+  return sharedSolidMatCache.get(key);
+}
+
+export function getCachedTileRoofMat(colorHex, roofPbr) {
+  const key = `${colorHex}|${roofPbr ? 1 : 0}`;
+  if (!sharedTileRoofMatCache.has(key)) {
+    const mat = applyRoofSnow(new THREE.MeshStandardMaterial({
+      map: getRoofTexture(colorHex),
+      bumpMap: roofPbr?.bumpMap || null,
+      bumpScale: 0.08,
+      roughnessMap: roofPbr?.roughnessMap || null,
+      roughness: 0.84,
+    }), { minUp: 0.44, maxUp: 0.82, strength: 0.95 });
+    mat.userData.shared = true;
+    sharedTileRoofMatCache.set(key, mat);
+  }
+  return sharedTileRoofMatCache.get(key);
+}
+
+export function pushBox(arr, w, h, d, x, y, z, rx = 0, ry = 0, rz = 0) {
+  const g = new THREE.BoxGeometry(w, h, d);
+  if (rx) g.rotateX(rx);
+  if (ry) g.rotateY(ry);
+  if (rz) g.rotateZ(rz);
+  g.translate(x, y, z);
+  arr.push(g);
+}
+
+export function buildMerged(geos, mat, { castShadow = true, receiveShadow = true } = {}) {
+  if (!geos || geos.length === 0) return null;
+  const m = new THREE.Mesh(mergeTexturedGeometries(geos), mat);
+  m.castShadow = castShadow;
+  m.receiveShadow = receiveShadow;
+  return m;
+}
+
+export function addMerged(parent, geos, mat, opts) {
+  const m = buildMerged(geos, mat, opts);
+  if (m && parent) parent.add(m);
+  return m;
+}
+
+// 统一合批入口门厅（挑檐 + 可选支柱/拱券 + 阶梯 + 暗色门洞 + 可选门楣匾额）
+export function addCompactPortico(bGroup, wall, {
+  width = 7.4,
+  depth = 2.6,
+  canopyY = 3.6,
+  canopyH = 0.42,
+  steps = 3,
+  canopyMat,
+  pierMat,
+  stepMat,
+  darkPortalMat,
+  arched = false,
+  noColumns = false,
+  bannerText = '',
+  bannerStyle = 'red_gold',
+  signText = '',
+  signStyle = 'teaching_plaque',
+  signW = 5.4,
+  signH = 0.96,
+  signY = null,
+} = {}) {
+  if (!wall) return;
+  const pGroup = new THREE.Group();
+  pGroup.position.set(wall.mx, 0, wall.mz);
+  pGroup.rotation.y = wall.rotY;
+
+  const canGeo = new THREE.BoxGeometry(width, canopyH, depth);
+  canGeo.translate(0, canopyY, depth * 0.5);
+  const canMesh = new THREE.Mesh(canGeo, canopyMat);
+  canMesh.castShadow = true;
+  canMesh.receiveShadow = true;
+  pGroup.add(canMesh);
+
+  if (!noColumns) {
+    const pierGeos = [];
+    const pierX = width * 0.43;
+    for (const sx of [-pierX, pierX]) {
+      pushBox(pierGeos, 0.56, canopyY - canopyH * 0.5, 0.56, sx, (canopyY - canopyH * 0.5) * 0.5, depth - 0.35);
+    }
+    if (arched) {
+      for (const sx of [-pierX * 0.62, pierX * 0.62]) {
+        pushBox(pierGeos, width * 0.2, 0.95, 0.45, sx, canopyY - 0.65, depth - 0.35);
+      }
+      pushBox(pierGeos, width * 0.9, 0.42, 0.45, 0, canopyY - 0.36, depth - 0.35);
+    }
+    addMerged(pGroup, pierGeos, pierMat);
+  }
+
+  if (steps > 0) {
+    const stepGeos = [];
+    for (let i = 0; i < steps; i += 1) {
+      const sh = 0.17;
+      const sd = 0.42;
+      pushBox(stepGeos, width * 0.82, sh * (steps - i), sd, 0, sh * (steps - i) * 0.5, depth * 0.3 + i * sd);
+    }
+    addMerged(pGroup, stepGeos, stepMat || pierMat || canopyMat, { castShadow: false });
+  }
+
+  const doorH = Math.min(2.95, canopyY - 0.6);
+  const door = new THREE.Mesh(new THREE.BoxGeometry(width * 0.54, doorH, 0.22), darkPortalMat);
+  door.position.set(0, doorH * 0.5 + 0.24, 0.13);
+  pGroup.add(door);
+
+  if (bannerText) {
+    const sign = createSignMesh(bannerText, bannerStyle, width * 0.72, 0.56, { transparent: false });
+    sign.position.set(0, canopyY - canopyH * 0.5 - 0.34, depth - 0.08);
+    pGroup.add(sign);
+  } else if (signText) {
+    const sy = signY !== null ? signY : canopyY + canopyH * 0.5 + signH * 0.52;
+    const sign = createSignMesh(signText, signStyle, signW, signH, { transparent: false });
+    sign.position.set(0, sy, signY !== null ? 0.25 : depth * 0.94);
+    pGroup.add(sign);
+  }
+  bGroup.add(pGroup);
+}
 
 // 为建筑立面注入：接地环境光遮蔽 AO + 窗户室内视差映射（Interior Mapping）+ 逐室随机冷暖夜灯 + 宏尺度墙面自然层次
 export function applyGroundContactAO(material, heightSpan = 2.8, minFactor = 0.66, { interiorMapping = false, cellWidth = 2.4, coolRatio = 0.28 } = {}) {
@@ -173,43 +355,25 @@ export function computeOrientedBox(ring) {
   };
 }
 
-// 合并多个含 position/normal/uv 的简单几何体为单一 BufferGeometry（大幅削减建筑檐口与异形屋顶 DrawCall）
+// 合并多个含 position/normal/uv 的简单几何体（复用 Three.js 官方 BufferGeometryUtils.mergeGeometries）
 export function mergeTexturedGeometries(rawGeos) {
-  const geos = rawGeos.map((g) => (g.index ? g.toNonIndexed() : g));
-  let totalVerts = 0;
-  for (const g of geos) totalVerts += g.attributes.position.count;
-  const positions = new Float32Array(totalVerts * 3);
-  const normals = new Float32Array(totalVerts * 3);
-  const uvs = new Float32Array(totalVerts * 2);
-
-  let offset = 0;
-  for (const g of geos) {
-    const pos = g.attributes.position;
+  const geos = rawGeos.map((raw) => {
+    const g = raw.index ? raw.toNonIndexed() : raw;
     if (!g.attributes.normal) g.computeVertexNormals();
-    const norm = g.attributes.normal;
-    const uv = g.attributes.uv;
-    for (let i = 0; i < pos.count; i += 1) {
-      const dst3 = (offset + i) * 3;
-      const dst2 = (offset + i) * 2;
-      positions[dst3] = pos.getX(i);
-      positions[dst3 + 1] = pos.getY(i);
-      positions[dst3 + 2] = pos.getZ(i);
-      normals[dst3] = norm.getX(i);
-      normals[dst3 + 1] = norm.getY(i);
-      normals[dst3 + 2] = norm.getZ(i);
-      if (uv) {
-        uvs[dst2] = uv.getX(i);
-        uvs[dst2 + 1] = uv.getY(i);
-      }
+    if (!g.attributes.uv) {
+      g.setAttribute('uv', new THREE.BufferAttribute(new Float32Array(g.attributes.position.count * 2), 2));
     }
-    offset += pos.count;
-    g.dispose();
+    for (const key of Object.keys(g.attributes)) {
+      if (key !== 'position' && key !== 'normal' && key !== 'uv') g.deleteAttribute(key);
+    }
+    return g;
+  });
+  const merged = mergeGeometries(geos, false);
+  for (const g of geos) g.dispose();
+  for (const raw of rawGeos) {
+    if (!geos.includes(raw)) raw.dispose();
   }
-  const merged = new THREE.BufferGeometry();
-  merged.setAttribute('position', new THREE.BufferAttribute(positions, 3));
-  merged.setAttribute('normal', new THREE.BufferAttribute(normals, 3));
-  merged.setAttribute('uv', new THREE.BufferAttribute(uvs, 2));
-  return merged;
+  return merged || new THREE.BufferGeometry();
 }
 
 export function createPerimeterBand(ring, yBottom, bandH, thickness, material) {
@@ -260,22 +424,22 @@ function buildHipRoofGeo(length, width, roofH) {
   const alongX = hl >= hw;
   const ridgeHalf = alongX ? Math.max(0.45, hl - hw * 0.82) : Math.max(0.45, hw - hl * 0.82);
   const vertices = alongX
-    ? new Float32Array([
+    ? [
       -hl, 0, -hw,
       hl, 0, -hw,
       hl, 0, hw,
       -hl, 0, hw,
       -ridgeHalf, roofH, 0,
       ridgeHalf, roofH, 0,
-    ])
-    : new Float32Array([
+    ]
+    : [
       -hl, 0, -hw,
       hl, 0, -hw,
       hl, 0, hw,
       -hl, 0, hw,
       0, roofH, -ridgeHalf,
       0, roofH, ridgeHalf,
-    ]);
+    ];
   const indices = alongX
     ? [
       0, 4, 5, 0, 5, 1,
@@ -291,14 +455,47 @@ function buildHipRoofGeo(length, width, roofH) {
       3, 5, 4, 3, 4, 0,
       0, 1, 2, 0, 2, 3,
     ];
+  // 按三角面展开为非索引几何，确保各坡面独立硬边法线与无拉伸坡向平面 UV
+  const posArr = new Float32Array(indices.length * 3);
+  for (let i = 0; i < indices.length; i += 1) {
+    const vi = indices[i] * 3;
+    posArr[i * 3] = vertices[vi];
+    posArr[i * 3 + 1] = vertices[vi + 1];
+    posArr[i * 3 + 2] = vertices[vi + 2];
+  }
   const geo = new THREE.BufferGeometry();
-  geo.setAttribute('position', new THREE.BufferAttribute(vertices, 3));
-  geo.setIndex(indices);
+  geo.setAttribute('position', new THREE.BufferAttribute(posArr, 3));
   geo.computeVertexNormals();
-  const uvs = new Float32Array((vertices.length / 3) * 2);
-  for (let i = 0; i < vertices.length / 3; i += 1) {
-    uvs[i * 2] = vertices[i * 3] / 8;
-    uvs[i * 2 + 1] = (vertices[i * 3 + 2] + vertices[i * 3 + 1]) / 8;
+  const norm = geo.attributes.normal;
+  const uvs = new Float32Array(indices.length * 2);
+  for (let i = 0; i < indices.length; i += 3) {
+    const nx = norm.getX(i);
+    const ny = norm.getY(i);
+    const nz = norm.getZ(i);
+    const horizLen = Math.hypot(nx, nz);
+    const isFlat = Math.abs(ny) > 0.99 || horizLen < 1e-4;
+    if (isFlat) {
+      for (let k = 0; k < 3; k += 1) {
+        const idx = i + k;
+        uvs[idx * 2] = posArr[idx * 3] / 8;
+        uvs[idx * 2 + 1] = posArr[idx * 3 + 2] / 8;
+      }
+    } else {
+      // t 沿檐口水平切向，b = t × n 严格指向上坡方向（by = horizLen > 0）
+      const tx = -nz / horizLen;
+      const tz = nx / horizLen;
+      const bx = -ny * nx / horizLen;
+      const by = horizLen;
+      const bz = -ny * nz / horizLen;
+      for (let k = 0; k < 3; k += 1) {
+        const idx = i + k;
+        const px = posArr[idx * 3];
+        const py = posArr[idx * 3 + 1];
+        const pz = posArr[idx * 3 + 2];
+        uvs[idx * 2] = (px * tx + pz * tz) / 8;
+        uvs[idx * 2 + 1] = (px * bx + py * by + pz * bz) / 8;
+      }
+    }
   }
   geo.setAttribute('uv', new THREE.BufferAttribute(uvs, 2));
   return geo;
@@ -423,14 +620,33 @@ export function createGableRoof(length, width, roofH, material, gableMat) {
     -hl, roofH, 0,
     hl, roofH, 0,
   ]);
-  const slopeGeo = new THREE.BufferGeometry();
-  slopeGeo.setAttribute('position', new THREE.BufferAttribute(vertices, 3));
-  slopeGeo.setIndex([0, 4, 5, 0, 5, 1, 2, 5, 4, 2, 4, 3]);
+  const slopeIdxGeo = new THREE.BufferGeometry();
+  slopeIdxGeo.setAttribute('position', new THREE.BufferAttribute(vertices, 3));
+  slopeIdxGeo.setIndex([0, 4, 5, 0, 5, 1, 2, 5, 4, 2, 4, 3]);
+  const slopeGeo = slopeIdxGeo.toNonIndexed();
+  slopeIdxGeo.dispose();
   slopeGeo.computeVertexNormals();
-  const uvs = new Float32Array(12);
-  for (let i = 0; i < 6; i += 1) {
-    uvs[i * 2] = vertices[i * 3] / 8;
-    uvs[i * 2 + 1] = (vertices[i * 3 + 2] + vertices[i * 3 + 1]) / 6;
+  const sPos = slopeGeo.attributes.position;
+  const sNorm = slopeGeo.attributes.normal;
+  const uvs = new Float32Array(sPos.count * 2);
+  for (let i = 0; i < sPos.count; i += 3) {
+    const nx = sNorm.getX(i);
+    const ny = sNorm.getY(i);
+    const nz = sNorm.getZ(i);
+    const horizLen = Math.hypot(nx, nz) || 1;
+    const tx = -nz / horizLen;
+    const tz = nx / horizLen;
+    const bx = -ny * nx / horizLen;
+    const by = horizLen;
+    const bz = -ny * nz / horizLen;
+    for (let k = 0; k < 3; k += 1) {
+      const idx = i + k;
+      const px = sPos.getX(idx);
+      const py = sPos.getY(idx);
+      const pz = sPos.getZ(idx);
+      uvs[idx * 2] = (px * tx + pz * tz) / 8;
+      uvs[idx * 2 + 1] = (px * bx + py * by + pz * bz) / 6;
+    }
   }
   slopeGeo.setAttribute('uv', new THREE.BufferAttribute(uvs, 2));
   const slopeMesh = new THREE.Mesh(slopeGeo, material);
@@ -438,14 +654,17 @@ export function createGableRoof(length, width, roofH, material, gableMat) {
   slopeMesh.receiveShadow = true;
   group.add(slopeMesh);
 
-  const gableGeo = new THREE.BufferGeometry();
-  gableGeo.setAttribute('position', new THREE.BufferAttribute(vertices, 3));
-  gableGeo.setIndex([1, 5, 2, 3, 4, 0]);
+  const gableIdxGeo = new THREE.BufferGeometry();
+  gableIdxGeo.setAttribute('position', new THREE.BufferAttribute(vertices, 3));
+  gableIdxGeo.setIndex([1, 5, 2, 3, 4, 0]);
+  const gableGeo = gableIdxGeo.toNonIndexed();
+  gableIdxGeo.dispose();
   gableGeo.computeVertexNormals();
-  const gableUvs = new Float32Array(12);
-  for (let i = 0; i < 6; i += 1) {
-    gableUvs[i * 2] = vertices[i * 3 + 2] / 6;
-    gableUvs[i * 2 + 1] = vertices[i * 3 + 1] / 4;
+  const gPos = gableGeo.attributes.position;
+  const gableUvs = new Float32Array(gPos.count * 2);
+  for (let i = 0; i < gPos.count; i += 1) {
+    gableUvs[i * 2] = gPos.getZ(i) / 6;
+    gableUvs[i * 2 + 1] = gPos.getY(i) / 4;
   }
   gableGeo.setAttribute('uv', new THREE.BufferAttribute(gableUvs, 2));
   const gableMesh = new THREE.Mesh(gableGeo, gableMat);

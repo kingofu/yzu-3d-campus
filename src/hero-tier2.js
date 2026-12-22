@@ -2,7 +2,10 @@
 // 所有重复线脚、柱网、栏杆、空调罩与台阶均经 mergeTexturedGeometries 合批，严控 DrawCall 不增加卡顿
 import * as THREE from 'three';
 import {
+  addCompactPortico,
   cloneFacadeMat,
+  getCachedSolidMat,
+  getCachedTileRoofMat,
   createExtrudedPart,
   createGableRoof,
   createHipRoof,
@@ -13,100 +16,6 @@ import {
   mergeTexturedGeometries,
   ringArea,
 } from './hero-helpers.js';
-import { getRoofTexture } from './textures.js';
-
-function makeSolidMat(color, roughness = 0.78, metalness = 0.04) {
-  return new THREE.MeshStandardMaterial({ color, roughness, metalness });
-}
-
-function makeTileRoofMat(colorHex, roofPbr) {
-  return new THREE.MeshStandardMaterial({
-    map: getRoofTexture(colorHex),
-    bumpMap: roofPbr?.bumpMap || null,
-    bumpScale: 0.08,
-    roughnessMap: roofPbr?.roughnessMap || null,
-    roughness: 0.84,
-  });
-}
-
-// 沿选定外墙生成合批入口门厅（挑檐 + 支柱 + 阶梯 + 暗色门洞）
-function addCompactPortico(bGroup, wall, {
-  width = 7.4,
-  depth = 2.6,
-  canopyY = 3.6,
-  canopyH = 0.42,
-  steps = 3,
-  canopyMat,
-  pierMat,
-  stepMat,
-  darkPortalMat,
-  arched = false,
-  bannerText = '',
-  bannerStyle = 'red_gold',
-} = {}) {
-  if (!wall) return;
-  const pGroup = new THREE.Group();
-  pGroup.position.set(wall.mx, 0, wall.mz);
-  pGroup.rotation.y = wall.rotY;
-
-  const canGeo = new THREE.BoxGeometry(width, canopyH, depth);
-  canGeo.translate(0, canopyY, depth * 0.5);
-  const canMesh = new THREE.Mesh(canGeo, canopyMat);
-  canMesh.castShadow = true;
-  canMesh.receiveShadow = true;
-  pGroup.add(canMesh);
-
-  // 合批门厅支柱与（可选）拱券额枋
-  const pierGeos = [];
-  const pierX = width * 0.43;
-  for (const sx of [-pierX, pierX]) {
-    const pg = new THREE.BoxGeometry(0.55, canopyY - canopyH * 0.5, 0.55);
-    pg.translate(sx, (canopyY - canopyH * 0.5) * 0.5, depth - 0.35);
-    pierGeos.push(pg);
-  }
-  if (arched) {
-    // 门厅拱券额枋（左右肩墙 + 上楣，对照 28_农牧实验楼_360.jpg）
-    for (const sx of [-pierX * 0.62, pierX * 0.62]) {
-      const sp = new THREE.BoxGeometry(width * 0.2, 0.95, 0.45);
-      sp.translate(sx, canopyY - 0.65, depth - 0.35);
-      pierGeos.push(sp);
-    }
-    const lintel = new THREE.BoxGeometry(width * 0.9, 0.42, 0.45);
-    lintel.translate(0, canopyY - 0.36, depth - 0.35);
-    pierGeos.push(lintel);
-  }
-  const piersMesh = new THREE.Mesh(mergeTexturedGeometries(pierGeos), pierMat);
-  piersMesh.castShadow = true;
-  piersMesh.receiveShadow = true;
-  pGroup.add(piersMesh);
-
-  // 合批入口台阶
-  if (steps > 0) {
-    const stepGeos = [];
-    for (let i = 0; i < steps; i += 1) {
-      const sh = 0.18;
-      const sd = 0.42;
-      const sg = new THREE.BoxGeometry(width * 0.78, sh * (steps - i), sd);
-      sg.translate(0, sh * (steps - i) * 0.5, depth * 0.35 + i * sd);
-      stepGeos.push(sg);
-    }
-    const stepMesh = new THREE.Mesh(mergeTexturedGeometries(stepGeos), stepMat || pierMat);
-    stepMesh.receiveShadow = true;
-    pGroup.add(stepMesh);
-  }
-
-  // 深色入口玻璃门洞
-  const door = new THREE.Mesh(new THREE.BoxGeometry(width * 0.52, Math.min(2.9, canopyY - 0.6), 0.22), darkPortalMat);
-  door.position.set(0, Math.min(2.9, canopyY - 0.6) * 0.5 + 0.3, 0.14);
-  pGroup.add(door);
-
-  if (bannerText) {
-    const sign = createSignMesh(bannerText, bannerStyle, width * 0.72, 0.56, { transparent: false });
-    sign.position.set(0, canopyY - canopyH * 0.5 - 0.34, depth - 0.08);
-    pGroup.add(sign);
-  }
-  bGroup.add(pGroup);
-}
 
 // 1. 瘦西湖 036藤花馆（对照 036藤花馆.jpg：砖红墙体+浅灰勒脚+后段红棕四坡顶+前平挑檐门厅+三方匾额）
 export function buildShouxiTenghuaHall(bGroup, ring, obb, mats, darkPortalMat, roofPbr) {
@@ -114,9 +23,9 @@ export function buildShouxiTenghuaHall(bGroup, ring, obb, mats, darkPortalMat, r
   const height = 8.4; // 估算：二层历史馆舍高度
   const topY = plinthH + height;
   const brickWallMat = cloneFacadeMat(mats.wallMat, '#b55b48', { cellWidth: 2.2 });
-  const greyTrimMat = makeSolidMat('#d2d0c8', 0.8);
-  const darkWoodMat = makeSolidMat('#463129', 0.76);
-  const redRoofMat = makeTileRoofMat('#8b4338', roofPbr);
+  const greyTrimMat = getCachedSolidMat('#d2d0c8', 0.8);
+  const darkWoodMat = getCachedSolidMat('#463129', 0.76);
+  const redRoofMat = getCachedTileRoofMat('#8b4338', roofPbr);
 
   const part = createExtrudedPart(ring, [], plinthH, height, {
     ...mats,
@@ -142,7 +51,7 @@ export function buildShouxiTenghuaHall(bGroup, ring, obb, mats, darkPortalMat, r
   const wall = findWallEdgeFacing(ring, obb.cx, obb.cz, 0, 1, 6);
   addCompactPortico(bGroup, wall, {
     width: 6.2, depth: 2.4, canopyY: 3.7, canopyH: 0.36, steps: 2,
-    canopyMat: greyTrimMat, pierMat: makeSolidMat('#a85140', 0.8), stepMat: greyTrimMat, darkPortalMat,
+    canopyMat: greyTrimMat, pierMat: getCachedSolidMat('#a85140', 0.8), stepMat: greyTrimMat, darkPortalMat,
   });
   if (wall) {
     // 顶部三方浅灰底“藤花馆”匾额（对照 036藤花馆.jpg）
@@ -160,9 +69,9 @@ export function buildShouxiLinfangHall(bGroup, ring, obb, mats, darkPortalMat) {
   const height = 7.8; // 估算：二层高度
   const topY = plinthH + height;
   const coralWallMat = cloneFacadeMat(mats.wallMat, '#c46352', { cellWidth: 2.3 });
-  const greyWhiteMat = makeSolidMat('#e6e3dc', 0.76);
-  const terrazzoMat = makeSolidMat('#8b837a', 0.86);
-  const redParapetMat = makeSolidMat('#b65445', 0.8);
+  const greyWhiteMat = getCachedSolidMat('#e6e3dc', 0.76);
+  const terrazzoMat = getCachedSolidMat('#8b837a', 0.86);
+  const redParapetMat = getCachedSolidMat('#b65445', 0.8);
 
   const part = createExtrudedPart(ring, [], plinthH, height, {
     ...mats,
@@ -203,9 +112,9 @@ export function buildShouxiHongqiaoHotel(bGroup, ring, obb, mats, darkPortalMat,
   const height = 11.4; // 估算：三层专家楼
   const topY = plinthH + height;
   const whiteWallMat = cloneFacadeMat(mats.wallMat, '#f2efe8', { cellWidth: 2.4 });
-  const tanStoneMat = makeSolidMat('#b59d7a', 0.88);
-  const darkWoodEaveMat = makeSolidMat('#543027', 0.74);
-  const blackTileMat = makeTileRoofMat('#2f353b', roofPbr);
+  const tanStoneMat = getCachedSolidMat('#b59d7a', 0.88);
+  const darkWoodEaveMat = getCachedSolidMat('#543027', 0.74);
+  const blackTileMat = getCachedTileRoofMat('#2f353b', roofPbr);
 
   const part = createExtrudedPart(ring, [], plinthH, height, {
     ...mats,
@@ -214,7 +123,7 @@ export function buildShouxiHongqiaoHotel(bGroup, ring, obb, mats, darkPortalMat,
   });
   bGroup.add(part.plinthMesh, part.bodyMesh);
   bGroup.add(createPerimeterBand(ring, topY - 0.18, 0.42, 0.72, darkWoodEaveMat));
-  bGroup.add(createPerimeterBand(ring, plinthH + 3.6, 0.24, 0.36, makeSolidMat('#d4d2cc', 0.8)));
+  bGroup.add(createPerimeterBand(ring, plinthH + 3.6, 0.24, 0.36, getCachedSolidMat('#d4d2cc', 0.8)));
 
   const fillRatio = ringArea(ring) / Math.max(1, obb.length * obb.width);
   const roof = fillRatio < 0.78
@@ -251,8 +160,8 @@ export function buildHehuachiAlumniHall(bGroup, ring, obb, mats, darkPortalMat) 
   const height = 10.8; // 估算：三层
   const topY = plinthH + height;
   const whiteTileMat = cloneFacadeMat(mats.wallMat, '#f2f2ee', { cellWidth: 2.6 });
-  const creamBandMat = makeSolidMat('#e6d9a8', 0.78);
-  const brightRedCopingMat = makeSolidMat('#b8352e', 0.72);
+  const creamBandMat = getCachedSolidMat('#e6d9a8', 0.78);
+  const brightRedCopingMat = getCachedSolidMat('#b8352e', 0.72);
 
   const part = createExtrudedPart(ring, [], plinthH, height, { ...mats, wallMat: whiteTileMat });
   bGroup.add(part.plinthMesh, part.bodyMesh);
@@ -264,7 +173,7 @@ export function buildHehuachiAlumniHall(bGroup, ring, obb, mats, darkPortalMat) 
   const wall = findWallEdgeFacing(ring, obb.cx, obb.cz, -1, 0, 8) || findWallEdgeFacing(ring, obb.cx, obb.cz, 0, 1, 6);
   addCompactPortico(bGroup, wall, {
     width: 6.0, depth: 2.2, canopyY: 3.5, canopyH: 0.38, steps: 2,
-    canopyMat: makeSolidMat('#e8e8e4', 0.75), pierMat: makeSolidMat('#e2e2de', 0.78), darkPortalMat,
+    canopyMat: getCachedSolidMat('#e8e8e4', 0.75), pierMat: getCachedSolidMat('#e2e2de', 0.78), darkPortalMat,
   });
   return { bodyMesh: part.bodyMesh, highlightMeshes: [part.bodyMesh], extraWallMat: whiteTileMat };
 }
@@ -275,9 +184,9 @@ export function buildWenhuiluMusicHall(bGroup, ring, obb, mats, darkPortalMat, r
   const height = 8.6; // 估算：带传统大坡顶礼乐厅高度
   const topY = plinthH + height;
   const greyBrickMat = cloneFacadeMat(mats.wallMat, '#8d9296', { cellWidth: 2.1 });
-  const darkColMat = makeSolidMat('#3d2a22', 0.75);
-  const blackTileMat = makeTileRoofMat('#2d3339', roofPbr);
-  const whiteTrimMat = makeSolidMat('#f0ede6', 0.78);
+  const darkColMat = getCachedSolidMat('#3d2a22', 0.75);
+  const blackTileMat = getCachedTileRoofMat('#2d3339', roofPbr);
+  const whiteTrimMat = getCachedSolidMat('#f0ede6', 0.78);
 
   const part = createExtrudedPart(ring, [], plinthH, height, { ...mats, wallMat: greyBrickMat });
   bGroup.add(part.plinthMesh, part.bodyMesh);
@@ -322,7 +231,7 @@ export function buildWenhuiluMusicHall(bGroup, ring, obb, mats, darkPortalMat, r
       rg.translate(side * (span * 0.31), 0.82, 1.65);
       railGeos.push(rg);
     }
-    const railMesh = new THREE.Mesh(mergeTexturedGeometries(railGeos), makeSolidMat('#7d8388', 0.84));
+    const railMesh = new THREE.Mesh(mergeTexturedGeometries(railGeos), getCachedSolidMat('#7d8388', 0.84));
     const creamDoor = new THREE.Mesh(new THREE.BoxGeometry(2.6, 2.8, 0.22), whiteTrimMat);
     creamDoor.position.set(0, 1.85, 0.16);
     pGroup.add(colMesh, railMesh, creamDoor);
@@ -337,8 +246,8 @@ export function buildWenhuiluAnimalHospital(bGroup, ring, obb, mats, darkPortalM
   const height = 14.2; // 估算：四层
   const topY = plinthH + height;
   const khakiWallMat = cloneFacadeMat(mats.wallMat, '#dec8a2', { cellWidth: 2.3 });
-  const redEaveMat = makeTileRoofMat('#8b4639', roofPbr);
-  const darkLouverMat = makeSolidMat('#42484e', 0.65, 0.2);
+  const redEaveMat = getCachedTileRoofMat('#8b4639', roofPbr);
+  const darkLouverMat = getCachedSolidMat('#42484e', 0.65, 0.2);
 
   const part = createExtrudedPart(ring, [], plinthH, height, { ...mats, wallMat: khakiWallMat });
   bGroup.add(part.plinthMesh, part.bodyMesh);
@@ -367,7 +276,7 @@ export function buildWenhuiluAnimalHospital(bGroup, ring, obb, mats, darkPortalM
     }
     fGroup.add(new THREE.Mesh(mergeTexturedGeometries(acGeos), darkLouverMat));
     // 左侧单层深灰青瓦披檐入口
-    const pitchRoof = new THREE.Mesh(new THREE.BoxGeometry(5.8, 0.28, 2.6), makeSolidMat('#32383e', 0.8));
+    const pitchRoof = new THREE.Mesh(new THREE.BoxGeometry(5.8, 0.28, 2.6), getCachedSolidMat('#32383e', 0.8));
     pitchRoof.position.set(-wall.len * 0.24, 3.6, 1.25);
     pitchRoof.rotation.x = 0.22;
     const door = new THREE.Mesh(new THREE.BoxGeometry(2.6, 2.6, 0.22), darkPortalMat);
@@ -384,8 +293,8 @@ export function buildWenhuiluAgriLab(bGroup, ring, obb, mats, darkPortalMat) {
   const height = 17.6; // 估算：五层
   const topY = plinthH + height;
   const lightWallMat = cloneFacadeMat(mats.wallMat, '#eceae4', { cellWidth: 2.3 });
-  const pinkAccentMat = makeSolidMat('#d9b2b4', 0.76);
-  const whiteTrimMat = makeSolidMat('#e6e4de', 0.76);
+  const pinkAccentMat = getCachedSolidMat('#d9b2b4', 0.76);
+  const whiteTrimMat = getCachedSolidMat('#e6e4de', 0.76);
 
   const part = createExtrudedPart(ring, [], plinthH, height, { ...mats, wallMat: lightWallMat });
   bGroup.add(part.plinthMesh, part.bodyMesh);
@@ -398,7 +307,7 @@ export function buildWenhuiluAgriLab(bGroup, ring, obb, mats, darkPortalMat) {
   const wall = findWallEdgeFacing(ring, obb.cx, obb.cz, 0, 1, 8);
   addCompactPortico(bGroup, wall, {
     width: 8.2, depth: 2.8, canopyY: 4.1, canopyH: 0.46, steps: 4,
-    canopyMat: whiteTrimMat, pierMat: pinkAccentMat, stepMat: makeSolidMat('#b5b3ac', 0.84),
+    canopyMat: whiteTrimMat, pierMat: pinkAccentMat, stepMat: getCachedSolidMat('#b5b3ac', 0.84),
     darkPortalMat, arched: true,
   });
   return { bodyMesh: part.bodyMesh, highlightMeshes: [part.bodyMesh], extraWallMat: lightWallMat };
@@ -410,13 +319,13 @@ export function buildJybAnatomyHall(bGroup, ring, obb, mats, darkPortalMat, roof
   const height = 7.4; // 估算：二层民国建筑
   const topY = plinthH + height;
   const greyBrickMat = cloneFacadeMat(mats.wallMat, '#7c8286', { cellWidth: 2.1 });
-  const lightEaveMat = makeSolidMat('#e2e0da', 0.78);
-  const slateRoofMat = makeTileRoofMat('#464d54', roofPbr);
+  const lightEaveMat = getCachedSolidMat('#e2e0da', 0.78);
+  const slateRoofMat = getCachedTileRoofMat('#464d54', roofPbr);
 
   const part = createExtrudedPart(ring, [], plinthH, height, {
     ...mats,
     wallMat: greyBrickMat,
-    plinthMat: makeSolidMat('#a8a9a6', 0.86),
+    plinthMat: getCachedSolidMat('#a8a9a6', 0.86),
   });
   bGroup.add(part.plinthMesh, part.bodyMesh);
   bGroup.add(createPerimeterBand(ring, topY - 0.14, 0.34, 0.72, lightEaveMat));
@@ -453,8 +362,8 @@ export function buildJybPharmacyLab(bGroup, ring, obb, mats, darkPortalMat) {
   const height = 14.4; // 估算：四层
   const topY = plinthH + height;
   const creamWallMat = cloneFacadeMat(mats.wallMat, '#f2eee4', { cellWidth: 2.3 });
-  const trimMat = makeSolidMat('#dcdad4', 0.78);
-  const darkPlinthMat = makeSolidMat('#686a6b', 0.88);
+  const trimMat = getCachedSolidMat('#dcdad4', 0.78);
+  const darkPlinthMat = getCachedSolidMat('#686a6b', 0.88);
 
   const part = createExtrudedPart(ring, [], plinthH, height, {
     ...mats,
@@ -486,10 +395,10 @@ export function buildJynHydraulicHall(bGroup, ring, obb, mats, darkPortalMat) {
   const height = 9.4; // 估算：高大单层试验厂房
   const topY = plinthH + height;
   const steelWallMat = cloneFacadeMat(mats.wallMat, '#e2e6ea', { cellWidth: 3.4, coolRatio: 0.45 });
-  const darkBlockMat = makeSolidMat('#5d6268', 0.88);
-  const steelRoofMat = makeSolidMat('#cfd8e0', 0.56, 0.28);
-  const clerestoryMat = makeSolidMat('#324858', 0.22, 0.35);
-  const whiteTrimMat = makeSolidMat('#eef1f4', 0.72);
+  const darkBlockMat = getCachedSolidMat('#5d6268', 0.88);
+  const steelRoofMat = getCachedSolidMat('#cfd8e0', 0.56, 0.28);
+  const clerestoryMat = getCachedSolidMat('#324858', 0.22, 0.35);
+  const whiteTrimMat = getCachedSolidMat('#eef1f4', 0.72);
 
   const part = createExtrudedPart(ring, [], plinthH, height, {
     ...mats,
@@ -533,9 +442,9 @@ export function buildJynHydraulicAdmin(bGroup, ring, obb, mats, darkPortalMat) {
   const height = 14.6; // 估算：四层行政主楼
   const topY = plinthH + height;
   const pureWhiteMat = cloneFacadeMat(mats.wallMat, '#f6f7f8', { cellWidth: 2.5 });
-  const darkStoneMat = makeSolidMat('#5b6066', 0.88);
-  const slateBlueCopingMat = makeSolidMat('#344c63', 0.68, 0.16);
-  const whiteSlabMat = makeSolidMat('#f2f4f6', 0.7);
+  const darkStoneMat = getCachedSolidMat('#5b6066', 0.88);
+  const slateBlueCopingMat = getCachedSolidMat('#344c63', 0.68, 0.16);
+  const whiteSlabMat = getCachedSolidMat('#f2f4f6', 0.7);
 
   const part = createExtrudedPart(ring, [], plinthH, height, {
     ...mats,
@@ -561,8 +470,8 @@ export function buildJynArtDesignHall(bGroup, ring, obb, mats, darkPortalMat) {
   const height = 18.6; // 估算：五至六层柱网教学楼
   const topY = plinthH + height;
   const whiteTileMat = cloneFacadeMat(mats.wallMat, '#f3f2ee', { cellWidth: 2.4 });
-  const redBrickCanopyMat = makeSolidMat('#8b3b34', 0.76);
-  const whitePierMat = makeSolidMat('#efeee9', 0.76);
+  const redBrickCanopyMat = getCachedSolidMat('#8b3b34', 0.76);
+  const whitePierMat = getCachedSolidMat('#efeee9', 0.76);
 
   const part = createExtrudedPart(ring, [], plinthH, height, { ...mats, wallMat: whiteTileMat });
   bGroup.add(part.plinthMesh, part.bodyMesh);

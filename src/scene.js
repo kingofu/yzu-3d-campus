@@ -1,6 +1,6 @@
 // 场景模块：渲染器、渐变天空穹顶、动态 PMREM 环境反射、五时段光照系统、阴影与轻量后处理。
 import * as THREE from 'three';
-import { LIGHTING_PRESETS } from './config.js';
+import { LIGHTING_PRESETS, SEASON_PRESETS, WEATHER_PRESETS } from './config.js';
 import { createPostProcessor } from './postprocess.js';
 
 function createSkyDome(radius = 2800, enableClouds = true) {
@@ -204,7 +204,7 @@ function createSkyEnvMap(pmremGenerator, renderer, preset, presetKey) {
   return rt;
 }
 
-export function createScene(container, campusCenter = { x: -48, z: 15 }, span = 750) {
+export function createScene(container, campusCenter = { x: -48, z: 15 }, span = 750, initialPresetKey = 'afternoon') {
   const scene = new THREE.Scene();
   scene.background = new THREE.Color('#dceae8');
   // 估算：按校区跨度自适应雾效距离，兼顾瘦西湖与 1km 级扬子津校区视野
@@ -225,7 +225,7 @@ export function createScene(container, campusCenter = { x: -48, z: 15 }, span = 
   renderer.toneMapping = THREE.ACESFilmicToneMapping;
   renderer.toneMappingExposure = 1.04;
   renderer.shadowMap.enabled = true;
-  renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+  renderer.shadowMap.type = THREE.PCFShadowMap;
   container.replaceChildren(renderer.domElement);
 
   const pmremGenerator = new THREE.PMREMGenerator(renderer);
@@ -233,8 +233,8 @@ export function createScene(container, campusCenter = { x: -48, z: 15 }, span = 
   // 首屏稳定后按空闲帧分批预热常用时段 PMREM，消除首次点击霞光/午夜/凌晨的同步烘培卡顿
   const prewarmQueue = ['dusk', 'apocalypse', 'dawn', 'morning'];
   const scheduleIdle = typeof window.requestIdleCallback === 'function'
-    ? (fn) => window.requestIdleCallback(fn, { timeout: 1200 })
-    : (fn) => window.setTimeout(fn, 180);
+    ? (fn) => window.requestIdleCallback(fn, { timeout: 2500 })
+    : (fn) => window.setTimeout(fn, 240);
   function runNextEnvPrewarm() {
     while (prewarmQueue.length > 0) {
       const k = prewarmQueue.shift();
@@ -245,8 +245,11 @@ export function createScene(container, campusCenter = { x: -48, z: 15 }, span = 
     }
     if (prewarmQueue.length > 0) scheduleIdle(runNextEnvPrewarm);
   }
-  window.setTimeout(() => scheduleIdle(runNextEnvPrewarm), 700);
+  window.setTimeout(() => scheduleIdle(runNextEnvPrewarm), 3500);
   const postProcessor = createPostProcessor(renderer);
+  if (postProcessor.supported) {
+    renderer.toneMapping = THREE.NoToneMapping;
+  }
 
   const skyDome = createSkyDome();
   scene.add(skyDome);
@@ -266,7 +269,8 @@ export function createScene(container, campusCenter = { x: -48, z: 15 }, span = 
   sun.shadow.camera.bottom = -shadowHalf;
   sun.shadow.camera.near = 20;
   sun.shadow.camera.far = Math.max(1400, shadowHalf * 3);
-  const maxShadowTex = Math.min(4096, renderer.capabilities?.maxTextureSize || 2048);
+  // 阴影贴图常驻 2048，避免切换画质时反复销毁重建显存与卡顿
+  const maxShadowTex = Math.min(2048, renderer.capabilities?.maxTextureSize || 2048);
   sun.shadow.mapSize.set(maxShadowTex, maxShadowTex);
   sun.shadow.bias = -0.00032;
   sun.shadow.normalBias = 0.032;
@@ -285,25 +289,90 @@ export function createScene(container, campusCenter = { x: -48, z: 15 }, span = 
 
   const listeners = new Set();
   const qualityListeners = new Set();
+  const seasonListeners = new Set();
+  const weatherListeners = new Set();
   let center = { ...campusCenter };
   let campusSpan = span;
   let campusShadowHalf = shadowHalf;
   let currentLightOffset = [260, 340, 220];
   let currentPresetKey = 'afternoon';
   let currentPreset = LIGHTING_PRESETS.afternoon;
+  let currentSeasonKey = 'summer';
+  let currentWeatherKey = 'clear';
+  const _blendBase = new THREE.Color();
+  const _blendTint = new THREE.Color();
+  function blendHex(baseHex, tintHex, amt) {
+    if (!amt || !tintHex) return baseHex;
+    _blendBase.set(baseHex).lerp(_blendTint.set(tintHex), amt);
+    return `#${_blendBase.getHexString()}`;
+  }
+  function getEffectivePreset() {
+    let p = currentPreset || LIGHTING_PRESETS.afternoon;
+    const s = SEASON_PRESETS[currentSeasonKey];
+    const isCombatTime = currentPresetKey === 'apocalypse' || currentPresetKey === 'dawn';
+    if (s && s.mixStrength && !isCombatTime) {
+      const amt = s.mixStrength * (currentPresetKey === 'dusk' ? 0.55 : 1.0);
+      p = {
+        ...p,
+        skyTop: blendHex(p.skyTop, s.skyTopTint, amt),
+        skyMid: blendHex(p.skyMid, s.skyMidTint, amt),
+        skyHorizon: blendHex(p.skyHorizon, s.horizonTint, amt),
+        fogColor: blendHex(p.fogColor, s.fogTint, amt),
+        sunColor: blendHex(p.sunColor, s.sunTint, amt * 0.85),
+        hemiSky: blendHex(p.hemiSky, s.hemiSkyTint, amt),
+        hemiGround: blendHex(p.hemiGround, s.hemiGroundTint, amt),
+        gradeTint: blendHex(p.gradeTint, s.gradeTint, amt * 0.8),
+        fogScale: p.fogScale ? [p.fogScale[0] * (s.fogMul || 1), p.fogScale[1] * (s.fogMul || 1)] : p.fogScale,
+      };
+    }
+    if (!isCombatTime && currentWeatherKey === 'rain') {
+      const isDusk = currentPresetKey === 'dusk';
+      const rainAmt = isDusk ? 0.42 : 1.0;
+      p = {
+        ...p,
+        skyTop: blendHex(p.skyTop, '#687d92', 0.50 * rainAmt),
+        skyMid: blendHex(p.skyMid, '#8da0b0', 0.54 * rainAmt),
+        skyHorizon: blendHex(p.skyHorizon, '#bcc9d2', 0.58 * rainAmt),
+        fogColor: blendHex(p.fogColor, '#b4c2cb', 0.60 * rainAmt),
+        sunIntensity: p.sunIntensity * (isDusk ? 0.72 : 0.64),
+        cloudDensity: Math.max(0.76, p.cloudDensity || 0.5),
+        cloudColor: isDusk ? '#989eb0' : '#d0dae0',
+        fogScale: p.fogScale ? [p.fogScale[0] * 0.72, p.fogScale[1] * 0.70] : [0.78, 1.85],
+        rain: true,
+      };
+    } else if (!isCombatTime && currentWeatherKey === 'fog') {
+      const isDusk = currentPresetKey === 'dusk';
+      const fogTint = isDusk ? '#b8a9ae' : '#dce6ea';
+      const horTint = isDusk ? '#ccb4aa' : '#e3ecee';
+      p = {
+        ...p,
+        skyMid: blendHex(p.skyMid, isDusk ? '#9b8d9c' : '#cad9e0', 0.42),
+        skyHorizon: blendHex(p.skyHorizon, horTint, 0.66),
+        fogColor: blendHex(p.fogColor, fogTint, 0.72),
+        sunIntensity: p.sunIntensity * 0.84,
+        fogScale: p.fogScale ? [p.fogScale[0] * 0.40, p.fogScale[1] * 0.34] : [0.42, 0.90],
+        fpFog: [16, 170],
+      };
+    }
+    return p;
+  }
   const shadowFocus = { active: false, x: 0, z: 0, half: shadowHalf };
   let qualityTier = 'high';
+  let qualityDprCap = 2.0;
+  let qualityRenderScale = 1.0;
+  let qualityEnvScale = 1.0;
 
   function applyFogRange(isFirstPerson = shadowFocus.active) {
-    const p = currentPreset || LIGHTING_PRESETS.afternoon;
+    const p = getEffectivePreset();
     if (isFirstPerson && Array.isArray(p.fpFog)) {
       scene.fog.near = p.fpFog[0];
       scene.fog.far = p.fpFog[1];
       return;
     }
     const [nearMul, farMul] = p.fogScale || [1.15, 3.1];
-    scene.fog.near = Math.max(240, Math.round(campusSpan * nearMul));
-    scene.fog.far = Math.max(920, Math.round(campusSpan * farMul));
+    const isFogWeather = currentWeatherKey === 'fog' && currentPresetKey !== 'apocalypse' && currentPresetKey !== 'dawn';
+    scene.fog.near = Math.max(isFogWeather ? 60 : 240, Math.round(campusSpan * nearMul));
+    scene.fog.far = Math.max(isFogWeather ? 360 : 920, Math.round(campusSpan * farMul));
   }
 
   function applySunFrustum(tx, tz, half, oy) {
@@ -320,26 +389,33 @@ export function createScene(container, campusCenter = { x: -48, z: 15 }, span = 
 
   function setQuality(tier = 'high') {
     qualityTier = tier === 'low' || tier === 'medium' ? tier : 'high';
-    const dprCap = qualityTier === 'low' ? 1 : qualityTier === 'medium' ? 1.5 : 2;
-    renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, dprCap));
-    const shadowsOn = qualityTier !== 'low';
-    renderer.shadowMap.enabled = shadowsOn;
-    sun.castShadow = shadowsOn;
-    const nextSize = qualityTier === 'medium' ? 2048 : maxShadowTex;
-    if (sun.shadow.mapSize.x !== nextSize) {
-      sun.shadow.mapSize.set(nextSize, nextSize);
-      if (sun.shadow.map) {
-        sun.shadow.map.dispose();
-        sun.shadow.map = null;
-      }
-    }
-    postProcessor.setQuality(qualityTier);
     if (qualityTier === 'low') {
-      currentTiltShift = 0;
-      postProcessor.setTiltShift(0);
+      qualityDprCap = 1.0;
+      qualityRenderScale = 0.72;
+      qualityEnvScale = 0.48;
+      sun.shadow.intensity = 0.0;
+      renderer.shadowMap.autoUpdate = false;
+    } else if (qualityTier === 'medium') {
+      qualityDprCap = 1.35;
+      qualityRenderScale = 0.88;
+      qualityEnvScale = 0.78;
+      sun.shadow.intensity = 0.85;
+      renderer.shadowMap.autoUpdate = true;
+      renderer.shadowMap.needsUpdate = true;
+    } else {
+      qualityDprCap = 2.0;
+      qualityRenderScale = 1.0;
+      qualityEnvScale = 1.0;
+      sun.shadow.intensity = 1.0;
+      renderer.shadowMap.autoUpdate = true;
+      renderer.shadowMap.needsUpdate = true;
     }
-    renderer.shadowMap.needsUpdate = true;
-    resize();
+    // 永久保持 shadowMap.enabled、sun.castShadow 与后处理管线开启，避免触发 WebGL 全场景着色器重编译与交换链重建卡顿
+    scene.environmentIntensity = (currentPreset?.envIntensity ?? 0.7) * qualityEnvScale;
+    postProcessor.setQuality(qualityTier);
+    if (!postProcessor.supported) {
+      resize();
+    }
     for (const cb of qualityListeners) cb(qualityTier);
     return qualityTier;
   }
@@ -348,28 +424,31 @@ export function createScene(container, campusCenter = { x: -48, z: 15 }, span = 
     const oy = currentLightOffset[1];
     if (isFirstPerson && playerPos) {
       const enteredFp = !shadowFocus.active;
+      if (enteredFp) applyFogRange(true);
+      if (qualityTier === 'low') return;
+      const targetHalf = qualityTier === 'medium' ? 105 : 85;
       const moved = Math.hypot(playerPos.x - shadowFocus.x, playerPos.z - shadowFocus.z);
-      if (enteredFp || moved > 10 || shadowFocus.half > 100) {
+      if (enteredFp || moved > 10 || Math.abs(shadowFocus.half - targetHalf) > 8) {
         const sx = Math.round(playerPos.x / 4) * 4;
         const sz = Math.round(playerPos.z / 4) * 4;
         shadowFocus.active = true;
         shadowFocus.x = sx;
         shadowFocus.z = sz;
-        shadowFocus.half = 85;
-        if (sun.castShadow) applySunFrustum(sx, sz, 85, oy);
+        shadowFocus.half = targetHalf;
+        applySunFrustum(sx, sz, targetHalf, oy);
       }
-      if (enteredFp) applyFogRange(true);
     } else {
       if (shadowFocus.active) {
         shadowFocus.active = false;
         applyFogRange(false);
       }
-      if (!sun.castShadow) return;
-      // 鸟瞰缩放自适应阴影视锥：拉近至建筑/雕像时自动收紧阴影覆盖半径，大幅提高中近景阴影锐度
+      if (qualityTier === 'low') return;
+      const distMul = qualityTier === 'medium' ? 1.15 : 0.92;
+      // 鸟瞰缩放自适应阴影视锥：拉近至建筑/雕像时自动收紧阴影覆盖半径，提高中近景阴影锐度
       if (orbitTarget) {
         const camDist = camera.position.distanceTo(orbitTarget);
         const desiredHalf = camDist < 340
-          ? Math.max(96, Math.min(campusShadowHalf, Math.round((camDist * 0.92) / 16) * 16))
+          ? Math.max(96, Math.min(campusShadowHalf, Math.round((camDist * distMul) / 16) * 16))
           : campusShadowHalf;
         const tx = desiredHalf < campusShadowHalf ? Math.round(orbitTarget.x / 8) * 8 : center.x;
         const tz = desiredHalf < campusShadowHalf ? Math.round(orbitTarget.z / 8) * 8 : center.z;
@@ -402,11 +481,10 @@ export function createScene(container, campusCenter = { x: -48, z: 15 }, span = 
     fillLight.position.set(center.x - 240, 180, center.z - 260);
   }
 
-  function setTimeOfDay(presetKey) {
-    const key = LIGHTING_PRESETS[presetKey] ? presetKey : 'afternoon';
-    const p = LIGHTING_PRESETS[key];
-    currentPresetKey = key;
-    currentPreset = p;
+  function applyLightingAndSeason() {
+    const key = currentPresetKey;
+    const rawPreset = currentPreset || LIGHTING_PRESETS.afternoon;
+    const p = getEffectivePreset();
 
     scene.background.set(p.fogColor);
     scene.fog.color.set(p.fogColor);
@@ -439,14 +517,14 @@ export function createScene(container, campusCenter = { x: -48, z: 15 }, span = 
     u.uCloudColor.value.set(p.cloudColor || '#ffffff');
     u.uCloudShadowColor.value.set(p.cloudShadowColor || '#8ba9cc');
 
-    // 生成并缓存当前时段的动态天空 PMREM 环境反射贴图
+    // PMREM 按时段缓存复用，切换四季不重烘培，保持零卡顿
     let envRt = envCache.get(key);
     if (!envRt) {
-      envRt = createSkyEnvMap(pmremGenerator, renderer, p, key);
+      envRt = createSkyEnvMap(pmremGenerator, renderer, rawPreset, key);
       envCache.set(key, envRt);
     }
     scene.environment = envRt.texture;
-    scene.environmentIntensity = p.envIntensity ?? 0.7;
+    scene.environmentIntensity = (p.envIntensity ?? 0.7) * qualityEnvScale;
 
     postProcessor.setParams({
       bloomStrength: p.bloomStrength ?? 0.18,
@@ -456,22 +534,69 @@ export function createScene(container, campusCenter = { x: -48, z: 15 }, span = 
       gradeTint: p.gradeTint ?? '#ffffff',
     });
 
-    for (const cb of listeners) cb(p, key);
+    for (const cb of listeners) cb(p, key, currentSeasonKey);
+  }
+
+  function setTimeOfDay(presetKey) {
+    const key = LIGHTING_PRESETS[presetKey] ? presetKey : 'afternoon';
+    currentPresetKey = key;
+    currentPreset = LIGHTING_PRESETS[key];
+    applyLightingAndSeason();
+  }
+
+  function setSeason(seasonKey) {
+    const key = SEASON_PRESETS[seasonKey] ? seasonKey : 'summer';
+    currentSeasonKey = key;
+    applyLightingAndSeason();
+    for (const cb of seasonListeners) cb(key);
+    return key;
+  }
+
+  function setWeather(weatherKey) {
+    const key = WEATHER_PRESETS[weatherKey] ? weatherKey : 'clear';
+    currentWeatherKey = key;
+    applyLightingAndSeason();
+    for (const cb of weatherListeners) cb(key);
+    return key;
+  }
+
+  function setAtmosphere({ presetKey, seasonKey, weatherKey } = {}) {
+    if (presetKey && LIGHTING_PRESETS[presetKey]) {
+      currentPresetKey = presetKey;
+      currentPreset = LIGHTING_PRESETS[presetKey];
+    }
+    if (seasonKey && SEASON_PRESETS[seasonKey]) {
+      currentSeasonKey = seasonKey;
+    }
+    if (weatherKey && WEATHER_PRESETS[weatherKey]) {
+      currentWeatherKey = weatherKey;
+    }
+    applyLightingAndSeason();
+    if (seasonKey && SEASON_PRESETS[seasonKey]) {
+      for (const cb of seasonListeners) cb(currentSeasonKey);
+    }
+    if (weatherKey && WEATHER_PRESETS[weatherKey]) {
+      for (const cb of weatherListeners) cb(currentWeatherKey);
+    }
   }
 
   function updateAtmosphere(elapsed) {
     skyDome.material.uniforms.uTime.value = elapsed;
   }
 
-  setTimeOfDay('afternoon');
+  setTimeOfDay(LIGHTING_PRESETS[initialPresetKey] ? initialPresetKey : 'afternoon');
 
   function resize() {
     const width = container.clientWidth || window.innerWidth;
     const height = container.clientHeight || window.innerHeight;
+    const effDpr = postProcessor.supported
+      ? Math.min(window.devicePixelRatio || 1, 2.0)
+      : Math.max(0.65, Math.min(window.devicePixelRatio || 1, qualityDprCap) * qualityRenderScale);
     camera.aspect = width / height;
     camera.updateProjectionMatrix();
+    renderer.setPixelRatio(effDpr);
     renderer.setSize(width, height, false);
-    postProcessor.resize(width, height, renderer.getPixelRatio());
+    postProcessor.resize(width, height, effDpr);
   }
 
   resize();
@@ -494,6 +619,9 @@ export function createScene(container, campusCenter = { x: -48, z: 15 }, span = 
     getCurrentPreset: () => currentPreset,
     updateAtmosphere,
     updateShadowFocus,
+    warmUp() {
+      postProcessor.warmUp?.(scene, camera);
+    },
     renderFrame,
     captureSnapshot() {
       renderFrame();
@@ -502,10 +630,23 @@ export function createScene(container, campusCenter = { x: -48, z: 15 }, span = 
     clearLightingListeners() {
       listeners.clear();
       qualityListeners.clear();
+      seasonListeners.clear();
+      weatherListeners.clear();
     },
     setTimeOfDay,
+    setSeason,
+    setWeather,
+    setAtmosphere,
+    getSeason: () => currentSeasonKey,
+    getWeather: () => currentWeatherKey,
     onLightingChange(cb) {
       listeners.add(cb);
+    },
+    onSeasonChange(cb) {
+      seasonListeners.add(cb);
+    },
+    onWeatherChange(cb) {
+      weatherListeners.add(cb);
     },
     onQualityChange(cb) {
       qualityListeners.add(cb);
@@ -534,7 +675,7 @@ export function disposeObject3D(root) {
           }
         }
       }
-      if (typeof mat.dispose === 'function') mat.dispose();
+      if (!mat.userData?.shared && typeof mat.dispose === 'function') mat.dispose();
     }
   });
 }

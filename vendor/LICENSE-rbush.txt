@@ -1,0 +1,2 @@
+rbush (MIT License) - https://github.com/mourner/rbush
+quickselect (ISC License) - https://github.com/mourner/quickselect
