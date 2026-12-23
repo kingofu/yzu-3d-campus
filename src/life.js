@@ -13,6 +13,7 @@ import {
 } from './pet_companionship.js';
 import { yieldFrame } from './frame-yield.js';
 import { loadPeopleTemplates, createPeoplePedModel, setPeoplePedMode, pickPeopleTemplateIndex, applyPeopleSeason } from './campus-people.js';
+import { loadMemeTemplates, createMemePedModel } from './meme-npcs.js';
 
 function pointInPoly(x, z, ring) {
   let inside = false;
@@ -1808,6 +1809,7 @@ export async function createCampusLife(parentGroup, data, pickables, bounds = nu
   const pedestrians = new Map();
   const qualityPeds = [];
   const glbPeds = [];
+  const memePeds = [];
   // 校园人物系统：24 名常规路人与固定 NPC 全部使用 Quaternius 低模（多槽位可随机配色），加载失败才回退程序化方盒路人；
   // 质量档可见常规路人数仍为 high 24 / medium 12 / low 8，固定 NPC 常显。
   let currentSeasonKey = options.seasonKey || 'summer';
@@ -2347,6 +2349,14 @@ export async function createCampusLife(parentGroup, data, pickables, bounds = nu
     console.warn('[life] Quaternius 低模人物加载失败，已回退程序化路人', err);
   }
 
+  // 梗人物固定 NPC 模型模板（静态 GLB，无骨骼；加载失败自动回退低模/程序化人物）
+  let memeTemplates = null;
+  try {
+    memeTemplates = await loadMemeTemplates();
+  } catch (err) {
+    console.warn('[life] 梗人物模型加载失败，已回退低模人物', err);
+  }
+
   // --- 2. 生成校内随机走动路人（含战斗模式额外增援丧尸池） ---
   const pedRoles = (data.路人对话 && data.路人对话.length > 0) ? data.路人对话 : DEFAULT_PEDESTRIAN_ROLES;
   const PED_COUNT = 24;
@@ -2499,10 +2509,15 @@ export async function createCampusLife(parentGroup, data, pickables, bounds = nu
 
     const npcIsTeacher = /教授|老师|医生|大厨|教师|导师/.test(`${qNpc.name || ''}${qNpc.roleSpec?.role || ''}`);
     const npcSeed = (0x51ed270b ^ Math.imul(questNpcIdx + 1, 2654435761)) >>> 0;
-    const npcTplIdx = peopleTemplates ? pickPeopleTemplateIndex(peopleTemplates.templates, questNpcIdx, { teacher: npcIsTeacher }) : undefined;
+    // 梗人物固定 NPC：qNpc.memeId 命中已加载的梗模型时用静态 GLB 实例，否则回退低模人物
+    const memeTpl = qNpc.memeId && memeTemplates ? memeTemplates[qNpc.memeId] : null;
+    const npcTplIdx = !memeTpl && peopleTemplates ? pickPeopleTemplateIndex(peopleTemplates.templates, questNpcIdx, { teacher: npcIsTeacher }) : undefined;
     const useGlbNpc = npcTplIdx !== undefined;
+    const isMemeNpc = Boolean(memeTpl);
     let model;
-    if (useGlbNpc) {
+    if (memeTpl) {
+      model = createMemePedModel(memeTpl);
+    } else if (useGlbNpc) {
       const tpl = peopleTemplates.templates[npcTplIdx];
       const npcScale = 0.97 + ((npcSeed % 700) / 10000); // 估算：固定 NPC 身高系数 0.97–1.04
       model = createPeoplePedModel(tpl, npcScale, peopleTemplates.animSets[tpl.animSet], (npcSeed % 1000) / 1000, npcSeed, {
@@ -2565,6 +2580,7 @@ export async function createCampusLife(parentGroup, data, pickables, bounds = nu
       model,
       meta,
       isGlb: useGlbNpc,
+      isMeme: isMemeNpc,
       isFixed: true,
       questRing: qRing,
       homeX: qx,
@@ -2594,6 +2610,7 @@ export async function createCampusLife(parentGroup, data, pickables, bounds = nu
     };
     pedestrians.set(qNpc.id, createdNpc);
     if (useGlbNpc) glbPeds.push(createdNpc);
+    if (isMemeNpc) memePeds.push(createdNpc);
     questNpcIdx += 1;
   }
 
@@ -3185,7 +3202,7 @@ export async function createCampusLife(parentGroup, data, pickables, bounds = nu
           m.root.rotation.y = rand() * Math.PI * 2;
           ped.roamHomeX = sx;
           ped.roamHomeZ = sz;
-          ped.roamRadius = ped.isFixed ? 8 + rand() * 4 : 9 + rand() * 5;
+          ped.roamRadius = ped.isMeme ? 0.01 : (ped.isFixed ? 8 + rand() * 4 : 9 + rand() * 5);
           ped.state = 'idle';
           ped.stateTimer = 0.8 + rand() * 2.8;
           ped.targetX = sx;
@@ -3891,7 +3908,7 @@ export async function createCampusLife(parentGroup, data, pickables, bounds = nu
     return best;
   }
 
-  function update(dt, elapsed, playerPos = null) {
+  function update(dt, elapsed, playerPos = null, cameraPos = null) {
     const stepDt = Math.max(0, Math.min(Number.isFinite(dt) ? dt : 0.016, 0.06));
     lifeElapsed = Number.isFinite(elapsed) ? elapsed : (lifeElapsed + stepDt);
     const safeElapsed = Number.isFinite(elapsed) ? elapsed : lifeElapsed;
@@ -4693,6 +4710,11 @@ export async function createCampusLife(parentGroup, data, pickables, bounds = nu
             }
           }
         }
+        // 梗人物（静态网格）午夜原地驻守：不追击、不游荡，避免贴地滑行
+        if (ped.isMeme) {
+          ped.aggro = false;
+          chaseTarget = null;
+        }
         const distTarget = chaseTarget ? Math.hypot(chaseTarget.x - pos.x, chaseTarget.z - pos.z) : Infinity;
 
         if (ped.variant === 'bomber' && playerPos && distP < 2.55) {
@@ -4740,6 +4762,17 @@ export async function createCampusLife(parentGroup, data, pickables, bounds = nu
           model.root.rotation.z = 0;
           model.leftArm.rotation.x = -Math.PI * 0.42;
           model.rightArm.rotation.x = -Math.PI * 0.42;
+          if (ped.isMeme) {
+            // 梗人物午夜原地驻守：回到岗位坐标，不游荡
+            ped.state = 'idle';
+            pos.x = ped.homeX;
+            pos.z = ped.homeZ;
+            pos.y = getGroundY(pos.x, pos.z);
+            meta.center.x = pos.x;
+            meta.center.y = pos.y + 1.1;
+            meta.center.z = pos.z;
+            continue;
+          }
           ped.stateTimer -= stepDt;
           if (ped.state === 'walk') {
             const dx = ped.targetX - pos.x;
@@ -4795,9 +4828,11 @@ export async function createCampusLife(parentGroup, data, pickables, bounds = nu
         model.leftArm.rotation.x = 0;
         model.rightArm.rotation.x = 0;
         // 固定 NPC 在 12m 内、普通路人被选中后在 10m 内面向玩家；约 0.4 秒平滑转身（指数收敛，帧率无关）
-        if (playerPos) {
-          const dx = playerPos.x - pos.x;
-          const dz = playerPos.z - pos.z;
+        // 鸟瞰模式 playerPos 为 null：被点击选中的 NPC 改为面向镜头（聚焦镜头水平距约 10.5m，固定 NPC 12m 内生效）
+        const faceTarget = playerPos || (focusedEntityId === ped.id ? cameraPos : null);
+        if (faceTarget) {
+          const dx = faceTarget.x - pos.x;
+          const dz = faceTarget.z - pos.z;
           const dist = Math.hypot(dx, dz);
           const faceRange = ped.isFixed ? 12 : 10;
           if (dist < faceRange && dist > 0.25) {
@@ -4883,6 +4918,25 @@ export async function createCampusLife(parentGroup, data, pickables, bounds = nu
       const walking = ped.alive && moveSpeed > 0.18;
       setPeoplePedMode(m, walking ? 'walk' : 'idle', walking ? moveSpeed / 1.32 : 1);
       m.glbMixer.update(stepDt);
+    }
+
+    // 2.6 梗人物固定 NPC（静态 GLB，无骨骼）：按逐帧位移切换待机浮动 / 移动弹跳
+    for (const ped of memePeds) {
+      const m = ped.model;
+      if (!m.root.visible) {
+        ped.memeLastX = undefined;
+        continue;
+      }
+      if (apocalypseMode && apocalypsePaused) continue;
+      const pos = m.root.position;
+      let moving = false;
+      if (ped.memeLastX !== undefined && stepDt > 0) {
+        const moved = Math.hypot(pos.x - ped.memeLastX, pos.z - ped.memeLastZ);
+        if (moved < 2.0) moving = moved / stepDt > 0.25;
+      }
+      ped.memeLastX = pos.x;
+      ped.memeLastZ = pos.z;
+      m.updateMeme(safeElapsed, ped.alive && moving);
     }
 
     // 3. 更新漂浮气泡、萌宠爱心粒子与毒爆冲击波动画

@@ -327,3 +327,6 @@ campuses/**/*.webp
 /_diag/
 /_diag*.txt
 *.miora
+
+# 开发期网络参考图（不同步发布）
+/searched-images/

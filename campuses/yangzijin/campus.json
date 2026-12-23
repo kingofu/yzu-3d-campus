@@ -5734,25 +5734,26 @@
   "委托配置": [
     {
       "id": "npc_yzj_chef",
-      "name": "周大厨 · 旅游烹饪学院",
+      "name": "奶龙 · 笃行南楼",
+      "memeId": "nailong",
       "pos": [
         392,
         12
       ],
       "spotName": "015笃行南楼西广场",
       "roleSpec": {
-        "role": "旅烹周大厨",
+        "role": "旅烹奶龙",
         "shirt": "#ffffff",
         "pants": "#2c343d",
         "hair": "#1f1e1d",
         "prop": "bag",
-        "greeting": "“我们笃行南楼就是传说中的东方米其林摇篮！校区足足一公里大，点看路标可以直接瞬移至昭文图书馆或润园哦！”",
+        "greeting": "“笃行南楼就是传说中的东方米其林摇篮！校区足足一公里大，点看路标可以直接瞬移至昭文图书馆或润园哦！”",
         "actions": [
           {
             "label": "品鉴淮扬名点",
             "minFood": 1,
             "maxFood": 2,
-            "msg": "大厨赠送刚出炉的猫粮点心 +{n} 份！"
+            "msg": "奶龙赠送刚出炉的猫粮点心 +{n} 份！"
           }
         ]
       },
@@ -5772,14 +5773,15 @@
     },
     {
       "id": "npc_yzj_swan",
-      "name": "沈同学 · 春晖亭湖畔",
+      "name": "咕咕嘎嘎 · 春晖亭湖畔",
+      "memeId": "gugugaga",
       "pos": [
         -98,
         355
       ],
       "spotName": "春晖亭旁",
       "roleSpec": {
-        "role": "摄影沈同学",
+        "role": "摄影咕咕嘎嘎",
         "shirt": "#2b82a8",
         "pants": "#343b42",
         "hair": "#262321",
@@ -5790,7 +5792,7 @@
             "label": "看看天鹅合影",
             "minFood": 1,
             "maxFood": 1,
-            "msg": "沈同学分给你 +{n} 份零食。"
+            "msg": "咕咕嘎嘎分给你 +{n} 份零食。"
           }
         ]
       },
@@ -5804,6 +5806,120 @@
         "type": "feed_cat",
         "targetCats": [
           "yzj_cat_1"
+        ]
+      }
+    },
+    {
+      "id": "npc_yzj_run",
+      "name": "妙脆角猫 · 润园东门",
+      "memeId": "miaocuijiao",
+      "pos": [
+        -258,
+        20
+      ],
+      "spotName": "019润园（西食堂）东门",
+      "roleSpec": {
+        "role": "护猫社妙脆角猫",
+        "shirt": "#c98a2b",
+        "pants": "#3a3128",
+        "hair": "#2a2018",
+        "prop": "bag",
+        "greeting": "“润园门口那只三花「润润」一听见饭点就蹲在门边，帮我喂它一次吧！”",
+        "actions": [
+          {
+            "label": "交流护猫心得",
+            "minFood": 1,
+            "maxFood": 1,
+            "msg": "妙脆角猫叼来 +{n} 份猫粮放在你脚边。"
+          }
+        ]
+      },
+      "quest": {
+        "id": "q_yzj_runrun",
+        "title": "投喂润园三花「润润」",
+        "desc": "前往 019润园（西食堂）东门投喂一次三花「润润」。",
+        "targetHint": "投喂 三花「润润」",
+        "targetAnchor": "三花「润润」",
+        "rewardFood": 4,
+        "type": "feed_cat",
+        "targetCats": [
+          "yzj_cat_2"
+        ]
+      }
+    },
+    {
+      "id": "npc_yzj_gate",
+      "name": "刀盾狗 · 东南大门",
+      "memeId": "daodungou",
+      "pos": [
+        302,
+        398
+      ],
+      "spotName": "东南大门迎宾广场",
+      "roleSpec": {
+        "role": "东南门守卫刀盾狗",
+        "shirt": "#8a6a3a",
+        "pants": "#3a3f46",
+        "hair": "#2a2622",
+        "prop": "none",
+        "greeting": "“东南大门是扬子津的正门，去门口迎宾广场转一圈打个卡！”",
+        "actions": [
+          {
+            "label": "听守卫讲校门",
+            "minFood": 1,
+            "maxFood": 1,
+            "msg": "刀盾狗递给你 +{n} 份猫粮。"
+          }
+        ]
+      },
+      "quest": {
+        "id": "q_yzj_gate",
+        "title": "打卡东南大门",
+        "desc": "前往东南门迎宾广场，点击或走近「东南大门」完成打卡。",
+        "targetHint": "前往 东南大门",
+        "targetAnchor": "东南大门",
+        "rewardFood": 4,
+        "type": "visit_name",
+        "targetNames": [
+          "东南大门"
+        ]
+      }
+    },
+    {
+      "id": "npc_yzj_kong",
+      "name": "奶蛙 · 孔子铜像",
+      "memeId": "naiwa",
+      "pos": [
+        294,
+        14
+      ],
+      "spotName": "孔子铜像旁",
+      "roleSpec": {
+        "role": "校园向导奶蛙",
+        "shirt": "#6f8a4a",
+        "pants": "#3a4032",
+        "hair": "#2a2622",
+        "prop": "book",
+        "greeting": "“孔子铜像前常有人背书，去铜像下打个卡沾沾学风吧！”",
+        "actions": [
+          {
+            "label": "请教校园路线",
+            "minFood": 1,
+            "maxFood": 1,
+            "msg": "奶蛙掏出 +{n} 份小零食分给你。"
+          }
+        ]
+      },
+      "quest": {
+        "id": "q_yzj_confucius",
+        "title": "打卡孔子铜像",
+        "desc": "前往笃行南楼东侧的「孔子铜像」完成打卡。",
+        "targetHint": "前往 孔子铜像",
+        "targetAnchor": "孔子铜像",
+        "rewardFood": 4,
+        "type": "visit_name",
+        "targetNames": [
+          "孔子铜像"
         ]
       }
     }

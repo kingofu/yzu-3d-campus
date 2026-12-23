@@ -21,6 +21,25 @@ const deferredGameplayModules = Promise.all([
 ]);
 
 const QUALITY_STORAGE = 'yzu_quality_v1';
+const LAST_CAMPUS_STORAGE = 'yzu_last_campus_v1';
+// 校区总目录卡片主题色（与各校区气质对应）
+const PICKER_ACCENTS = {
+  shouxi: '#1f5e53',
+  hehuachi: '#b25a6a',
+  jiangyangbei: '#2e6a8f',
+  jiangyangnan: '#2f7f86',
+  wenhuilu: '#5c7d3a',
+  yangzijin: '#b07a2a',
+};
+// 卡片进度条阶段映射（匹配 createCampus / warmUp 的阶段文案）
+const PICKER_STAGE_PCT = [
+  ['正在搭建校园建筑', 28],
+  ['正在布置园林与水景', 42],
+  ['正在整理静态景观', 52],
+  ['正在唤醒萌猫与路人', 64],
+  ['正在摆放低模街景与游鱼', 76],
+  ['正在完成画面渲染', 98],
+];
 const LIGHT_PREF_STORAGE = 'yzu_light_pref_v1';
 const SEASON_PREF_STORAGE = 'yzu_season_pref_v1';
 const WEATHER_PREF_STORAGE = 'yzu_weather_pref_v1';
@@ -84,6 +103,7 @@ async function start() {
 
   function updateLoaderStatus(text) {
     if (loaderTitleEl && text) loaderTitleEl.textContent = text;
+    if (pickerLoading && pickerLoadingId && text) updatePickerCardStatus(pickerLoadingId, text);
   }
 
   function showCampusLoader(campusName) {
@@ -123,6 +143,18 @@ async function start() {
 
   let savedQuality = 'high';
   const initParams = new URLSearchParams(window.location.search);
+  // 校区总目录首页：无 ?campus= 直链时显示；后台静默预热上次/默认校区
+  const pickerEl = document.getElementById('校区首页');
+  const pickerGridEl = document.getElementById('校区首页网格');
+  const pickerMode = !initParams.has('campus') && Boolean(pickerEl && pickerGridEl);
+  if (pickerMode && loaderEl) loaderEl.hidden = true;
+  let pickerVisible = false;
+  let pickerLoading = false;
+  let pickerLoadingId = null;
+  let pickerWarm = null;
+  let activeCampusId = null;
+  const pickerCards = new Map();
+  const campusDataCache = new Map();
   // 开发/验收可用 ?hour=23.5 固定本地时刻（驱动自动光照、季节与深夜熄灯时钟）；正常访问为真实系统时间
   const forcedHourRaw = initParams.has('hour') ? Number(initParams.get('hour')) : NaN;
   const forcedHour = Number.isFinite(forcedHourRaw) ? ((forcedHourRaw % 24) + 24) % 24 : null;
@@ -171,6 +203,8 @@ async function start() {
   }
 
   const indexData = await loadCampusIndex();
+  // 目录卡片早于 3D 场景初始化渲染（首页立即可见），六校区数据并行预取
+  if (pickerMode) renderPickerCards();
   const sceneApi = createScene(container, undefined, undefined, resolveLightPref(savedLightPref, nowForSchedule()));
   const soundscape = createCampusSoundscape();
   sceneApi.setQuality(savedQuality);
@@ -300,7 +334,7 @@ async function start() {
     let loaded;
     try {
       [loaded] = await Promise.all([
-        loadCampusData(requestedId, indexData),
+        fetchCampusData(requestedId),
         preloadAnimalModels(),
       ]);
     } catch (err) {
@@ -325,14 +359,16 @@ async function start() {
     activeController = nextController;
     const { signal } = nextController;
 
-    // 更新浏览器标题与 URL ?campus=<id>（左上角主标题不重复显示具体校区）
-    const title = data.元信息?.标题 || `扬州大学${entry.name}三维漫游`;
-    document.title = title;
-    const h1 = document.getElementById('主标题');
-    if (h1) h1.textContent = '扬州大学';
-    const url = new URL(window.location.href);
-    url.searchParams.set('campus', entry.id);
-    window.history.replaceState(null, '', url.toString());
+    // 更新浏览器标题与 URL ?campus=<id>（左上角主标题不重复显示具体校区）；首页后台预热（silent）时跳过
+    if (!opts.silent) {
+      const title = data.元信息?.标题 || `扬州大学${entry.name}三维漫游`;
+      document.title = title;
+      const h1 = document.getElementById('主标题');
+      if (h1) h1.textContent = '扬州大学';
+      const url = new URL(window.location.href);
+      url.searchParams.set('campus', entry.id);
+      window.history.replaceState(null, '', url.toString());
+    }
 
     sceneApi.configureCampusBounds(view.center, view.span);
     sceneApi.camera.near = 0.5;
@@ -547,6 +583,12 @@ async function start() {
     activeFps = fps;
     activeRaid = raid;
     activeUi = ui;
+    activeCampusId = entry.id;
+    try {
+      window.localStorage.setItem(LAST_CAMPUS_STORAGE, entry.id);
+    } catch {
+      // 忽略无痕模式写入限制
+    }
 
     activeCleanup = () => {
       // 释放旧校区前先锚定已编译程序（含游玩过程中首次编译的武器/道具/特效材质），切校区后无需重编译
@@ -567,15 +609,188 @@ async function start() {
       activeFps = null;
       activeRaid = null;
       activeUi = null;
+      activeCampusId = null;
     };
   }
 
+  // 校区数据缓存：首页并行预取六份 campus.json，点击/预热直接命中
+  function fetchCampusData(requestedId) {
+    const key = requestedId || '__default__';
+    if (!campusDataCache.has(key)) {
+      const p = loadCampusData(requestedId, indexData).catch((err) => {
+        campusDataCache.delete(key);
+        throw err;
+      });
+      campusDataCache.set(key, p);
+    }
+    return campusDataCache.get(key);
+  }
+
+  function readLastCampusId() {
+    try {
+      const saved = window.localStorage.getItem(LAST_CAMPUS_STORAGE);
+      if (saved && (indexData.campuses || []).some((c) => c.id === saved && c.status === 'ready')) return saved;
+    } catch {
+      // 忽略无痕模式读取限制
+    }
+    return null;
+  }
+
+  function hexSoft(hex, alpha) {
+    const n = parseInt(hex.slice(1), 16);
+    return `rgba(${(n >> 16) & 255}, ${(n >> 8) & 255}, ${n & 255}, ${alpha})`;
+  }
+
+  function updatePickerCardStatus(id, text) {
+    const card = pickerCards.get(id);
+    if (!card) return;
+    const stateEl = card.querySelector('.校选卡状态');
+    const barEl = card.querySelector('.校选卡进度');
+    const clean = String(text).replace(/^.*? · /, '');
+    if (stateEl) stateEl.textContent = clean;
+    let pct = 10;
+    const pctMatch = clean.match(/(\d+)%/);
+    if (/正在准备画面材质/.test(clean) && pctMatch) {
+      pct = 78 + Math.round(Number(pctMatch[1]) * 0.2);
+    } else {
+      for (const [key, val] of PICKER_STAGE_PCT) {
+        if (clean.includes(key)) { pct = val; break; }
+      }
+    }
+    if (barEl) barEl.style.width = `${pct}%`;
+  }
+
+  function renderPickerCards() {
+    pickerVisible = true;
+    const list = (indexData.campuses || []).filter((c) => c.status === 'ready');
+    const lastId = readLastCampusId();
+    pickerGridEl.innerHTML = list.map((c, idx) => {
+      const accent = PICKER_ACCENTS[c.id] || '#1f5e53';
+      const no = String(idx + 1).padStart(2, '0');
+      return `
+        <button class="校选卡" type="button" data-campus="${c.id}"
+          style="--accent:${accent};--accent-soft:${hexSoft(accent, 0.10)};--accent-line:${hexSoft(accent, 0.30)};">
+          ${c.id === lastId ? '<span class="校选上次标">上次到访</span>' : ''}
+          <div class="校选卡头">
+            <span class="校选编号"><b>${no}</b> / ${String(c.id).toUpperCase()}</span>
+            <span class="校选主题签">${c.themeTag || ''}</span>
+          </div>
+          <h2 class="校选名">${c.name}</h2>
+          <div class="校选副题">${c.subtitle || ''}</div>
+          <div class="校选标签行" data-tags="${c.id}">
+            <span class="校选小签">梗人物 5</span>
+            <span class="校选小签">委托 5</span>
+          </div>
+          <div class="校选统计行"><span class="校选进入">进入校区 →</span></div>
+          <div class="校选卡状态"></div>
+          <div class="校选色带"></div>
+          <div class="校选卡进度"></div>
+        </button>`;
+    }).join('');
+    pickerCards.clear();
+    pickerGridEl.querySelectorAll('.校选卡').forEach((el) => pickerCards.set(el.dataset.campus, el));
+    pickerGridEl.addEventListener('click', (e) => {
+      const card = e.target.closest('.校选卡');
+      if (card) pickCampus(card.dataset.campus);
+    });
+    // 后台并行预取六校区数据：补卡片标签，同时供点击/预热直接命中缓存
+    for (const c of list) {
+      fetchCampusData(c.id).then((res) => {
+        const tagEl = pickerGridEl.querySelector(`[data-tags="${c.id}"]`);
+        if (!tagEl) return;
+        const d = res.data || {};
+        const cats = (d.萌猫配置 || []).length;
+        const trees = (d.名木古树 || []).length;
+        const quests = (d.委托配置 || []).length;
+        const tags = ['梗人物 5', `委托 ${quests}`, `萌猫 ${cats}`];
+        if (trees) tags.push(`古树 ${trees}`);
+        tagEl.innerHTML = tags.map((t) => `<span class="校选小签">${t}</span>`).join('');
+      }).catch(() => {});
+    }
+  }
+
+  // 后台静默预热上次/默认校区：共享模型与材质提前就绪，点击它几乎无感知
+  function startPickerWarmup() {
+    const list = (indexData.campuses || []).filter((c) => c.status === 'ready');
+    const warmId = readLastCampusId() || indexData.defaultCampus || (list[0] && list[0].id);
+    if (warmId) {
+      pickerWarm = {
+        id: warmId,
+        promise: mountCampus(warmId, { silent: true }).catch((err) => {
+          console.warn('[picker] 预热校区失败', err);
+        }),
+      };
+    }
+  }
+
+  async function pickCampus(id) {
+    if (pickerLoading || !pickerVisible) return;
+    const card = pickerCards.get(id);
+    if (!card) return;
+    pickerLoading = true;
+    pickerLoadingId = id;
+    pickerGridEl.querySelectorAll('.校选卡').forEach((el) => el.classList.toggle('淡化', el !== card));
+    card.classList.add('选中', '载入中');
+    updatePickerCardStatus(id, '载入数据…');
+    let ok = false;
+    try {
+      if (pickerWarm && pickerWarm.id === id) {
+        await pickerWarm.promise;
+        if (activeCampusId === id) ok = true;
+      }
+      if (!ok) {
+        await mountCampus(id);
+        ok = true;
+      }
+    } catch (err) {
+      console.warn('[picker] 进入校区失败', err);
+    }
+    if (!ok) {
+      pickerLoading = false;
+      pickerLoadingId = null;
+      pickerGridEl.querySelectorAll('.校选卡').forEach((el) => el.classList.remove('淡化', '选中', '载入中'));
+      const stateEl = card.querySelector('.校选卡状态');
+      const barEl = card.querySelector('.校选卡进度');
+      if (stateEl) stateEl.textContent = '加载失败，请重试';
+      if (barEl) barEl.style.width = '0%';
+      return;
+    }
+    enterCampusFromPicker(id);
+  }
+
+  function enterCampusFromPicker(id) {
+    pickerLoading = false;
+    pickerLoadingId = null;
+    pickerVisible = false;
+    const entry = (indexData.campuses || []).find((c) => c.id === id);
+    if (entry) {
+      const title = `扬州大学${entry.name}三维漫游`;
+      if (!document.title.includes(entry.name)) document.title = title;
+      const url = new URL(window.location.href);
+      url.searchParams.set('campus', id);
+      window.history.replaceState(null, '', url.toString());
+    }
+    if (loaderEl) {
+      loaderEl.classList.add('已隐藏');
+      loaderEl.hidden = true;
+    }
+    pickerEl.classList.add('已隐藏');
+    window.setTimeout(() => { pickerEl.hidden = true; }, 340);
+    updateLiveWeatherOptionLabel();
+    sceneApi.renderFrame?.();
+  }
+
   const initialCampus = new URLSearchParams(window.location.search).get('campus');
-  await mountCampus(initialCampus);
+  if (pickerMode) {
+    startPickerWarmup();
+  } else {
+    await mountCampus(initialCampus);
+  }
   updateLiveWeatherOptionLabel();
-  // 实时天气：不占首屏关键路径，首屏就绪后再异步拉取扬州实时（失败自动回退缓存/手动天气）
+  // 实时天气：不占首屏关键路径，首屏就绪后再异步拉取扬州实时（失败自动回退缓存/手动天气）；首页模式下立即发起
   if (liveWeatherEnabled) {
-    window.setTimeout(() => { refreshLiveWeatherNow(true); }, 800);
+    if (pickerMode) refreshLiveWeatherNow(false);
+    else window.setTimeout(() => { refreshLiveWeatherNow(true); }, 800);
   }
 
   // 每分钟检测一次系统时间：处于「自动」时跨越时段或月份边界即平滑更新
@@ -600,7 +815,7 @@ async function start() {
     requestAnimationFrame(animate);
     // 切换校区加载期间暂停场景更新与绘制：加载遮罩为纯 DOM/CSS 动画不受影响，
     // 同时避免旧校区被销毁后仍被更新、以及半成品新校区每让出一帧就提前编译一批材质（灯光数量未定型会导致程序 key 漂移并重复编译）
-    if (switchingCampus) {
+    if (switchingCampus || pickerVisible) {
       clock.getDelta();
       return;
     }

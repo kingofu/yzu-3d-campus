@@ -7156,26 +7156,104 @@
   "动物配置": [],
   "委托配置": [
     {
+      "id": "npc_captain",
+      "name": "妙脆角猫 · 食堂北路",
+      "memeId": "miaocuijiao",
+      "pos": [
+        -186,
+        13
+      ],
+      "spotName": "025食堂北侧",
+      "roleSpec": {
+        "role": "护猫社妙脆角猫",
+        "shirt": "#df7848",
+        "pants": "#2e353d",
+        "hair": "#1f1e1d",
+        "prop": "bag",
+        "greeting": "“喵！我们护猫社在记录全校小猫的饮食状态，文科楼草坪的玄猫「墨墨」和东门的雪团「云朵」还没录入，帮我去各喂一次吧！”",
+        "actions": [
+          {
+            "label": "了解护猫社团",
+            "minFood": 1,
+            "maxFood": 1,
+            "msg": "妙脆角猫抖了抖头上的妙脆角，给你科普科学喂猫知识，顺手分你 +{n} 份猫粮。"
+          }
+        ]
+      },
+      "quest": {
+        "id": "q_care_duo",
+        "title": "关爱墨墨与雪团",
+        "desc": "接取后，分别投喂一次玄猫「墨墨」和雪团「云朵」。",
+        "targetHint": "投喂 玄猫「墨墨」 与 雪团「云朵」",
+        "targetAnchor": "玄猫「墨墨」",
+        "rewardFood": 5,
+        "type": "feed_cats",
+        "targetCats": [
+          "cat_black",
+          "cat_white"
+        ]
+      }
+    },
+    {
+      "id": "npc_zhou",
+      "name": "刀盾狗 · 东门半塘",
+      "memeId": "daodungou",
+      "pos": [
+        292,
+        68
+      ],
+      "spotName": "东门内广场",
+      "roleSpec": {
+        "role": "东门守卫刀盾狗",
+        "shirt": "#c6934b",
+        "pants": "#363f4a",
+        "hair": "#2c2825",
+        "prop": "none",
+        "greeting": "“东门进来还是记忆里的白墙黛瓦！听说校园里留着好几株百年名木古树，还有经典的 036藤花馆，帮我去探探路吧？”",
+        "actions": [
+          {
+            "label": "听守卫讲东门",
+            "minFood": 1,
+            "maxFood": 1,
+            "msg": "刀盾狗把盾牌往地上一顿，分给你 +{n} 份猫粮。"
+          }
+        ]
+      },
+      "quest": {
+        "id": "q_east_heritage",
+        "title": "东区古树与藤花馆寻踪",
+        "desc": "接取后，拜访点击「036藤花馆」或任意一株「名木古树」即可完成。",
+        "targetHint": "拜访 036藤花馆 或任意古树",
+        "targetAnchor": "036藤花馆",
+        "rewardFood": 4,
+        "type": "visit_heritage",
+        "targetNames": [
+          "036藤花馆"
+        ]
+      }
+    },
+    {
       "id": "npc_lin",
-      "name": "林学姐 · 敬文图书馆",
+      "name": "咕咕嘎嘎 · 敬文图书馆",
+      "memeId": "gugugaga",
       "pos": [
         57,
         21.5
       ],
       "spotName": "039敬文图书馆广场",
       "roleSpec": {
-        "role": "图书馆林学姐",
+        "role": "校史员咕咕嘎嘎",
         "shirt": "#498276",
         "pants": "#2d3742",
         "hair": "#241e1c",
         "prop": "book",
-        "greeting": "“同学你好！我刚在敬文图书馆整理出一本《瘦西湖校史汇编》，能帮我顺路送去 022文科楼 吗？”",
+        "greeting": "“嘎！我刚在敬文图书馆整理出一本《瘦西湖校史汇编》，能帮我顺路送去 022文科楼 吗？”",
         "actions": [
           {
             "label": "日常打招呼",
             "minFood": 1,
             "maxFood": 1,
-            "msg": "林学姐笑着递给你 +{n} 份小猫零食。"
+            "msg": "咕咕嘎嘎把书页夹好，递给你 +{n} 份小猫零食。"
           }
         ]
       },
@@ -7194,14 +7272,15 @@
     },
     {
       "id": "npc_chen",
-      "name": "陈教授 · 老化学馆",
+      "name": "奶龙 · 老化学馆前广场",
+      "memeId": "nailong",
       "pos": [
         91,
         107.5
       ],
       "spotName": "015老化学馆前广场",
       "roleSpec": {
-        "role": "老化学馆陈教授",
+        "role": "寻味员奶龙",
         "shirt": "#6b7582",
         "pants": "#2e333a",
         "hair": "#5a5856",
@@ -7212,7 +7291,7 @@
             "label": "请教建筑历史",
             "minFood": 1,
             "maxFood": 1,
-            "msg": "陈教授讲了老化学馆的三段红瓦顶历史，顺手分你 +{n} 份猫粮。"
+            "msg": "奶龙讲起老化学馆的三段红瓦顶历史，顺手分你 +{n} 份猫粮。"
           }
         ]
       },
@@ -7230,77 +7309,45 @@
       }
     },
     {
-      "id": "npc_zhou",
-      "name": "周校友 · 东门半塘",
+      "id": "npc_sx_naiwa",
+      "name": "奶蛙 · 紫藤长廊",
+      "memeId": "naiwa",
       "pos": [
         292,
-        68
+        26
       ],
-      "spotName": "东门内广场",
+      "spotName": "紫藤长廊东侧",
       "roleSpec": {
-        "role": "返校周校友",
-        "shirt": "#c6934b",
-        "pants": "#363f4a",
-        "hair": "#2c2825",
-        "prop": "none",
-        "greeting": "“东门进来还是记忆里的白墙黛瓦！听说校园里留着好几株百年名木古树，还有经典的 036藤花馆，帮我探探路吧？”",
+        "role": "林学向导奶蛙",
+        "shirt": "#6f8a4a",
+        "pants": "#3a4032",
+        "hair": "#2a2622",
+        "prop": "bag",
+        "greeting": "“瘦西湖校区藏着 6 株名木古树：国槐、罗汉松、圆柏、紫薇、银杏和瓜子黄杨，去找到其中任意一株打个卡吧！”",
         "actions": [
           {
-            "label": "欢迎校友返校",
+            "label": "请教古树知识",
             "minFood": 1,
             "maxFood": 1,
-            "msg": "周校友很开心，把随身带的 +{n} 份猫粮送给了你。"
+            "msg": "奶蛙翻开手账，把 +{n} 份猫粮推到你面前。"
           }
         ]
       },
       "quest": {
-        "id": "q_east_heritage",
-        "title": "东区古树与藤花馆寻踪",
-        "desc": "接取后，拜访点击「036藤花馆」或任意一株「名木古树」即可完成。",
-        "targetHint": "拜访 036藤花馆 或任意古树",
-        "targetAnchor": "036藤花馆",
+        "id": "q_sx_heritage",
+        "title": "寻访瘦西湖名木古树",
+        "desc": "查看或走近任意一株名木古树（国槐 / 罗汉松 / 圆柏 / 紫薇 / 银杏02 / 瓜子黄杨）。",
+        "targetHint": "前往 古树·国槐",
+        "targetAnchor": "古树·国槐",
         "rewardFood": 4,
         "type": "visit_heritage",
         "targetNames": [
-          "036藤花馆"
-        ]
-      }
-    },
-    {
-      "id": "npc_captain",
-      "name": "社团队长 · 食堂北路",
-      "pos": [
-        -186,
-        13
-      ],
-      "spotName": "025食堂北侧",
-      "roleSpec": {
-        "role": "护猫社团队长",
-        "shirt": "#df7848",
-        "pants": "#2e353d",
-        "hair": "#1f1e1d",
-        "prop": "bag",
-        "greeting": "“我们社团在记录全校小猫的饮食状态，文科楼草坪的玄猫「墨墨」和东门的雪团「云朵」还没录入，帮我去各喂一次吧！”",
-        "actions": [
-          {
-            "label": "了解护猫社团",
-            "minFood": 1,
-            "maxFood": 1,
-            "msg": "队长给你科普了科学喂猫知识，顺手分你 +{n} 份猫粮。"
-          }
-        ]
-      },
-      "quest": {
-        "id": "q_care_duo",
-        "title": "关爱墨墨与雪团",
-        "desc": "接取后，分别投喂一次玄猫「墨墨」和雪团「云朵」。",
-        "targetHint": "投喂 玄猫「墨墨」 与 雪团「云朵」",
-        "targetAnchor": "玄猫「墨墨」",
-        "rewardFood": 5,
-        "type": "feed_cats",
-        "targetCats": [
-          "cat_black",
-          "cat_white"
+          "古树·国槐",
+          "古树·罗汉松",
+          "古树·圆柏",
+          "古树·紫薇",
+          "古树·银杏02",
+          "古树·瓜子黄杨"
         ]
       }
     }

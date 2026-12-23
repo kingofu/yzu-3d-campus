@@ -6351,14 +6351,15 @@
   "委托配置": [
     {
       "id": "npc_whl_vet",
-      "name": "赵医生 · 034动物医院",
+      "name": "刀盾狗 · 034动物医院",
+      "memeId": "daodungou",
       "pos": [
         323,
         174
       ],
       "spotName": "034动物医院西门",
       "roleSpec": {
-        "role": "兽医赵医生",
+        "role": "动物医院守卫刀盾狗",
         "shirt": "#ffffff",
         "pants": "#2c343d",
         "hair": "#1f1e1d",
@@ -6369,7 +6370,7 @@
             "label": "参观兽医诊室",
             "minFood": 1,
             "maxFood": 2,
-            "msg": "赵医生送你 +{n} 份猫咪零食！"
+            "msg": "刀盾狗送你 +{n} 份猫咪零食！"
           }
         ]
       },
@@ -6388,14 +6389,15 @@
     },
     {
       "id": "npc_whl_tree",
-      "name": "周老师 · 古树银杏旁",
+      "name": "奶蛙 · 古树银杏旁",
+      "memeId": "naiwa",
       "pos": [
         108,
         -74
       ],
       "spotName": "068生命科学大楼西银杏下",
       "roleSpec": {
-        "role": "林学周老师",
+        "role": "林学向导奶蛙",
         "shirt": "#4b8059",
         "pants": "#343b42",
         "hair": "#262321",
@@ -6406,7 +6408,7 @@
             "label": "请教古树历史",
             "minFood": 1,
             "maxFood": 1,
-            "msg": "周老师分给你 +{n} 份投喂小零食。"
+            "msg": "奶蛙分给你 +{n} 份投喂小零食。"
           }
         ]
       },
@@ -6423,6 +6425,120 @@
           "古树·丝棉木",
           "古树·香樟",
           "古树·毛白杨"
+        ]
+      }
+    },
+    {
+      "id": "npc_whl_hall",
+      "name": "妙脆角猫 · 009大礼堂",
+      "memeId": "miaocuijiao",
+      "pos": [
+        126,
+        286
+      ],
+      "spotName": "009大礼堂前",
+      "roleSpec": {
+        "role": "护猫社妙脆角猫",
+        "shirt": "#c98a2b",
+        "pants": "#3a3128",
+        "hair": "#2a2018",
+        "prop": "bag",
+        "greeting": "“大礼堂前那只奶牛猫「礼堂君」每天蹲在台阶上检阅来往同学，帮我喂它一次吧！”",
+        "actions": [
+          {
+            "label": "交流护猫心得",
+            "minFood": 1,
+            "maxFood": 1,
+            "msg": "妙脆角猫叼来 +{n} 份猫粮。"
+          }
+        ]
+      },
+      "quest": {
+        "id": "q_whl_hall",
+        "title": "投喂大礼堂奶牛「礼堂君」",
+        "desc": "投喂一次 009大礼堂 前的奶牛猫「礼堂君」。",
+        "targetHint": "投喂 奶牛「礼堂君」",
+        "targetAnchor": "奶牛「礼堂君」",
+        "rewardFood": 4,
+        "type": "feed_cat",
+        "targetCats": [
+          "whl_cat_4"
+        ]
+      }
+    },
+    {
+      "id": "npc_whl_music",
+      "name": "奶龙 · 音乐学院楼前",
+      "memeId": "nailong",
+      "pos": [
+        -58,
+        156
+      ],
+      "spotName": "020音乐学院楼前",
+      "roleSpec": {
+        "role": "寻味奶龙",
+        "shirt": "#e8a248",
+        "pants": "#343b42",
+        "hair": "#262321",
+        "prop": "bag",
+        "greeting": "“音乐学院楼前那只三花叫「琴弦」，据说听见琴声就会来蹭饭，帮我喂它一次吧！”",
+        "actions": [
+          {
+            "label": "聊聊音乐与美食",
+            "minFood": 1,
+            "maxFood": 1,
+            "msg": "奶龙分给你 +{n} 份小零食。"
+          }
+        ]
+      },
+      "quest": {
+        "id": "q_whl_music",
+        "title": "投喂音乐学院三花「琴弦」",
+        "desc": "投喂一次 020音乐学院楼前 的三花「琴弦」。",
+        "targetHint": "投喂 三花「琴弦」",
+        "targetAnchor": "三花「琴弦」",
+        "rewardFood": 4,
+        "type": "feed_cat",
+        "targetCats": [
+          "whl_cat_2"
+        ]
+      }
+    },
+    {
+      "id": "npc_whl_zhang",
+      "name": "咕咕嘎嘎 · 张謇雕塑旁",
+      "memeId": "gugugaga",
+      "pos": [
+        38,
+        135
+      ],
+      "spotName": "张謇雕塑旁",
+      "roleSpec": {
+        "role": "校史员咕咕嘎嘎",
+        "shirt": "#498276",
+        "pants": "#2d3742",
+        "hair": "#241e1c",
+        "prop": "book",
+        "greeting": "“嘎！张謇先生是扬大办学的先贤，去雕塑前打个卡，听听文汇路的校史吧！”",
+        "actions": [
+          {
+            "label": "讲讲张謇办学",
+            "minFood": 1,
+            "maxFood": 1,
+            "msg": "咕咕嘎嘎递给你 +{n} 份猫粮。"
+          }
+        ]
+      },
+      "quest": {
+        "id": "q_whl_zhangjian",
+        "title": "打卡张謇雕塑",
+        "desc": "前往并点击或走近「张謇雕塑」完成打卡。",
+        "targetHint": "前往 张謇雕塑",
+        "targetAnchor": "张謇雕塑",
+        "rewardFood": 4,
+        "type": "visit_name",
+        "targetNames": [
+          "张謇雕塑"
         ]
       }
     }

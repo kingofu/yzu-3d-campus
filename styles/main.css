@@ -932,13 +932,17 @@ body.导览已收起 .近身互动提示 {
   padding: 4px 6px;
   border-radius: var(--微圆角);
   background: rgba(255, 255, 255, 0.52);
-  border-left: 2px solid var(--强边);
 }
 
 .宠物手记条.已解锁 {
   color: var(--墨色);
   background: var(--青瓷淡底);
-  border-left-color: var(--青瓷主色);
+}
+
+/* 暗夜主题：未解锁手记条目原本是浅灰底+淡墨字，在深色面板上对比度不足；改为深底+次墨字 */
+body.暗夜主题 .宠物手记条:not(.已解锁) {
+  color: var(--次墨);
+  background: rgba(255, 255, 255, 0.06);
 }
 
 .性格微标 {
@@ -3430,4 +3434,178 @@ body.暗夜主题 .小猫精灵图 {
   color: var(--次墨);
   line-height: 1.45;
   min-height: 18px;
+}
+
+
+/* ========== 校区总目录首页（无 ?campus= 直链时显示；后台同时预热上次校区） ========== */
+html.直链模式 #校区首页 { display: none !important; }
+
+#校区首页 {
+  position: fixed;
+  inset: 0;
+  z-index: 70;
+  display: flex;
+  overflow-y: auto;
+  color: var(--墨色);
+  font-family: var(--无衬线);
+  background:
+    radial-gradient(1200px 600px at 12% -8%, rgba(31, 94, 83, 0.16), transparent 62%),
+    radial-gradient(900px 520px at 96% 108%, rgba(176, 122, 42, 0.12), transparent 60%),
+    #dce4df;
+  opacity: 1;
+  transition: opacity 0.32s ease;
+}
+body.暗夜主题 #校区首页 {
+  background:
+    radial-gradient(1200px 600px at 12% -8%, rgba(58, 148, 134, 0.18), transparent 62%),
+    radial-gradient(900px 520px at 96% 108%, rgba(224, 118, 90, 0.10), transparent 60%),
+    #0d1420;
+}
+#校区首页.已隐藏 { opacity: 0; pointer-events: none; }
+
+.校选底纹 {
+  position: fixed;
+  inset: 0;
+  pointer-events: none;
+  opacity: 0.5;
+  background-image:
+    linear-gradient(rgba(31, 94, 83, 0.05) 1px, transparent 1px),
+    linear-gradient(90deg, rgba(31, 94, 83, 0.05) 1px, transparent 1px);
+  background-size: 44px 44px;
+  -webkit-mask-image: radial-gradient(ellipse at 50% 30%, #000 0%, transparent 78%);
+  mask-image: radial-gradient(ellipse at 50% 30%, #000 0%, transparent 78%);
+}
+.校选页 {
+  position: relative;
+  z-index: 1;
+  width: 100%;
+  max-width: 1180px;
+  margin: 0 auto;
+  padding: 26px 28px 34px;
+  min-height: 100%;
+  display: flex;
+  flex-direction: column;
+}
+.校选顶栏 { display: flex; align-items: center; justify-content: space-between; gap: 16px; }
+.校选品牌 { display: flex; align-items: center; gap: 11px; }
+.校选校徽 { width: 38px; height: 38px; color: var(--青瓷主色); flex: none; }
+.校选品牌文字 { display: flex; flex-direction: column; line-height: 1.15; }
+.校选品牌文字 strong { font-family: var(--衬线体); font-size: 21px; letter-spacing: 0.08em; }
+.校选品牌文字 span { font-size: 10px; letter-spacing: 0.26em; color: var(--淡墨); margin-top: 3px; }
+
+.校选标题 {
+  margin: 34px 0 22px;
+  font-family: var(--衬线体);
+  font-weight: 600;
+  font-size: clamp(26px, 3.4vw, 38px);
+  letter-spacing: 0.04em;
+  line-height: 1.25;
+}
+.校选标题 em { font-style: normal; color: var(--青瓷主色); }
+
+.校选网格 { display: grid; grid-template-columns: repeat(3, 1fr); gap: 16px; }
+@media (max-width: 1080px) { .校选网格 { grid-template-columns: repeat(2, 1fr); } }
+@media (max-width: 700px) { .校选网格 { grid-template-columns: 1fr; } }
+
+.校选卡 {
+  position: relative;
+  appearance: none;
+  cursor: pointer;
+  text-align: left;
+  font-family: inherit;
+  color: inherit;
+  background: var(--纸白表面);
+  border: 1px solid var(--细线);
+  border-radius: var(--圆角);
+  box-shadow: var(--轻影);
+  padding: 18px 18px 0;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  min-height: 178px;
+  transition: transform 0.18s ease, box-shadow 0.18s ease, border-color 0.18s ease, opacity 0.25s ease;
+}
+.校选卡:hover { transform: translateY(-3px); border-color: var(--accent); box-shadow: 0 14px 32px rgba(18, 28, 26, 0.16); }
+.校选卡:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.校选卡.淡化 { opacity: 0.3; pointer-events: none; filter: saturate(0.6); }
+.校选卡.选中 { border-color: var(--accent); box-shadow: 0 16px 36px rgba(18, 28, 26, 0.18); }
+
+.校选卡头 { display: flex; align-items: flex-start; justify-content: space-between; gap: 10px; }
+.校选编号 { font-family: var(--等宽体); font-size: 10.5px; letter-spacing: 0.16em; color: var(--淡墨); }
+.校选编号 b { color: var(--accent); font-weight: 700; }
+.校选主题签 {
+  font-size: 10.5px;
+  line-height: 1.4;
+  padding: 3px 8px;
+  border-radius: var(--微圆角);
+  color: var(--accent);
+  background: var(--accent-soft);
+  border: 1px solid var(--accent-line);
+  white-space: nowrap;
+}
+.校选名 { margin: 14px 0 2px; font-family: var(--衬线体); font-weight: 600; font-size: 24px; letter-spacing: 0.04em; }
+.校选副题 { font-size: 12px; color: var(--次墨); letter-spacing: 0.06em; }
+.校选标签行 { margin: 14px 0 0; display: flex; flex-wrap: wrap; gap: 5px; }
+.校选小签 {
+  font-size: 10.5px;
+  line-height: 1.5;
+  padding: 2px 7px;
+  border-radius: 999px;
+  color: var(--次墨);
+  background: var(--次表面);
+  border: 1px solid var(--细线);
+  white-space: nowrap;
+}
+.校选统计行 {
+  margin-top: auto;
+  padding: 12px 0;
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 10px;
+  font-size: 11px;
+  color: var(--淡墨);
+}
+.校选进入 { font-size: 12px; font-weight: 600; color: var(--accent); display: inline-flex; align-items: center; gap: 4px; transition: gap 0.15s ease; }
+.校选卡:hover .校选进入 { gap: 8px; }
+
+.校选色带 { position: absolute; left: 0; right: 0; bottom: 0; height: 3px; background: var(--accent); opacity: 0.55; transition: opacity 0.2s ease; }
+.校选卡:hover .校选色带 { opacity: 1; }
+.校选卡进度 {
+  position: absolute;
+  left: 0;
+  bottom: 0;
+  height: 3px;
+  width: 0%;
+  background: var(--accent);
+  opacity: 0;
+  transition: width 0.35s ease, opacity 0.2s ease;
+}
+.校选卡.载入中 .校选卡进度 { opacity: 1; }
+.校选卡.载入中 .校选色带 { opacity: 0.15; }
+.校选卡.载入中 .校选进入 { visibility: hidden; }
+.校选卡状态 {
+  position: absolute;
+  right: 18px;
+  bottom: 12px;
+  text-align: right;
+  font-size: 11.5px;
+  color: var(--accent);
+  font-weight: 600;
+  letter-spacing: 0.02em;
+  opacity: 0;
+  transform: translateY(4px);
+  transition: opacity 0.2s ease, transform 0.2s ease;
+}
+.校选卡.载入中 .校选卡状态 { opacity: 1; transform: translateY(0); }
+.校选上次标 {
+  position: absolute;
+  top: 0;
+  right: 0;
+  font-size: 10px;
+  color: #fff;
+  background: var(--accent);
+  padding: 3px 9px 3px 10px;
+  border-bottom-left-radius: var(--微圆角);
+  letter-spacing: 0.06em;
 }

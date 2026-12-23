@@ -4718,6 +4718,9 @@ function addSpecialLandmarks(group, data, pickables) {
         center: { x: item.位置[0], y: 2.5, z: item.位置[1] },
         topY: 6.0,
         span: 24,
+        // 估算：镜头拉近到 24m / 高 9m，避免默认 48m 远景里长廊棚架挡住东侧奶蛙
+        focusDist: 24,
+        focusHeight: 9,
       };
       pickables.push(anchor);
       group.add(anchor);

@@ -3806,32 +3806,33 @@
   "委托配置": [
     {
       "id": "npc_jyb_med",
-      "name": "周学姐 · 医学院综合楼",
+      "name": "咕咕嘎嘎 · 医学院综合楼",
+      "memeId": "gugugaga",
       "pos": [
         44,
         -77
       ],
       "spotName": "019医学院综合楼西口",
       "roleSpec": {
-        "role": "医学生周学姐",
+        "role": "信使咕咕嘎嘎",
         "shirt": "#ffffff",
         "pants": "#2c343d",
         "hair": "#1f1e1d",
         "prop": "book",
-        "greeting": "“系统解剖学复习完啦！能帮我把这份校友手记送到南门吗？送到后过街切去江阳路南校区就会自动解锁南北双倍联动徽章！”",
+        "greeting": "“嘎！系统解剖学复习完啦！能帮我把这份手记送到南门吗？送到后过街切去江阳路南校区就会自动解锁南北双倍联动徽章！”",
         "actions": [
           {
             "label": "交流期末复习",
             "minFood": 1,
             "maxFood": 2,
-            "msg": "学姐分享了一张解剖助记卡并塞给你 +{n} 份猫粮！"
+            "msg": "咕咕嘎嘎分享了一张解剖助记卡并塞给你 +{n} 份猫粮！"
           }
         ]
       },
       "quest": {
         "id": "q_jyb_cross_mail",
         "title": "南北信使：把实验手记送到南门",
-        "desc": "携带周学姐的托付信函前往江阳路北校区「南门」（随后切换至江阳路南校区参观水利大楼即可自动结算南北守望者徽章）。",
+        "desc": "携带咕咕嘎嘎的托付信函前往江阳路北校区「南门」（随后切换至江阳路南校区参观水利大楼即可自动结算南北守望者徽章）。",
         "targetHint": "前往 南门",
         "targetAnchor": "南门",
         "rewardFood": 4,
@@ -3844,25 +3845,64 @@
     },
     {
       "id": "npc_jyb_canteen",
-      "name": "王同学 · 038食堂",
+      "name": "奶龙 · 038食堂",
+      "memeId": "nailong",
       "pos": [
         -92,
         -196
       ],
       "spotName": "038食堂南门",
       "roleSpec": {
-        "role": "干饭王同学",
+        "role": "干饭奶龙",
         "shirt": "#e8a248",
         "pants": "#343b42",
         "hair": "#262321",
         "prop": "bag",
-        "greeting": "“刚在食堂买了两瓶扬大黄桃酸奶！去 017图书馆 自习的话帮我占个靠窗位好不啦？”",
+        "greeting": "“刚在食堂买了两瓶扬大黄桃酸奶！门口那只大橘「饭团」盯着我的袋子半天了，帮我喂它一次吧！”",
         "actions": [
           {
             "label": "聊聊食堂酸奶",
             "minFood": 1,
             "maxFood": 1,
-            "msg": "同学分给你 +{n} 份投喂小零食。"
+            "msg": "奶龙分给你 +{n} 份投喂小零食。"
+          }
+        ]
+      },
+      "quest": {
+        "id": "q_jyb_fantuan",
+        "title": "投喂食堂大橘「饭团」",
+        "desc": "投喂一次 038食堂 门口的大橘「饭团」。",
+        "targetHint": "投喂 大橘「饭团」",
+        "targetAnchor": "大橘「饭团」",
+        "rewardFood": 4,
+        "type": "feed_cat",
+        "targetCats": [
+          "jyb_cat_3"
+        ]
+      }
+    },
+    {
+      "id": "npc_jyb_lib",
+      "name": "妙脆角猫 · 017图书馆",
+      "memeId": "miaocuijiao",
+      "pos": [
+        124,
+        -86
+      ],
+      "spotName": "017图书馆门前",
+      "roleSpec": {
+        "role": "护猫社妙脆角猫",
+        "shirt": "#c98a2b",
+        "pants": "#3a3128",
+        "hair": "#2a2018",
+        "prop": "bag",
+        "greeting": "“去 017图书馆 自习的话帮我占个靠窗位好不啦？顺便在馆前打个卡！”",
+        "actions": [
+          {
+            "label": "交流占座心得",
+            "minFood": 1,
+            "maxFood": 1,
+            "msg": "妙脆角猫抖抖耳朵，分给你 +{n} 份猫粮。"
           }
         ]
       },
@@ -3876,6 +3916,82 @@
         "type": "visit_name",
         "targetNames": [
           "017图书馆"
+        ]
+      }
+    },
+    {
+      "id": "npc_jyb_gate",
+      "name": "刀盾狗 · 北门",
+      "memeId": "daodungou",
+      "pos": [
+        -30,
+        -242
+      ],
+      "spotName": "北门中轴入口",
+      "roleSpec": {
+        "role": "北门守卫刀盾狗",
+        "shirt": "#8a6a3a",
+        "pants": "#3a3f46",
+        "hair": "#2a2622",
+        "prop": "none",
+        "greeting": "“北门中轴一路通到底，去北门口打个卡，就算陪我站过岗了！”",
+        "actions": [
+          {
+            "label": "听守卫讲校门",
+            "minFood": 1,
+            "maxFood": 1,
+            "msg": "刀盾狗递给你 +{n} 份猫粮。"
+          }
+        ]
+      },
+      "quest": {
+        "id": "q_jyb_gate",
+        "title": "北门值守打卡",
+        "desc": "前往北门中轴入口，点击或走近「北门」完成打卡。",
+        "targetHint": "前往 北门",
+        "targetAnchor": "北门",
+        "rewardFood": 4,
+        "type": "visit_name",
+        "targetNames": [
+          "北门"
+        ]
+      }
+    },
+    {
+      "id": "npc_jyb_yao",
+      "name": "奶蛙 · 医学院南坪",
+      "memeId": "naiwa",
+      "pos": [
+        98,
+        -58
+      ],
+      "spotName": "019医学院综合楼南坪",
+      "roleSpec": {
+        "role": "向导奶蛙",
+        "shirt": "#6f8a4a",
+        "pants": "#3a4032",
+        "hair": "#2a2622",
+        "prop": "book",
+        "greeting": "“医学院南坪那只三花叫「药丸」，一到课间就出来巡逻，帮我喂它一次吧！”",
+        "actions": [
+          {
+            "label": "请教医学冷知识",
+            "minFood": 1,
+            "maxFood": 1,
+            "msg": "奶蛙慢吞吞递给你 +{n} 份小零食。"
+          }
+        ]
+      },
+      "quest": {
+        "id": "q_jyb_yaowan",
+        "title": "投喂医学院三花「药丸」",
+        "desc": "投喂一次 019医学院综合楼 南坪的三花「药丸」。",
+        "targetHint": "投喂 三花「药丸」",
+        "targetAnchor": "三花「药丸」",
+        "rewardFood": 4,
+        "type": "feed_cat",
+        "targetCats": [
+          "jyb_cat_1"
         ]
       }
     }

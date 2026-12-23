@@ -4647,25 +4647,26 @@
   "委托配置": [
     {
       "id": "npc_jyn_hydro",
-      "name": "张师兄 · 水工试验大厅",
+      "name": "刀盾狗 · 水工试验大厅",
+      "memeId": "daodungou",
       "pos": [
         -132,
         -142
       ],
       "spotName": "021水工试验大厅西南侧",
       "roleSpec": {
-        "role": "水院张师兄",
+        "role": "水工守卫刀盾狗",
         "shirt": "#3b6ea5",
         "pants": "#2c343d",
         "hair": "#1f1e1d",
         "prop": "book",
-        "greeting": "“我们江阳南校就是原江苏水利专科学校！快去 022水利行政楼 参观一圈——要是从江阳北带了校友手记过来，点一下行政楼就能立刻结算南北守望者联动徽章！”",
+        "greeting": "“我们江阳南校就是原江苏水利专科学校！快去 022水利行政楼 参观一圈——要是从江阳北带了手记过来，点一下行政楼就能立刻结算南北守望者联动徽章！”",
         "actions": [
           {
             "label": "聊聊水工实验",
             "minFood": 1,
             "maxFood": 2,
-            "msg": "师兄讲了一段水工槽故事并递给你 +{n} 份猫粮！"
+            "msg": "刀盾狗讲了一段水工槽故事并递给你 +{n} 份猫粮！"
           }
         ]
       },
@@ -4684,14 +4685,15 @@
     },
     {
       "id": "npc_jyn_art",
-      "name": "林同学 · 美术学院设计楼",
+      "name": "妙脆角猫 · 美术学院设计楼",
+      "memeId": "miaocuijiao",
       "pos": [
         -286,
         -142
       ],
       "spotName": "017美术学院设计楼门前",
       "roleSpec": {
-        "role": "美院林同学",
+        "role": "护猫社妙脆角猫",
         "shirt": "#c95b42",
         "pants": "#343b42",
         "hair": "#262321",
@@ -4702,7 +4704,7 @@
             "label": "看看写生画夹",
             "minFood": 1,
             "maxFood": 1,
-            "msg": "林同学送你 +{n} 份猫粮！"
+            "msg": "妙脆角猫送你 +{n} 份猫粮！"
           }
         ]
       },
@@ -4716,6 +4718,120 @@
         "type": "feed_cat",
         "targetCats": [
           "jyn_cat_1"
+        ]
+      }
+    },
+    {
+      "id": "npc_jyn_canteen",
+      "name": "奶龙 · 036食堂",
+      "memeId": "nailong",
+      "pos": [
+        -241,
+        108
+      ],
+      "spotName": "036食堂东门口",
+      "roleSpec": {
+        "role": "食堂打卡奶龙",
+        "shirt": "#e8a248",
+        "pants": "#343b42",
+        "hair": "#262321",
+        "prop": "bag",
+        "greeting": "“036食堂的饭菜香隔着半条路都闻得到！去食堂门口打个卡，回头告诉我今天有什么好吃的！”",
+        "actions": [
+          {
+            "label": "聊聊今日菜单",
+            "minFood": 1,
+            "maxFood": 1,
+            "msg": "奶龙分给你 +{n} 份小零食。"
+          }
+        ]
+      },
+      "quest": {
+        "id": "q_jyn_canteen",
+        "title": "打卡 036食堂",
+        "desc": "前往并点击或走近「036食堂」完成打卡。",
+        "targetHint": "前往 036食堂",
+        "targetAnchor": "036食堂",
+        "rewardFood": 4,
+        "type": "visit_name",
+        "targetNames": [
+          "036食堂"
+        ]
+      }
+    },
+    {
+      "id": "npc_jyn_pavilion",
+      "name": "咕咕嘎嘎 · 湖心亭",
+      "memeId": "gugugaga",
+      "pos": [
+        -125.7,
+        7
+      ],
+      "spotName": "湖心花园亲水平台",
+      "roleSpec": {
+        "role": "湖畔摄影咕咕嘎嘎",
+        "shirt": "#2b82a8",
+        "pants": "#343b42",
+        "hair": "#262321",
+        "prop": "book",
+        "greeting": "“嘎！湖心亭倒映在水面上，是江阳南最好出片的地方！去湖心亭打个卡吧！”",
+        "actions": [
+          {
+            "label": "看看湖景照片",
+            "minFood": 1,
+            "maxFood": 1,
+            "msg": "咕咕嘎嘎送你 +{n} 份猫粮。"
+          }
+        ]
+      },
+      "quest": {
+        "id": "q_jyn_pavilion",
+        "title": "打卡湖心亭",
+        "desc": "前往湖心花园，点击或走近「湖心亭」完成打卡。",
+        "targetHint": "前往 湖心亭",
+        "targetAnchor": "湖心亭",
+        "rewardFood": 4,
+        "type": "visit_name",
+        "targetNames": [
+          "湖心亭"
+        ]
+      }
+    },
+    {
+      "id": "npc_jyn_gate",
+      "name": "奶蛙 · 北门",
+      "memeId": "naiwa",
+      "pos": [
+        -290,
+        -290
+      ],
+      "spotName": "北门与老教学楼前广场",
+      "roleSpec": {
+        "role": "校门向导奶蛙",
+        "shirt": "#6f8a4a",
+        "pants": "#3a4032",
+        "hair": "#2a2622",
+        "prop": "book",
+        "greeting": "“北门旁就是老教学楼，去北门口打个卡再进校逛逛吧！”",
+        "actions": [
+          {
+            "label": "请教校园路线",
+            "minFood": 1,
+            "maxFood": 1,
+            "msg": "奶蛙递给你 +{n} 份小零食。"
+          }
+        ]
+      },
+      "quest": {
+        "id": "q_jyn_gate",
+        "title": "北门与老教学楼打卡",
+        "desc": "前往北门与老教学楼前广场，点击或走近「北门」完成打卡。",
+        "targetHint": "前往 北门",
+        "targetAnchor": "北门",
+        "rewardFood": 4,
+        "type": "visit_name",
+        "targetNames": [
+          "北门"
         ]
       }
     }

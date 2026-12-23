@@ -6,6 +6,10 @@
   <title>扬州大学 3D 漫游</title>
   <script async src="//s1.hdslb.com/bfs/seed/toy/app/sdk/toy-sdk.js"></script>
   <link rel="stylesheet" href="./styles/main.css">
+  <script>
+    // 带 ?campus= 直链时跳过校区总目录首页，直接进入该校区（探针/分享链接沿用）
+    if (new URLSearchParams(window.location.search).has('campus')) document.documentElement.classList.add('直链模式');
+  </script>
   <script type="importmap">
     {
       "imports": {
@@ -15,6 +19,27 @@
   </script>
 </head>
 <body>
+  <!-- 校区总目录首页：无 ?campus= 直链时显示，后台同时预热上次/默认校区 -->
+  <section id="校区首页" class="校区首页" aria-label="校区总目录">
+    <div class="校选底纹" aria-hidden="true"></div>
+    <div class="校选页">
+      <header class="校选顶栏">
+        <div class="校选品牌">
+          <svg class="校徽印章 校选校徽" viewBox="0 0 28 28" aria-hidden="true">
+            <rect x="2" y="2" width="24" height="24" rx="2" fill="none" stroke="currentColor" stroke-width="1.5"/>
+            <path d="M7 11.5 L14 7 L21 11.5 M8.5 11.5 V20 M19.5 11.5 V20 M6 20 H22 M14 11.5 V20" fill="none" stroke="currentColor" stroke-width="1.35" stroke-linecap="square"/>
+          </svg>
+          <div class="校选品牌文字">
+            <strong>扬州大学</strong>
+            <span>3D CAMPUS ATLAS</span>
+          </div>
+        </div>
+      </header>
+      <h1 class="校选标题">选择一座校区，<em>开始漫游</em></h1>
+      <div id="校区首页网格" class="校选网格" role="group" aria-label="校区列表"></div>
+    </div>
+  </section>
+
   <div id="场景容器"></div>
   <div id="悬停提示" class="悬停提示" hidden></div>
 

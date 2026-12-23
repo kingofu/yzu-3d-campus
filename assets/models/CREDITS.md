@@ -1,6 +1,6 @@
 # 资产来源与许可（CC0 1.0 / CC-BY 3.0 / CC BY 4.0；人物与淡水鱼为预处理/程序化网格）
 
-本目录保留的本地静态 GLB 为：**Quaternius 低模人物 11 套（含 3 个共用动画库）**、**Low Poly Brazil Props Kit 街景道具 6 件**、**Polyfork 既有动物模型 2 个**。  
+本目录保留的本地静态 GLB 为：**Quaternius 低模人物 11 套（含 3 个共用动画库）**、**Low Poly Brazil Props Kit 街景道具 6 件**、**Polyfork 既有动物模型 2 个**、**梗人物固定 NPC 5 个（`meme/`，图生 3D 减面）**。  
 `assets/hdri/qwantani_afternoon_puresky_1k.hdr` 为 Poly Haven CC0 HDRI（见第 4 节）。  
 电瓶车与淡水鱼已改为运行时程序化几何/配色（`src/scooters.js`、`src/campus-assets.js`），不再使用外部电瓶车 GLB；写实道具与 Rocketbox 写实人物已按评审撤除（不保留文件与许可依赖）。  
 所有文件均为本地静态资源，无外网运行时依赖；开发期原始下载文件保留在开发目录 `_diag/raw_assets/`，不进入发布目录。  
@@ -79,12 +79,24 @@ https://github.com/kayquer/kit-props-brasil-lowpoly （许可：CC0 1.0，仓库
 
 > HDRI 合计 **1,086,770 B（约 1.04 MiB）**；原始 1K `.hdr` 同时保留在 `_diag/raw_assets/third/`。许可 CC0 1.0 无需署名（以上为来源记录）。
 
+### 5. 梗人物固定 NPC 模型（`meme/`，5 个，图生 3D + 减面）
+
+| 文件 | 角色 | 面数 | 发布大小 | 来源 |
+| :--- | :--- | ---: | ---: | :--- |
+| `meme/miaocuijiao.glb` | 妙脆角猫 | 20,000 | 638,000 B | 参考图经 Hunyuan 图生 3D（原 40k 面），`_diag/glb_decimate.py` 减面 + 贴图 1024 JPEG |
+| `meme/gugugaga.glb` | 咕咕嘎嘎 | 20,000 | 867,380 B | 同上 |
+| `meme/daodungou.glb` | 刀盾狗（补耳版参考图） | 20,000 | 793,868 B | 同上 |
+| `meme/nailong.glb` | 奶龙 | 20,000 | 647,192 B | 同上 |
+| `meme/naiwa.glb` | 奶蛙 | 22,982 | 897,272 B | 用户提供 46 万面 GLB（pygltflib 导出），减面 + 贴图 1024 JPEG（保留 UV 接缝边界） |
+
+> 5 个模型均为**静态单网格单材质**（无骨骼、无动画、无表情形变），运行时仅做整体待机浮动/移动弹跳；参考图为网络梗图（`_diag/meme_refs/`、`searched-images/`，仅开发期参照，不同步发布目录）。角色形象源自 2026 年网络热梗（妙脆角猫 / 咕咕嘎嘎 / 刀盾狗 / 奶龙为商业 IP，仅作校园玩梗内部演示；如对外发布请替换为原创造型）。
+
 ## 外部数据服务
 
 - **扬州实时天气**：由 [Open-Meteo](https://open-meteo.com/) 免费天气 API 提供（`api.open-meteo.com`，无需 API Key），实时天气数据结构基于 WMO 天气码；Open-Meteo 数据采用 **CC BY 4.0** 许可，本项目在天气选项与相关文档中注明来源「扬州实时天气 · Open-Meteo」。仅发送扬州坐标（32.393°N, 119.413°E）请求，不上传任何用户数据；请求失败/离线时自动回退本地缓存或手动天气。
 
 ## 体积汇总
 
-- 外部模型 GLB 共 **23 个**：`assets/models/` 下 9,507,886 B（人物 14 个 5,926,652 B、动物 3 个 3,507,308 B、街景道具 6 个 63,092 B；另含 CREDITS/LICENSE 文本）；HDRI 1 个 **1,086,770 B**；`assets/textures/` 既有纹理约 0.29 MiB。
-- `assets/` 累计资源约 **10.39 MiB（≤15 MB 发布预算）**。淡水鱼与电瓶车为程序化几何，无额外文件；写实道具/Rocketbox 人物与旧电瓶车 GLB 已移除。
+- 外部模型 GLB 共 **27 个**：`assets/models/` 下 12,471,540 B（人物 14 个 5,926,652 B、梗人物 5 个 3,843,708 B、动物 3 个 3,507,308 B、街景道具 6 个 63,092 B；另含 CREDITS/LICENSE 文本）；HDRI 1 个 **1,086,770 B**；`assets/textures/` 既有纹理约 0.29 MiB。
+- `assets/` 累计资源约 **13.23 MiB（≤15 MB 发布预算）**。淡水鱼与电瓶车为程序化几何，无额外文件；写实道具/Rocketbox 人物与旧电瓶车 GLB 已移除。
 - 全部为本地静态资源；原始下载包与开发期预处理脚本（`scripts/process_campus_assets.py`、`scripts/process_people_assets.py`）不进入发布目录。

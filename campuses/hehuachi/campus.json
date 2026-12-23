@@ -2933,25 +2933,26 @@
   "委托配置": [
     {
       "id": "npc_hhc_ding",
-      "name": "陈同学 · 逸夫图书馆",
+      "name": "咕咕嘎嘎 · 逸夫图书馆",
+      "memeId": "gugugaga",
       "pos": [
         224,
         -190
       ],
       "spotName": "002逸夫图书馆广场",
       "roleSpec": {
-        "role": "考研陈同学",
+        "role": "图书馆咕咕嘎嘎",
         "shirt": "#3b6ea5",
         "pants": "#2c343d",
         "hair": "#1f1e1d",
         "prop": "book",
-        "greeting": "“高数复习完来铜鼎转一圈吸吸欧气吧！顺便去 005教学主楼 帮我占个自习位？”",
+        "greeting": "“嘎！高数复习完来铜鼎转一圈吸吸欧气吧！顺便去 005教学主楼 帮我占个自习位？”",
         "actions": [
           {
             "label": "交流期末玄学",
             "minFood": 1,
             "maxFood": 2,
-            "msg": "聊了聊铜鼎祈福玄学，获赠 +{n} 份投喂零食！"
+            "msg": "咕咕嘎嘎拍拍翅膀，送你 +{n} 份投喂零食！"
           }
         ]
       },
@@ -2970,25 +2971,26 @@
     },
     {
       "id": "npc_hhc_canteen",
-      "name": "李学长 · 中心食堂",
+      "name": "奶龙 · 中心食堂",
+      "memeId": "nailong",
       "pos": [
         -235,
         62
       ],
       "spotName": "016中心食堂东侧",
       "roleSpec": {
-        "role": "干饭李学长",
+        "role": "干饭奶龙",
         "shirt": "#d97842",
         "pants": "#343b42",
         "hair": "#262321",
         "prop": "bag",
-        "greeting": "“刚喝完一瓶扬大茉莉花酸奶！中心食堂跟体育馆那片超热闹，顺便喂喂奶牛「干饭王」吧？”",
+        "greeting": "“刚喝完一瓶扬大茉莉花酸奶！中心食堂门口那只奶牛「干饭王」还饿着，帮我去喂它一口吧？”",
         "actions": [
           {
             "label": "聊聊食堂美食",
             "minFood": 1,
             "maxFood": 1,
-            "msg": "学长塞给你 +{n} 份投喂小零食。"
+            "msg": "奶龙分给你 +{n} 份投喂小零食。"
           }
         ]
       },
@@ -3002,6 +3004,120 @@
         "type": "feed_cat",
         "targetCats": [
           "hhc_cat_3"
+        ]
+      }
+    },
+    {
+      "id": "npc_hhc_cat",
+      "name": "妙脆角猫 · 图书馆铜鼎",
+      "memeId": "miaocuijiao",
+      "pos": [
+        200,
+        -180
+      ],
+      "spotName": "铜鼎@图书馆北侧",
+      "roleSpec": {
+        "role": "护猫社妙脆角猫",
+        "shirt": "#c98a2b",
+        "pants": "#3a3128",
+        "hair": "#2a2018",
+        "prop": "bag",
+        "greeting": "“喵！铜鼎边上那只大橘「鼎宝」天天守着鼎脚晒太阳，帮我喂它一次吧！”",
+        "actions": [
+          {
+            "label": "交流护猫心得",
+            "minFood": 1,
+            "maxFood": 1,
+            "msg": "妙脆角猫蹭了蹭你的手，叼来 +{n} 份猫粮。"
+          }
+        ]
+      },
+      "quest": {
+        "id": "q_hhc_dingbao",
+        "title": "投喂铜鼎大橘「鼎宝」",
+        "desc": "投喂一次图书馆铜鼎旁的大橘「鼎宝」。",
+        "targetHint": "投喂 大橘「鼎宝」",
+        "targetAnchor": "大橘「鼎宝」",
+        "rewardFood": 4,
+        "type": "feed_cat",
+        "targetCats": [
+          "hhc_cat_1"
+        ]
+      }
+    },
+    {
+      "id": "npc_hhc_gate",
+      "name": "刀盾狗 · 北门",
+      "memeId": "daodungou",
+      "pos": [
+        171,
+        -246
+      ],
+      "spotName": "北门中心广场",
+      "roleSpec": {
+        "role": "北门守卫刀盾狗",
+        "shirt": "#8a6a3a",
+        "pants": "#3a3f46",
+        "hair": "#2a2622",
+        "prop": "none",
+        "greeting": "“北门就是荷花池的门面！去门口站一站、看一眼门楼，就算帮我把岗啦！”",
+        "actions": [
+          {
+            "label": "听守卫讲校门",
+            "minFood": 1,
+            "maxFood": 1,
+            "msg": "刀盾狗把盾一横，抛给你 +{n} 份猫粮。"
+          }
+        ]
+      },
+      "quest": {
+        "id": "q_hhc_gate",
+        "title": "北门值守打卡",
+        "desc": "前往北门中心广场，点击或走近「北门」完成打卡。",
+        "targetHint": "前往 北门",
+        "targetAnchor": "北门",
+        "rewardFood": 4,
+        "type": "visit_name",
+        "targetNames": [
+          "北门"
+        ]
+      }
+    },
+    {
+      "id": "npc_hhc_stone",
+      "name": "奶蛙 · 东门校训石",
+      "memeId": "naiwa",
+      "pos": [
+        346,
+        -104
+      ],
+      "spotName": "东门校训石旁",
+      "roleSpec": {
+        "role": "校训讲解员奶蛙",
+        "shirt": "#6f8a4a",
+        "pants": "#3a4032",
+        "hair": "#2a2622",
+        "prop": "book",
+        "greeting": "“坚苦自立四个字就刻在东门校训石上，去合个影打个卡吧！”",
+        "actions": [
+          {
+            "label": "请教校训故事",
+            "minFood": 1,
+            "maxFood": 1,
+            "msg": "奶蛙慢吞吞地递给你 +{n} 份小零食。"
+          }
+        ]
+      },
+      "quest": {
+        "id": "q_hhc_stone",
+        "title": "打卡东门校训石",
+        "desc": "前往东门内侧，点击或走近「扬大校训石」完成打卡。",
+        "targetHint": "前往 扬大校训石",
+        "targetAnchor": "扬大校训石",
+        "rewardFood": 4,
+        "type": "visit_name",
+        "targetNames": [
+          "扬大校训石"
         ]
       }
     }

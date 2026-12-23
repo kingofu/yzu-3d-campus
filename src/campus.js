@@ -210,7 +210,7 @@ export async function createCampus(scene, data, bounds, onProgress = null, optio
 
   function update(elapsed, camera, dt = 0.016, playerPos = null, isFirstPerson = false) {
     env.update(elapsed, playerPos || camera?.position || null, dt);
-    life.update(dt, elapsed, playerPos);
+    life.update(dt, elapsed, playerPos, camera?.position || null);
     assets.update(elapsed, camera, dt);
     // 人视漫步与战斗模式下自动隐藏空中 3D 悬浮铭牌，保持画面纯净不遮挡雕像与建筑；鸟瞰模式正常显示
     labelGroup.visible = labelsEnabled && !isFirstPerson;
