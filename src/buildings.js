@@ -618,8 +618,8 @@ export async function buildBuildings(parentGroup, data, heroBuilders = {}) {
         heroRes = heroBuilders.buildShouxiGym(bGroup, ring, obb, mats, darkPortalMat, stoneBump);
         heroTopY = 14.5;
       } else if (bName.includes('025食堂')) {
-        heroRes = heroBuilders.buildShouxiCanteen(bGroup, ring, mats, darkPortalMat, stoneBump);
-        heroTopY = 14.5;
+        heroRes = heroBuilders.buildShouxiCanteen(bGroup, ring, obb, mats, darkPortalMat, stoneBump);
+        heroTopY = 14.8;
       } else if (bName.includes('043东苑餐厅')) {
         heroRes = heroBuilders.buildShouxiDongyuanCanteen(bGroup, ring, obb, mats, darkPortalMat, stoneBump);
         heroTopY = 10.5;

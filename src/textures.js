@@ -1015,11 +1015,13 @@ export function getSignTexture(text = '扬州大学', style = 'granite_gold') {
   const key = `sign:${text}:${style}`;
   if (textureCache.has(key)) return textureCache.get(key);
   const canvas = document.createElement('canvas');
-  const isVert = style === 'vertical_gold' || style === 'vertical_black_gold' || style === 'vertical_stone_black' || style === 'transparent_gold_vert' || style === 'transparent_dark_vert';
+  const isVert = style === 'vertical_gold' || style === 'vertical_black_gold' || style === 'vertical_stone_black' || style === 'transparent_gold_vert' || style === 'transparent_dark_vert' || style === 'vertical_yzu_canteen';
   const isSquare = style === 'yzu_emblem' || style === 'square_green_gold';
   const isGateRelief = style === 'gate_gold_relief' || style === 'gate_gold_extrude';
-  canvas.width = isSquare ? 256 : isVert ? 128 : isGateRelief ? 1024 : 512;
-  canvas.height = isSquare ? 256 : isVert ? 384 : isGateRelief ? 256 : 128;
+  const isTallCanteen = style === 'vertical_yzu_canteen';
+  const isRedAwning = style === 'red_canteen_awning';
+  canvas.width = isSquare ? 256 : isTallCanteen ? 256 : isVert ? 128 : isGateRelief ? 1024 : 512;
+  canvas.height = isSquare ? 256 : isTallCanteen ? 1024 : isVert ? 384 : isGateRelief ? 256 : isRedAwning ? 160 : 128;
   const ctx = canvas.getContext('2d');
 
   if (style === 'gate_gold_relief' || style === 'gate_gold_extrude') {
@@ -1317,6 +1319,73 @@ export function getSignTexture(text = '扬州大学', style = 'granite_gold') {
     ctx.fillStyle = '#a82824';
     ctx.font = 'bold 64px "Microsoft YaHei", "Arial", sans-serif';
     ctx.fillText(numTxt || '001', splitX + (canvas.width - splitX) * 0.5, 66, canvas.width - splitX - 20);
+  } else if (style === 'vertical_yzu_canteen') {
+    // 瘦西湖 025食堂东北转角竖挂招牌：浅薄荷白底 + 右侧翠绿竖条 + 扬大校徽与“瘦西湖校区学生餐厅”
+    const W = canvas.width;
+    const H = canvas.height;
+    ctx.fillStyle = '#dcece3';
+    ctx.fillRect(0, 0, W, H);
+    ctx.fillStyle = '#0e7a52';
+    ctx.fillRect(W - 32, 0, 32, H);
+    ctx.strokeStyle = '#739485';
+    ctx.lineWidth = 4;
+    ctx.strokeRect(2, 2, W - 4, H - 4);
+    const cx = (W - 32) * 0.5;
+    // 顶部圆形简化校徽
+    ctx.save();
+    ctx.strokeStyle = '#0c6b48';
+    ctx.lineWidth = 7;
+    ctx.beginPath();
+    ctx.arc(cx, 74, 34, 0, Math.PI * 2);
+    ctx.stroke();
+    ctx.lineWidth = 4;
+    ctx.beginPath();
+    ctx.arc(cx, 74, 21, Math.PI * 0.15, Math.PI * 0.85);
+    ctx.stroke();
+    ctx.fillStyle = '#0c6b48';
+    ctx.beginPath();
+    ctx.arc(cx, 66, 9, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.restore();
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillStyle = '#0c6244';
+    ctx.font = 'bold 28px "KaiTi", "STKaiti", "Microsoft YaHei", sans-serif';
+    ctx.fillText('扬州大学', cx, 134, W - 48);
+    ctx.font = '11px "Arial", sans-serif';
+    ctx.fillStyle = '#2d6e55';
+    ctx.fillText('YANGZHOU UNIVERSITY', cx, 158, W - 48);
+    const chars = [...String(text || '瘦西湖校区学生餐厅').replace(/\s+/g, '')];
+    const topY = 196;
+    const availH = H - topY - 40;
+    const step = availH / Math.max(1, chars.length);
+    ctx.font = `bold ${Math.min(78, Math.floor(step * 0.78))}px "Microsoft YaHei", "SimHei", sans-serif`;
+    ctx.fillStyle = '#0b5c3f';
+    chars.forEach((ch, idx) => {
+      ctx.fillText(ch, cx, topY + step * (idx + 0.5));
+    });
+  } else if (style === 'red_canteen_awning') {
+    // 瘦西湖 025食堂东立面北室外梯红棚招牌（如“皇歌餐饮|瘦西湖餐厅”）
+    const W = canvas.width;
+    const H = canvas.height;
+    ctx.fillStyle = '#a42026';
+    ctx.fillRect(0, 0, W, H);
+    ctx.strokeStyle = 'rgba(255,255,255,0.52)';
+    ctx.lineWidth = 5;
+    ctx.strokeRect(8, 8, W - 16, H - 16);
+    const lines = String(text || '皇歌餐饮|瘦西湖餐厅').split('|');
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillStyle = '#f8f5ef';
+    if (lines.length >= 2) {
+      ctx.font = 'bold 62px "Microsoft YaHei", "SimHei", sans-serif';
+      ctx.fillText(lines[0].trim(), W * 0.5, H * 0.34, W - 40);
+      ctx.font = 'bold 50px "Microsoft YaHei", "SimHei", sans-serif';
+      ctx.fillText(lines[1].trim(), W * 0.5, H * 0.72, W - 40);
+    } else {
+      ctx.font = 'bold 64px "Microsoft YaHei", "SimHei", sans-serif';
+      ctx.fillText(lines[0].trim(), W * 0.5, H * 0.52, W - 40);
+    }
   } else if (style === 'vertical_gold') {
     const chars = [...String(text || '扬州大学')];
     ctx.fillStyle = '#b48a3e';
@@ -1392,6 +1461,32 @@ export function getGraniteTexture(tone = 'red') {
   }
 
   const tex = configureTexture(canvas, { repeatX: 2, repeatY: 2, srgb: true });
+  textureCache.set(key, tex);
+  return tex;
+}
+
+// 粗颗粒水洗花岗岩（用于江阳路北雕塑鼓座与风帆基座，强化近景椒盐骨料颗粒感）
+export function getCoarseGraniteTexture() {
+  const key = 'jyb:coarse_granite_v1';
+  if (textureCache.has(key)) return textureCache.get(key);
+  const canvas = document.createElement('canvas');
+  canvas.width = 256;
+  canvas.height = 256;
+  const ctx = canvas.getContext('2d');
+  ctx.fillStyle = '#99968e';
+  ctx.fillRect(0, 0, 256, 256);
+  const rand = makeSeededRand(20261224);
+  for (let i = 0; i < 2400; i += 1) {
+    const x = rand() * 256;
+    const y = rand() * 256;
+    const r = 1.1 + rand() * 2.4;
+    const pick = rand();
+    ctx.fillStyle = pick < 0.36 ? '#414446' : pick < 0.68 ? '#6d6b64' : pick < 0.90 ? '#d8d4ca' : '#aba69a';
+    ctx.beginPath();
+    ctx.ellipse(x, y, r, r * (0.68 + rand() * 0.45), rand() * Math.PI, 0, Math.PI * 2);
+    ctx.fill();
+  }
+  const tex = configureTexture(canvas, { repeatX: 2.5, repeatY: 1.0, srgb: true });
   textureCache.set(key, tex);
   return tex;
 }
@@ -1908,5 +2003,545 @@ export function getSoftGlowTexture() {
   tex.wrapS = THREE.ClampToEdgeWrapping;
   tex.wrapT = THREE.ClampToEdgeWrapping;
   textureCache.set('softGlow', tex);
+  return tex;
+}
+
+// 确定性伪随机（用于江阳路北雕塑马赛克拼片与鹅卵石铺装贴图）
+function makeSeededRand(seedInit = 20261223) {
+  let s = seedInit >>> 0;
+  return () => {
+    s = (s * 1664525 + 1013904223) >>> 0;
+    return s / 4294967296;
+  };
+}
+
+// 碎瓷片马赛克填缝叠加（trencadís 釉面陶瓷块明暗微扰与浅灰填缝）
+function drawMosaicOverlay(ctx, size, cellStep, rand, groutAlpha = 0.46) {
+  ctx.save();
+  for (let y = 0; y < size; y += cellStep) {
+    for (let x = 0; x < size; x += cellStep) {
+      const jx = (rand() - 0.5) * cellStep * 0.28;
+      const jy = (rand() - 0.5) * cellStep * 0.28;
+      const w = cellStep * (0.86 + rand() * 0.22);
+      const h = cellStep * (0.86 + rand() * 0.22);
+      const bright = rand() > 0.5;
+      ctx.fillStyle = bright
+        ? `rgba(255,255,255,${(0.03 + rand() * 0.08).toFixed(3)})`
+        : `rgba(18,22,26,${(0.03 + rand() * 0.09).toFixed(3)})`;
+      ctx.fillRect(x + jx, y + jy, w, h);
+    }
+  }
+  ctx.strokeStyle = `rgba(218,220,214,${groutAlpha})`;
+  ctx.lineWidth = Math.max(1.0, cellStep * 0.09);
+  for (let g = 0; g <= size; g += cellStep) {
+    ctx.beginPath();
+    for (let t = 0; t <= size; t += cellStep * 2) {
+      const off = (rand() - 0.5) * cellStep * 0.22;
+      if (t === 0) ctx.moveTo(g + off, t);
+      else ctx.lineTo(g + off, t);
+    }
+    ctx.stroke();
+    ctx.beginPath();
+    for (let t = 0; t <= size; t += cellStep * 2) {
+      const off = (rand() - 0.5) * cellStep * 0.22;
+      if (t === 0) ctx.moveTo(t, g + off);
+      else ctx.lineTo(t, g + off);
+    }
+    ctx.stroke();
+  }
+  ctx.restore();
+}
+
+// 江阳路北小广场：巨型彩色马赛克直角三角风帆碑纹理（对照 PANO_20261223_085237.jpg & IMG_20261223_085340.jpg）
+// 画布按真实宽高比 4.50 : 8.30（640 × 1180）绘制，保证 5 枚分裂圆 1:1 正圆、碎瓷片正方不拉长。
+// UV 约定：u=0 东侧 90° 竖直直角边，u=1 西侧底角尖端；v=0 底边，v=1 顶角尖端（Canvas y 向下翻转）。
+export function getJybMosaicSailTexture() {
+  const key = 'jyb:mosaic_sail_v2';
+  if (textureCache.has(key)) return textureCache.get(key);
+  const W = 640;
+  const H = 1180;
+  const canvas = document.createElement('canvas');
+  canvas.width = W;
+  canvas.height = H;
+  const ctx = canvas.getContext('2d');
+  const px = (u) => u * W;
+  const py = (v) => (1 - v) * H;
+  const poly = (pts, fill) => {
+    ctx.fillStyle = fill;
+    ctx.beginPath();
+    pts.forEach(([u, v], i) => {
+      if (i === 0) ctx.moveTo(px(u), py(v));
+      else ctx.lineTo(px(u), py(v));
+    });
+    ctx.closePath();
+    ctx.fill();
+  };
+  // 按像素等径画正圆（rPx 以画布宽度 W 归一化，xy 均按同一像素半径绘制）
+  const splitCircle = (u, v, rU, cA, cB, mode = 'lr') => {
+    const cx = px(u);
+    const cy = py(v);
+    const r = rU * W;
+    ctx.save();
+    ctx.beginPath();
+    ctx.arc(cx, cy, r, 0, Math.PI * 2);
+    ctx.clip();
+    if (mode === 'lr') {
+      ctx.fillStyle = cA;
+      ctx.fillRect(cx - r, cy - r, r, r * 2);
+      ctx.fillStyle = cB;
+      ctx.fillRect(cx, cy - r, r, r * 2);
+    } else if (mode === 'quad') {
+      ctx.fillStyle = cA;
+      ctx.fillRect(cx - r, cy - r, r, r);
+      ctx.fillRect(cx, cy, r, r);
+      ctx.fillStyle = cB;
+      ctx.fillRect(cx, cy - r, r, r);
+      ctx.fillRect(cx - r, cy, r, r);
+    } else if (mode === 'diag') {
+      ctx.fillStyle = cA;
+      ctx.fillRect(cx - r, cy - r, r * 2, r * 2);
+      ctx.fillStyle = cB;
+      ctx.beginPath();
+      ctx.moveTo(cx - r, cy + r);
+      ctx.lineTo(cx + r, cy + r);
+      ctx.lineTo(cx + r, cy - r);
+      ctx.closePath();
+      ctx.fill();
+    }
+    ctx.restore();
+  };
+
+  const RED = '#a8342c';
+  const BLUE = '#244a96';
+  const GOLD = '#d6aa2e';
+  const ORANGE = '#d97c2b';
+  const PALE = '#c6d1cc';
+  const SAGE = '#98aba2';
+  const CHAR = '#252729';
+  const GREEN = '#2a573a';
+
+  ctx.fillStyle = PALE;
+  ctx.fillRect(0, 0, W, H);
+
+  // 底层大区块 v = 0.00..0.19
+  poly([[0, 0], [0.34, 0], [0.34, 0.19], [0, 0.19]], RED);
+  poly([[0.34, 0], [0.66, 0], [0.63, 0.19], [0.34, 0.19]], BLUE);
+  poly([[0.66, 0], [1.05, 0], [1.05, 0.22], [0.63, 0.19]], GOLD);
+  poly([[0.62, 0], [0.66, 0], [0.64, 0.19], [0.61, 0.19]], PALE);
+
+  // 中下细横带 v = 0.19..0.265
+  poly([[0, 0.19], [0.14, 0.19], [0.14, 0.265], [0, 0.265]], CHAR);
+  poly([[0.14, 0.19], [0.34, 0.19], [0.34, 0.232], [0.14, 0.232]], '#c89a40');
+  poly([[0.14, 0.232], [0.34, 0.232], [0.34, 0.265], [0.14, 0.265]], '#b6c0ba');
+  poly([[0.34, 0.19], [0.62, 0.19], [0.62, 0.232], [0.34, 0.232]], ORANGE);
+  poly([[0.34, 0.232], [0.62, 0.232], [0.62, 0.265], [0.34, 0.265]], SAGE);
+  poly([[0.62, 0.19], [0.95, 0.19], [0.95, 0.232], [0.62, 0.232]], CHAR);
+  poly([[0.62, 0.232], [0.95, 0.232], [0.95, 0.265], [0.62, 0.265]], GREEN);
+
+  // 中部斜线强切割视觉主区 v = 0.265..0.61（对照 085340 动态斜三角蓝/红/黄构成）
+  poly([[0, 0.265], [0.18, 0.265], [0.02, 0.42], [0, 0.36]], GOLD);
+  poly([[0, 0.36], [0.09, 0.38], [0.17, 0.61], [0, 0.61]], RED);
+  poly([[0.12, 0.265], [0.34, 0.265], [0.34, 0.61], [0.08, 0.61]], BLUE);
+  poly([[0.34, 0.265], [0.62, 0.265], [0.46, 0.61], [0.34, 0.61]], RED);
+  poly([[0.58, 0.265], [0.95, 0.265], [0.95, 0.38], [0.54, 0.38]], '#b5c5c0');
+  poly([[0.52, 0.38], [0.95, 0.38], [0.95, 0.58], [0.42, 0.58]], GOLD);
+  poly([[0.39, 0.57], [0.95, 0.57], [0.95, 0.625], [0.35, 0.625]], '#2d5e48');
+
+  // 上部衔接区 v = 0.61..0.70
+  poly([[0, 0.61], [0.25, 0.61], [0.10, 0.70], [0, 0.70]], GOLD);
+  poly([[0.09, 0.61], [0.29, 0.61], [0.22, 0.70], [0.02, 0.70]], RED);
+  poly([[0.22, 0.61], [0.95, 0.61], [0.95, 0.70], [0.15, 0.70]], '#b8c6c2');
+
+  // 上部蓝红斜分 v = 0.70..0.84
+  poly([[0, 0.70], [0.34, 0.70], [0.04, 0.84], [0, 0.84]], BLUE);
+  poly([[0.12, 0.70], [0.55, 0.70], [0.55, 0.84], [0.01, 0.84]], RED);
+
+  // 尖顶条带 v = 0.84..1.00
+  poly([[0, 0.84], [0.45, 0.84], [0.45, 0.89], [0, 0.89]], GOLD);
+  poly([[0, 0.89], [0.45, 0.89], [0.45, 0.95], [0, 0.95]], RED);
+  poly([[0, 0.95], [0.45, 0.95], [0.45, 1.0], [0, 1.0]], '#b3bfc0');
+
+  // 5 枚 1:1 正圆分裂圆
+  splitCircle(0.34, 0.095, 0.088, '#cfd6d4', RED, 'lr');
+  splitCircle(0.34, 0.232, 0.068, RED, '#cfd6d4', 'quad');
+  splitCircle(0.34, 0.370, 0.086, RED, PALE, 'lr');
+  splitCircle(0.34, 0.490, 0.086, RED, PALE, 'lr');
+  splitCircle(0.11, 0.768, 0.062, RED, PALE, 'diag');
+
+  // 细腻碎瓷片马赛克叠加与浅灰柔和填缝（方砖比例，避免粗黑卫浴砖感）
+  const rand = makeSeededRand(20261223);
+  const cell = 10;
+  ctx.save();
+  for (let y = 0; y < H; y += cell) {
+    for (let x = 0; x < W; x += cell) {
+      const bright = rand() > 0.5;
+      ctx.fillStyle = bright
+        ? `rgba(255,255,255,${(0.03 + rand() * 0.09).toFixed(3)})`
+        : `rgba(18,22,26,${(0.03 + rand() * 0.09).toFixed(3)})`;
+      ctx.fillRect(x, y, cell, cell);
+    }
+  }
+  ctx.strokeStyle = 'rgba(222,224,218,0.34)';
+  ctx.lineWidth = 0.9;
+  for (let gx = 0; gx <= W; gx += cell) {
+    ctx.beginPath();
+    ctx.moveTo(gx, 0);
+    ctx.lineTo(gx, H);
+    ctx.stroke();
+  }
+  for (let gy = 0; gy <= H; gy += cell) {
+    ctx.beginPath();
+    ctx.moveTo(0, gy);
+    ctx.lineTo(W, gy);
+    ctx.stroke();
+  }
+  ctx.restore();
+
+  const tex = configureTexture(canvas, { repeatX: 1, repeatY: 1, srgb: true });
+  tex.wrapS = THREE.ClampToEdgeWrapping;
+  tex.wrapT = THREE.ClampToEdgeWrapping;
+  textureCache.set(key, tex);
+  return tex;
+}
+
+// 江阳路北小广场：5 座外围小型马赛克雕塑专用贴图（按真实几何宽高比建画布，杜绝圆点压扁）
+export function getJybSatelliteMosaicTexture(variant = 'ne_tall') {
+  const key = `jyb:sat_mosaic_v2:${variant}`;
+  if (textureCache.has(key)) return textureCache.get(key);
+  const dims = {
+    ne_tall: [512, 576],
+    ne_low: [768, 320],
+    se_pyr: [512, 460],
+    south_bw: [768, 480],
+    west_fin: [600, 420],
+  };
+  const [W, H] = dims[variant] || [512, 512];
+  const canvas = document.createElement('canvas');
+  canvas.width = W;
+  canvas.height = H;
+  const ctx = canvas.getContext('2d');
+  const px = (u) => u * W;
+  const py = (v) => (1 - v) * H;
+  const poly = (pts, fill) => {
+    ctx.fillStyle = fill;
+    ctx.beginPath();
+    pts.forEach(([u, v], i) => {
+      if (i === 0) ctx.moveTo(px(u), py(v));
+      else ctx.lineTo(px(u), py(v));
+    });
+    ctx.closePath();
+    ctx.fill();
+  };
+  const splitDot = (u, v, rU, cA, cB) => {
+    const cx = px(u);
+    const cy = py(v);
+    const r = rU * Math.min(W, H);
+    ctx.save();
+    ctx.beginPath();
+    ctx.arc(cx, cy, r, 0, Math.PI * 2);
+    ctx.clip();
+    ctx.fillStyle = cA;
+    ctx.fillRect(cx - r, cy - r, r, r * 2);
+    ctx.fillStyle = cB;
+    ctx.fillRect(cx, cy - r, r, r * 2);
+    ctx.restore();
+  };
+
+  if (variant === 'ne_tall') {
+    ctx.fillStyle = '#2d7d4a';
+    ctx.fillRect(0, 0, W, H);
+    poly([[0, 0], [0.36, 0], [0.22, 0.34], [0, 0.34]], '#d9b42c');
+    poly([[0, 0.34], [1, 0.34], [1, 0.42], [0, 0.42]], '#244a96');
+    poly([[0.12, 0.42], [0.92, 0.42], [0.5, 0.80]], '#e0b730');
+    poly([[0, 0.42], [0.46, 0.82], [0, 1]], '#244a96');
+    poly([[0.46, 0.72], [1, 0.42], [1, 1], [0.46, 1]], '#b6392e');
+    splitDot(0.32, 0.56, 0.11, '#b6392e', '#ebe9e1');
+  } else if (variant === 'ne_low') {
+    ctx.fillStyle = '#234c9a';
+    ctx.fillRect(0, 0, W, H);
+    poly([[0, 0], [0.45, 0], [0.22, 0.42], [0, 0.42]], '#a62f2a');
+    poly([[0.45, 0], [1, 0], [1, 0.32], [0.22, 0.42]], '#234c9a');
+    poly([[0, 0.42], [0.95, 0.28], [0.75, 0.62], [0, 0.62]], '#e0b730');
+    poly([[0, 0.62], [0.72, 0.62], [0.35, 0.88], [0, 0.88]], '#b6392e');
+    poly([[0, 0.88], [1, 0.30], [1, 1], [0, 1]], '#e4e2d8');
+    splitDot(0.28, 0.50, 0.15, '#222428', '#efede7');
+  } else if (variant === 'se_pyr') {
+    ctx.fillStyle = '#244a96';
+    ctx.fillRect(0, 0, W, H);
+    poly([[0, 0], [0.35, 0], [0.22, 0.42], [0, 0.38]], '#d8ad2e');
+    poly([[0.65, 0], [1, 0], [1, 0.40], [0.75, 0.36]], '#d8ad2e');
+    poly([[0.22, 0.38], [0.78, 0.36], [0.5, 0.88]], '#c4452d');
+    poly([[0, 0.68], [0.45, 0.62], [0.5, 1], [0, 1]], '#e4e2d8');
+    splitDot(0.5, 0.50, 0.11, '#d8ad2e', '#244a96');
+  } else if (variant === 'south_bw') {
+    const stripes = [
+      [0.0, 0.18, '#2b2d30'],
+      [0.18, 0.34, '#e6e4dc'],
+      [0.34, 0.52, '#2b2d30'],
+      [0.52, 0.68, '#e6e4dc'],
+      [0.68, 0.84, '#2b2d30'],
+      [0.84, 1.0, '#e6e4dc'],
+    ];
+    for (const [v0, v1, col] of stripes) {
+      poly([[0, v0], [1, v0 + 0.03], [1, v1 + 0.03], [0, v1]], col);
+    }
+    const dots = [
+      [0.14, 0.16, 0.095, '#e2b932'],
+      [0.42, 0.25, 0.088, '#b83a30'],
+      [0.66, 0.18, 0.078, '#2a54a0'],
+      [0.20, 0.44, 0.092, '#e2b932'],
+      [0.48, 0.48, 0.082, '#a2a7a4'],
+      [0.14, 0.68, 0.088, '#e2b932'],
+      [0.28, 0.80, 0.070, '#2a54a0'],
+    ];
+    for (const [u, v, rF, col] of dots) {
+      ctx.fillStyle = col;
+      ctx.beginPath();
+      ctx.arc(px(u), py(v), rF * H, 0, Math.PI * 2);
+      ctx.fill();
+    }
+  } else {
+    // west_fin：浅薄荷白宽边 + 风化灰绿/浅白/赭黄几何拼片
+    ctx.fillStyle = '#c7d5cc';
+    ctx.fillRect(0, 0, W, H);
+    poly([[0.10, 0.10], [0.88, 0.10], [0.82, 0.86], [0.10, 0.86]], '#6f8779');
+    poly([[0.10, 0.10], [0.55, 0.10], [0.35, 0.56], [0.10, 0.44]], '#d2d6d0');
+    poly([[0.36, 0.22], [0.82, 0.14], [0.68, 0.58]], '#bda76a');
+    poly([[0.16, 0.52], [0.68, 0.58], [0.50, 0.84], [0.16, 0.78]], '#8ea396');
+  }
+
+  const rand = makeSeededRand(variant.length * 997 + 131);
+  const cell = 10;
+  ctx.save();
+  for (let y = 0; y < H; y += cell) {
+    for (let x = 0; x < W; x += cell) {
+      ctx.fillStyle = rand() > 0.5
+        ? `rgba(255,255,255,${(0.02 + rand() * 0.07).toFixed(3)})`
+        : `rgba(18,22,26,${(0.02 + rand() * 0.07).toFixed(3)})`;
+      ctx.fillRect(x, y, cell, cell);
+    }
+  }
+  ctx.strokeStyle = 'rgba(220,222,216,0.28)';
+  ctx.lineWidth = 0.8;
+  for (let gx = 0; gx <= W; gx += cell) {
+    ctx.beginPath(); ctx.moveTo(gx, 0); ctx.lineTo(gx, H); ctx.stroke();
+  }
+  for (let gy = 0; gy <= H; gy += cell) {
+    ctx.beginPath(); ctx.moveTo(0, gy); ctx.lineTo(W, gy); ctx.stroke();
+  }
+  ctx.restore();
+  const tex = configureTexture(canvas, { repeatX: 1, repeatY: 1, srgb: true });
+  tex.wrapS = THREE.ClampToEdgeWrapping;
+  tex.wrapT = THREE.ClampToEdgeWrapping;
+  textureCache.set(key, tex);
+  return tex;
+}
+
+// 江阳路北小广场：细腻水洗杂色卵石地坪贴图（可平铺）
+export function getPebblePlazaTexture() {
+  const key = 'jyb:pebble_plaza_v2';
+  if (textureCache.has(key)) return textureCache.get(key);
+  const S = 512;
+  const canvas = document.createElement('canvas');
+  canvas.width = S;
+  canvas.height = S;
+  const ctx = canvas.getContext('2d');
+  ctx.fillStyle = '#8b8a83';
+  ctx.fillRect(0, 0, S, S);
+
+  const rand = makeSeededRand(77213);
+  const palette = ['#d4cfc2', '#b9ae98', '#a3a5a1', '#828582', '#656869', '#45484a', '#a1927a'];
+  for (let i = 0; i < 2400; i += 1) {
+    const cx = rand() * S;
+    const cy = rand() * S;
+    const rx = 2.2 + rand() * 3.0;
+    const ry = 1.9 + rand() * 2.5;
+    const ang = rand() * Math.PI;
+    const col = palette[Math.floor(rand() * palette.length)];
+    for (const ox of [-S, 0, S]) {
+      if (cx + ox + rx < 0 || cx + ox - rx > S) continue;
+      for (const oy of [-S, 0, S]) {
+        if (cy + oy + ry < 0 || cy + oy - ry > S) continue;
+        ctx.save();
+        ctx.translate(cx + ox, cy + oy);
+        ctx.rotate(ang);
+        ctx.fillStyle = col;
+        ctx.beginPath();
+        ctx.ellipse(0, 0, rx, ry, 0, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.fillStyle = 'rgba(255,255,255,0.16)';
+        ctx.beginPath();
+        ctx.ellipse(-rx * 0.28, -ry * 0.28, rx * 0.36, ry * 0.30, 0, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.restore();
+      }
+    }
+  }
+  const tex = configureTexture(canvas, { repeatX: 1, repeatY: 1, srgb: true });
+  textureCache.set(key, tex);
+  return tex;
+}
+
+// 江阳路北小广场：高分辨率圆角胶囊形深宝蓝池沿警示牌（透明圆角）
+export function getBluePoolWarningTexture(variant = 'water') {
+  const key = `jyb:pool_warn_v2:${variant}`;
+  if (textureCache.has(key)) return textureCache.get(key);
+  const W = 512;
+  const H = 256;
+  const canvas = document.createElement('canvas');
+  canvas.width = W;
+  canvas.height = H;
+  const ctx = canvas.getContext('2d');
+  ctx.clearRect(0, 0, W, H);
+
+  const drawRoundRect = (x, y, w, h, r) => {
+    ctx.beginPath();
+    ctx.moveTo(x + r, y);
+    ctx.arcTo(x + w, y, x + w, y + h, r);
+    ctx.arcTo(x + w, y + h, x, y + h, r);
+    ctx.arcTo(x, y + h, x, y, r);
+    ctx.arcTo(x, y, x + w, y, r);
+    ctx.closePath();
+  };
+  drawRoundRect(6, 6, W - 12, H - 12, 84);
+  ctx.fillStyle = '#154292';
+  ctx.fill();
+  ctx.strokeStyle = '#f5f8fc';
+  ctx.lineWidth = 10;
+  ctx.stroke();
+
+  ctx.save();
+  ctx.translate(108, 128);
+  ctx.fillStyle = '#f6f8fc';
+  ctx.beginPath();
+  ctx.arc(0, 0, 52, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.strokeStyle = '#c82a2a';
+  ctx.lineWidth = 14;
+  ctx.beginPath();
+  ctx.arc(0, 0, 44, 0, Math.PI * 2);
+  ctx.stroke();
+  ctx.beginPath();
+  ctx.moveTo(-30, -30);
+  ctx.lineTo(30, 30);
+  ctx.stroke();
+  ctx.restore();
+
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  ctx.fillStyle = '#ffffff';
+  ctx.font = 'bold 34px "Microsoft YaHei", sans-serif';
+  ctx.fillText('温馨提示', 318, 62);
+  ctx.font = 'bold 54px "Microsoft YaHei", "SimHei", sans-serif';
+  if (variant === 'pipe') {
+    ctx.fillText('水管易堵', 318, 128);
+    ctx.fillText('勿抛杂物', 318, 192);
+  } else {
+    ctx.fillText('景观水域', 318, 128);
+    ctx.fillText('请勿嬉水', 318, 192);
+  }
+
+  const tex = configureTexture(canvas, { repeatX: 1, repeatY: 1, srgb: true });
+  tex.wrapS = THREE.ClampToEdgeWrapping;
+  tex.wrapT = THREE.ClampToEdgeWrapping;
+  textureCache.set(key, tex);
+  return tex;
+}
+
+// 江阳路北小广场：深棕双腿草坪提示牌面板纹理
+export function getNoticeBoardSmallTexture() {
+  const key = 'jyb:notice_small_v1';
+  if (textureCache.has(key)) return textureCache.get(key);
+  const W = 256;
+  const H = 320;
+  const canvas = document.createElement('canvas');
+  canvas.width = W;
+  canvas.height = H;
+  const ctx = canvas.getContext('2d');
+  ctx.fillStyle = '#47362b';
+  ctx.fillRect(0, 0, W, H);
+  ctx.strokeStyle = '#c8bca6';
+  ctx.lineWidth = 4;
+  ctx.strokeRect(10, 10, W - 20, H - 20);
+  ctx.fillStyle = '#ebe4d6';
+  ctx.font = 'bold 30px "Microsoft YaHei", sans-serif';
+  ctx.textAlign = 'center';
+  ctx.fillText('温馨提示', W * 0.5, 62);
+  ctx.strokeStyle = '#a8967d';
+  ctx.lineWidth = 2;
+  ctx.beginPath(); ctx.moveTo(32, 82); ctx.lineTo(W - 32, 82); ctx.stroke();
+  ctx.font = '20px "Microsoft YaHei", sans-serif';
+  ctx.fillStyle = '#dfd7c6';
+  ['爱护校园绿化', '请勿踩踏草坪', '勿向水池抛物', '文明游园休憩'].forEach((line, i) => {
+    ctx.fillText(line, W * 0.5, 130 + i * 44);
+  });
+  const tex = configureTexture(canvas, { repeatX: 1, repeatY: 1, srgb: true });
+  tex.wrapS = THREE.ClampToEdgeWrapping;
+  tex.wrapT = THREE.ClampToEdgeWrapping;
+  textureCache.set(key, tex);
+  return tex;
+}
+
+// 江阳路北小广场：木栅栏水泵设备箱竖条木板纹理
+export function getWoodSlatBoxTexture() {
+  const key = 'jyb:wood_slat_box_v1';
+  if (textureCache.has(key)) return textureCache.get(key);
+  const S = 256;
+  const canvas = document.createElement('canvas');
+  canvas.width = S;
+  canvas.height = S;
+  const ctx = canvas.getContext('2d');
+  ctx.fillStyle = '#524231';
+  ctx.fillRect(0, 0, S, S);
+  const slats = 8;
+  const step = S / slats;
+  const rand = makeSeededRand(99104);
+  for (let i = 0; i < slats; i += 1) {
+    const shade = Math.round(145 + rand() * 32);
+    ctx.fillStyle = `rgb(${shade}, ${Math.round(shade * 0.80)}, ${Math.round(shade * 0.56)})`;
+    ctx.fillRect(i * step + 3, 0, step - 6, S);
+  }
+  const tex = configureTexture(canvas, { repeatX: 1, repeatY: 1, srgb: true });
+  textureCache.set(key, tex);
+  return tex;
+}
+
+// 瘦西湖 025食堂：平滑淡青绿/灰蓝建筑玻璃贴图（带柔和天空斜反光与极细银框，杜绝粗黑泳池砖感）
+export function getSmoothCanteenGlassTexture(tintHex = '#6d9b8b') {
+  const key = `sx:smooth_glass:${tintHex}`;
+  if (textureCache.has(key)) return textureCache.get(key);
+  const S = 256;
+  const canvas = document.createElement('canvas');
+  canvas.width = S;
+  canvas.height = S;
+  const ctx = canvas.getContext('2d');
+  const g = ctx.createLinearGradient(0, 0, S, S);
+  g.addColorStop(0.0, tintHex);
+  g.addColorStop(0.32, '#8fb4aa');
+  g.addColorStop(0.62, tintHex);
+  g.addColorStop(1.0, '#44635c');
+  ctx.fillStyle = g;
+  ctx.fillRect(0, 0, S, S);
+  // 柔和天空反光斜带
+  ctx.fillStyle = 'rgba(232,244,242,0.16)';
+  ctx.beginPath();
+  ctx.moveTo(S * 0.15, 0);
+  ctx.lineTo(S * 0.42, 0);
+  ctx.lineTo(0, S * 0.55);
+  ctx.lineTo(0, S * 0.25);
+  ctx.closePath();
+  ctx.fill();
+  // 极细银灰分割线
+  ctx.strokeStyle = 'rgba(220,226,224,0.38)';
+  ctx.lineWidth = 2;
+  ctx.strokeRect(1, 1, S - 2, S - 2);
+  ctx.beginPath();
+  ctx.moveTo(S * 0.5, 0); ctx.lineTo(S * 0.5, S);
+  ctx.moveTo(0, S * 0.5); ctx.lineTo(S, S * 0.5);
+  ctx.stroke();
+  const tex = configureTexture(canvas, { repeatX: 1, repeatY: 1, srgb: true });
+  tex.wrapS = THREE.ClampToEdgeWrapping;
+  tex.wrapT = THREE.ClampToEdgeWrapping;
+  textureCache.set(key, tex);
   return tex;
 }

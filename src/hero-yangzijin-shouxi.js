@@ -7,6 +7,7 @@ import {
   getFacadeTextures,
   getRoofTexture,
   getSkylightGridTexture,
+  getSmoothCanteenGlassTexture,
   getStoneTexture,
 } from './textures.js';
 import {
@@ -999,81 +1000,650 @@ export function buildShouxiGym(bGroup, ring, obb, mats, darkPortalMat, stoneBump
   return { bodyMesh: part.bodyMesh, highlightMeshes, extraWallMat: whiteWall };
 }
 
-// 7) 瘦西湖 025食堂（修正 180° 朝向与 14.9m 穿模：主入口朝正北 -Z + 标志性室外斜跑 2F 大台阶 + 灰白宽横带 + 东北淡绿玻璃楼梯间）
-export function buildShouxiCanteen(bGroup, ring, mats, darkPortalMat, stoneBump) {
-  const stripeWall = cloneFacadeMat(mats.wallMat, '#dfe2e0', { cellWidth: 2.2, coolRatio: 0.4 });
-  const bandGrayMat = getCachedSolidMat('#838a90', 0.80, 0.04);
-  const bandCreamMat = getCachedSolidMat('#ecebe4', 0.76, 0.04);
-  const stepRedMat = getCachedSolidMat('#9c4c3e', 0.86, 0.04);
-  const railSteelMat = getCachedSolidMat('#cfd6dc', 0.3, 0.72);
+// 7) 瘦西湖 025食堂（对照桌面 3 张东北/北立面实拍、官网 025食堂.jpg 东南角实拍及 2.5D 底图全角度精雕）
+export function buildShouxiCanteen(bGroup, ring, obb, mats, darkPortalMat, stoneBump) {
+  // 纯米白真石漆抹灰主墙（提升 PBR 漫反射明度，无不透明外墙自发光以保持黄昏/夜间自然明暗）
+  const creamWall = applyGroundContactAO(new THREE.MeshStandardMaterial({
+    map: getStoneTexture('#f2ede1'),
+    bumpMap: stoneBump,
+    bumpScale: 0.032,
+    roughness: 0.84,
+    metalness: 0.02,
+  }), 2.4, 0.72);
+  const plinthStoneMat = applyGroundContactAO(new THREE.MeshStandardMaterial({
+    map: getStoneTexture('#9ca0a4'),
+    bumpMap: stoneBump,
+    bumpScale: 0.055,
+    roughness: 0.86,
+    metalness: 0.04,
+  }), 2.0, 0.72);
+  const creamSolidMat = getCachedSolidMat('#f0ebe0', 0.78, 0.02);
+  const bandGrayMat = getCachedSolidMat('#b4b8bc', 0.80, 0.03);
+  const darkGrayFrameMat = getCachedSolidMat('#8e949a', 0.78, 0.04);
+  const blueAwningMat = getCachedSolidMat('#2464a8', 0.38, 0.24);
+  const blueRibMat = getCachedSolidMat('#1b4f86', 0.42, 0.28);
+  const whiteMullionMat = getCachedSolidMat('#eef0ea', 0.50, 0.14);
+  const darkMullionMat = getCachedSolidMat('#464c52', 0.48, 0.32);
+  const stepRedMat = getCachedSolidMat('#7c342b', 0.84, 0.04);
+  const concreteWallMat = getCachedSolidMat('#b0afa9', 0.88, 0.03);
+  const railSteelMat = getCachedSolidMat('#d2d9df', 0.26, 0.78);
+  const acUnitMat = getCachedSolidMat('#dadad3', 0.60, 0.16);
+  const redDoorFrameMat = getCachedSolidMat('#9c2a24', 0.48, 0.16);
+  const lobbyWallMat = new THREE.MeshStandardMaterial({
+    color: '#c6bfb0',
+    emissive: '#ffe6be',
+    emissiveIntensity: 0.18,
+    roughness: 0.86,
+  });
+  // 平顶灰蓝屋面接入全局降雪 uniform，冬季与其他屋顶保持一致积雪
+  const roofDeckMat = applyRoofSnow(new THREE.MeshStandardMaterial({
+    color: '#889aa8',
+    roughness: 0.84,
+    metalness: 0.06,
+  }), { blend: 0.92 });
+  const canopyGlassMat = new THREE.MeshStandardMaterial({
+    color: '#a8dcd4',
+    emissive: '#1e3c3c',
+    emissiveIntensity: 0.14,
+    transparent: true,
+    opacity: 0.68,
+    roughness: 0.08,
+    metalness: 0.28,
+    side: THREE.DoubleSide,
+  });
+  const northEntryGlassMat = new THREE.MeshStandardMaterial({
+    map: getSmoothCanteenGlassTexture('#6ca0a4'),
+    emissive: '#223a3e',
+    emissiveIntensity: 0.14,
+    roughness: 0.10,
+    metalness: 0.36,
+    envMapIntensity: 1.9,
+  });
+  const whiteGridGlassMat = new THREE.MeshStandardMaterial({
+    map: getSmoothCanteenGlassTexture('#6e979c'),
+    emissive: '#263c42',
+    emissiveIntensity: 0.12,
+    roughness: 0.10,
+    metalness: 0.36,
+    envMapIntensity: 1.85,
+  });
   const greenGlassMat = new THREE.MeshStandardMaterial({
-    map: getCurtainWallTexture('#5a9284'),
-    roughness: 0.14,
-    metalness: 0.42,
+    map: getSmoothCanteenGlassTexture('#689987'),
+    emissive: '#1e3a30',
+    emissiveIntensity: 0.12,
+    roughness: 0.10,
+    metalness: 0.38,
     envMapIntensity: 1.85,
   });
 
-  const part = createExtrudedPart(ring, null, 0.72, 11.2, { ...mats, wallMat: stripeWall });
+  const H = 11.4; // 估算：3 层主体含屋面女儿墙起算高度 11.4m
+  const part = createExtrudedPart(ring, null, 0.92, H, {
+    ...mats,
+    wallMat: creamWall,
+    plinthMat: plinthStoneMat,
+    roofCapMat: roofDeckMat,
+  });
   bGroup.add(part.plinthMesh, part.bodyMesh);
-  // 标志性宽幅灰/米白水平交替条带
-  bGroup.add(createPerimeterBand(ring, 3.6, 0.95, 0.42, bandGrayMat));
-  bGroup.add(createPerimeterBand(ring, 7.2, 0.95, 0.42, bandGrayMat));
-  bGroup.add(createPerimeterBand(ring, 10.95, 0.85, 0.5, bandCreamMat));
   const highlightMeshes = [part.bodyMesh];
 
-  // 正北 (-Z) 主入口（面向西2门主路与学生公寓，沿真实北墙边缘采样消除脱墙悬空）
-  const findNorthWallZ = (targetX, fallbackZ) => {
-    let bestZ = Infinity;
-    for (let i = 0; i < ring.length; i += 1) {
-      const [x1, z1] = ring[i];
-      const [x2, z2] = ring[(i + 1) % ring.length];
-      if ((x1 <= targetX && x2 >= targetX) || (x2 <= targetX && x1 >= targetX)) {
-        const span = x2 - x1;
-        const t = Math.abs(span) > 1e-4 ? (targetX - x1) / span : 0.5;
-        const z = z1 + (z2 - z1) * t;
-        if (z < bestZ) bestZ = z;
-      }
+  // 计算多边形外墙局部坐标系：原点在边中点，+Z 严格朝外，+X 为从外侧观察时的右向
+  let cxSum = 0;
+  let czSum = 0;
+  for (const [rx, rz] of ring) {
+    cxSum += rx;
+    czSum += rz;
+  }
+  const polyCx = cxSum / Math.max(1, ring.length);
+  const polyCz = czSum / Math.max(1, ring.length);
+  const edgeFrame = (i) => {
+    const [x1, z1] = ring[i % ring.length];
+    const [x2, z2] = ring[(i + 1) % ring.length];
+    const dx = x2 - x1;
+    const dz = z2 - z1;
+    const len = Math.hypot(dx, dz) || 1;
+    const mx = (x1 + x2) * 0.5;
+    const mz = (z1 + z2) * 0.5;
+    let nx = dz / len;
+    let nz = -dx / len;
+    if ((mx - polyCx) * nx + (mz - polyCz) * nz < 0) {
+      nx = -nx;
+      nz = -nz;
     }
-    return Number.isFinite(bestZ) ? bestZ : fallbackZ;
+    return { len, mx, mz, nx, nz, rotY: Math.atan2(nx, nz) };
   };
-  const northX = -199.0;
-  const northZ = findNorthWallZ(northX, 34.2);
-  // 1F 北向入口门廊与宽大开洞
-  const canopy = new THREE.Mesh(new THREE.BoxGeometry(15.6, 0.55, 3.6), bandCreamMat);
-  canopy.position.set(northX, 4.0, northZ - 1.5);
-  canopy.castShadow = true;
-  const door = new THREE.Mesh(new THREE.BoxGeometry(9.6, 3.2, 0.4), darkPortalMat);
-  door.position.set(northX, 1.8, northZ - 0.12);
-  bGroup.add(canopy, door);
-  for (const cx of [-6.8, -2.4, 2.4, 6.8]) {
-    const col = new THREE.Mesh(new THREE.BoxGeometry(0.48, 3.9, 0.48), bandGrayMat);
-    col.position.set(northX + cx, 1.95, northZ - 2.9);
-    col.castShadow = true;
-    bGroup.add(col);
+  const makeWallGrp = (frame) => {
+    const g = new THREE.Group();
+    g.position.set(frame.mx, 0, frame.mz);
+    g.rotation.y = frame.rotY;
+    bGroup.add(g);
+    return g;
+  };
+  const pushBox = (list, w, h, d, x, y, z, rx = 0, ry = 0, rz = 0) => {
+    const geo = new THREE.BoxGeometry(w, h, d);
+    if (rx) geo.rotateX(rx);
+    if (ry) geo.rotateY(ry);
+    if (rz) geo.rotateZ(rz);
+    geo.translate(x, y, z);
+    list.push(geo);
+  };
+  const flushGeo = (parent, list, mat, cast = false, recv = true) => {
+    if (!list.length) return null;
+    const m = new THREE.Mesh(mergeTexturedGeometries(list), mat);
+    m.castShadow = cast;
+    m.receiveShadow = recv;
+    parent.add(m);
+    return m;
+  };
+  const addWindowGrid = (parent, x, y, w, h, z, cols, rows, glassMat, mullionList, frameThick = 0.11) => {
+    const pane = new THREE.Mesh(new THREE.BoxGeometry(w, h, 0.10), glassMat);
+    pane.position.set(x, y, z);
+    parent.add(pane);
+    pushBox(mullionList, w + frameThick, frameThick, 0.18, x, y + h * 0.5, z + 0.03);
+    pushBox(mullionList, w + frameThick, frameThick, 0.18, x, y - h * 0.5, z + 0.03);
+    for (let c = 0; c <= cols; c += 1) {
+      pushBox(mullionList, frameThick * 0.65, h, 0.16, x - w * 0.5 + (w * c) / cols, y, z + 0.03);
+    }
+    for (let r = 1; r < rows; r += 1) {
+      pushBox(mullionList, w, frameThick * 0.58, 0.15, x, y - h * 0.5 + (h * r) / rows, z + 0.03);
+    }
+  };
+  // 陡倾深蓝波纹雨棚（对照 7347...png & 791a...webp，~56° 倾角 + 竖向瓦楞筋）
+  const addBlueAwning = (parent, x, yTop, w, drop = 1.48, zBase = 0.10) => {
+    const aGrp = new THREE.Group();
+    aGrp.position.set(x, yTop, zBase);
+    const pitch = 1.00;
+    const panel = new THREE.Mesh(new THREE.BoxGeometry(w, 0.12, drop), blueAwningMat);
+    panel.position.set(0, -drop * 0.42, drop * 0.28);
+    panel.rotation.x = pitch;
+    panel.castShadow = true;
+    aGrp.add(panel);
+    const ribGeos = [];
+    const ribs = Math.max(5, Math.floor(w / 0.55));
+    for (let ri = 1; ri < ribs; ri += 1) {
+      const rx = -w * 0.5 + (w * ri) / ribs;
+      pushBox(ribGeos, 0.055, 0.18, drop * 0.98, rx, -drop * 0.42, drop * 0.30, pitch);
+    }
+    flushGeo(aGrp, ribGeos, blueRibMat);
+    const capGeo = new THREE.BoxGeometry(0.08, 0.14, drop);
+    const capL = new THREE.Mesh(capGeo, creamSolidMat);
+    capL.position.set(-w * 0.5, -drop * 0.42, drop * 0.28);
+    capL.rotation.x = pitch;
+    const capR = new THREE.Mesh(capGeo, creamSolidMat);
+    capR.position.set(w * 0.5, -drop * 0.42, drop * 0.28);
+    capR.rotation.x = pitch;
+    aGrp.add(capL, capR);
+    parent.add(aGrp);
+  };
+
+  // 全楼统一米白女儿墙压顶与顶沿深灰装饰细带
+  bGroup.add(createPerimeterBand(ring, H - 0.05, 0.65, 0.48, creamSolidMat));
+  bGroup.add(createPerimeterBand(ring, 10.86, 0.34, 0.22, darkGrayFrameMat));
+
+  const fNorthMain = edgeFrame(0);
+  const fNeStep = edgeFrame(1);
+  const fNeNorth = edgeFrame(2);
+  const fEast = edgeFrame(3);
+  const fSouth = edgeFrame(4);
+  const fSwEast = edgeFrame(5);
+  const fSwSouth = edgeFrame(6);
+  const fSwWest = edgeFrame(7);
+
+  // =========================================================================
+  // 1) 东北凸出翼北面（Edge 2，11.66m：竖挂校徽餐厅牌 + 陡倾蓝波纹雨棚 + 5列白格大窗）
+  // =========================================================================
+  {
+    const g = makeWallGrp(fNeNorth);
+    const L = fNeNorth.len;
+    const hw = L * 0.5;
+    const mWhite = [];
+    const mGray = [];
+    const mDark = [];
+    const mCream = [];
+    const mAc = [];
+
+    // 东北翼略高女儿墙冠状（匹配 7347...png，同样覆雪）
+    const crownWall = new THREE.Mesh(new THREE.BoxGeometry(L + 0.36, 0.86, 12.2), creamSolidMat);
+    crownWall.position.set(0, H + 0.38, -6.05);
+    crownWall.castShadow = true;
+    crownWall.receiveShadow = true;
+    const crownTop = new THREE.Mesh(new THREE.BoxGeometry(L + 0.42, 0.08, 12.26), roofDeckMat);
+    crownTop.position.set(0, H + 0.85, -6.05);
+    crownTop.receiveShadow = true;
+    g.add(crownWall, crownTop);
+    highlightMeshes.push(crownWall);
+    pushBox(mDark, L + 0.44, 0.32, 0.24, 0, 10.95, 0.14);
+
+    // 1F 浅灰大框柱 + 门楣横梁 + 米白凹进底墙
+    pushBox(mDark, 1.10, 4.10, 0.44, -hw + 0.55, 2.05, 0.12);
+    pushBox(mDark, 1.10, 4.10, 0.44, hw - 0.55, 2.05, 0.12);
+    pushBox(mDark, L + 0.2, 0.68, 0.46, 0, 3.82, 0.14);
+    addWindowGrid(g, 0.1, 2.25, 1.75, 2.10, 0.06, 2, 3, whiteGridGlassMat, mWhite, 0.09);
+    addWindowGrid(g, 2.55, 2.25, 1.75, 2.10, 0.06, 2, 3, whiteGridGlassMat, mWhite, 0.09);
+    // 1F 贴墙浅绿金属门（平齐不外凸厚盒）
+    const sideDoor = new THREE.Mesh(new THREE.BoxGeometry(1.38, 2.30, 0.08), greenGlassMat);
+    sideDoor.position.set(-2.5, 1.50, 0.04);
+    const doorStep = new THREE.Mesh(new THREE.BoxGeometry(1.9, 0.30, 0.72), plinthStoneMat);
+    doorStep.position.set(-2.5, 0.15, 0.36);
+    g.add(sideDoor, doorStep);
+    pushBox(mAc, 0.78, 0.54, 0.34, 4.15, 1.85, 0.22);
+
+    // 2F 左右对称两扇窄窗；3F 5列白框大幕墙 + 陡倾深蓝波纹雨棚
+    pushBox(mCream, L + 0.1, 6.75, 0.14, 0, 7.55, 0.04);
+    addWindowGrid(g, -1.75, 5.45, 1.55, 1.85, 0.12, 2, 2, whiteGridGlassMat, mWhite, 0.09);
+    addWindowGrid(g, 2.15, 5.45, 1.55, 1.85, 0.12, 2, 2, whiteGridGlassMat, mWhite, 0.09);
+    addWindowGrid(g, 0.45, 8.60, 5.55, 3.40, 0.14, 5, 3, whiteGridGlassMat, mWhite, 0.10);
+    addBlueAwning(g, 0.45, 10.65, 4.65, 1.48, 0.14);
+
+    // 东北转角竖挂招牌（从外侧北向观察在左侧 -X 贴近东北角，延伸至顶沿深灰带下方）
+    const signBack = new THREE.Mesh(new THREE.BoxGeometry(1.66, 6.45, 0.14), darkGrayFrameMat);
+    signBack.position.set(-hw + 1.15, 7.52, 0.22);
+    signBack.castShadow = true;
+    const vSign = createSignMesh('瘦西湖校区学生餐厅', 'vertical_yzu_canteen', 1.56, 6.35, { transparent: false });
+    vSign.position.set(-hw + 1.15, 7.52, 0.31);
+    g.add(signBack, vSign);
+
+    flushGeo(g, mWhite, whiteMullionMat);
+    flushGeo(g, mGray, bandGrayMat);
+    flushGeo(g, mDark, darkGrayFrameMat, true);
+    flushGeo(g, mCream, creamSolidMat);
+    flushGeo(g, mAc, acUnitMat, true);
   }
 
-  // 标志性北立面室外斜跑大台阶（红砖踏步 + 不锈钢扶手，由西向东爬升直通 2F 露台）
-  for (let si = 0; si < 8; si += 1) {
-    const sh = 0.45 + si * 0.44;
-    const sx = northX - 18.0 + si * 1.15;
-    const stWallZ = findNorthWallZ(sx, northZ);
-    const st = new THREE.Mesh(new THREE.BoxGeometry(1.2, sh, 2.8), stepRedMat);
-    st.position.set(sx, sh * 0.5, stWallZ - 1.4);
-    st.castShadow = true;
-    st.receiveShadow = true;
-    bGroup.add(st);
+  // =========================================================================
+  // 2) 主北立面（Edge 0，45.70m：宽阔通高白格玻璃中庭 + 透明钢化玻璃雨棚主入口 + 西北灰带长翼）
+  // =========================================================================
+  {
+    const g = makeWallGrp(fNorthMain);
+    const L = fNorthMain.len;
+    const hw = L * 0.5;
+    const mWhite = [];
+    const mGray = [];
+    const mDark = [];
+    const mSteel = [];
+
+    // 右端紧邻东北折墙：宽幅 1F–3F 明亮白框玻璃中庭（9.2m）
+    addWindowGrid(g, -hw + 4.9, 6.00, 9.0, 9.85, 0.10, 7, 7, whiteGridGlassMat, mWhite, 0.11);
+
+    // 主北入口（浅色明亮门厅 + 红框双门 + 透明钢化玻璃拉杆雨棚）
+    const entX = -hw + 12.6;
+    const lobbyBack = new THREE.Mesh(new THREE.BoxGeometry(6.0, 3.55, 0.12), lobbyWallMat);
+    lobbyBack.position.set(entX, 2.05, 0.03);
+    const rFrame = new THREE.Mesh(new THREE.BoxGeometry(4.4, 2.85, 0.16), redDoorFrameMat);
+    rFrame.position.set(entX, 1.72, 0.10);
+    const rGlass = new THREE.Mesh(new THREE.BoxGeometry(3.55, 2.25, 0.19), northEntryGlassMat);
+    rGlass.position.set(entX, 1.72, 0.11);
+    const rMull = new THREE.Mesh(new THREE.BoxGeometry(0.14, 2.28, 0.22), redDoorFrameMat);
+    rMull.position.set(entX, 1.72, 0.12);
+    const entStep = new THREE.Mesh(new THREE.BoxGeometry(6.8, 0.34, 1.9), plinthStoneMat);
+    entStep.position.set(entX, 0.17, 0.95);
+    const canopy = new THREE.Mesh(new THREE.BoxGeometry(6.4, 0.10, 2.65), canopyGlassMat);
+    canopy.position.set(entX, 4.02, 1.32);
+    g.add(lobbyBack, rFrame, rGlass, rMull, entStep, canopy);
+    pushBox(mSteel, 6.5, 0.14, 0.14, entX, 4.02, 2.62);
+    pushBox(mSteel, 0.14, 0.14, 2.65, entX - 3.2, 4.02, 1.32);
+    pushBox(mSteel, 0.14, 0.14, 2.65, entX + 3.2, 4.02, 1.32);
+    for (const sx of [-2.4, -0.8, 0.8, 2.4]) {
+      pushBox(mSteel, 0.06, 0.06, 2.72, entX + sx, 4.70, 1.20, 0.52);
+    }
+    addWindowGrid(g, entX, 7.65, 5.6, 6.0, 0.10, 5, 4, whiteGridGlassMat, mWhite, 0.11);
+
+    // 西北长翼（x = -hw + 16.0 .. hw - 0.6）：米白主墙 + 2F 连续中灰水平带 + 整齐白框窗
+    const wingStart = -hw + 16.2;
+    const wingEnd = hw - 0.6;
+    const wingW = wingEnd - wingStart;
+    const wingCx = (wingStart + wingEnd) * 0.5;
+    pushBox(mGray, wingW, 3.15, 0.14, wingCx, 5.55, 0.06);
+    pushBox(mDark, wingW, 0.34, 0.22, wingCx, 10.95, 0.12);
+    for (let x = wingStart + 1.8; x < wingEnd - 1.2; x += 3.9) {
+      addWindowGrid(g, x, 2.30, 2.9, 2.45, 0.08, 3, 2, whiteGridGlassMat, mWhite, 0.09);
+      pushBox(mGray, 0.55, 3.05, 0.22, x - 1.9, 2.25, 0.10);
+      addWindowGrid(g, x, 5.55, 2.85, 2.05, 0.15, 3, 2, whiteGridGlassMat, mWhite, 0.09);
+      addWindowGrid(g, x, 8.95, 2.90, 2.40, 0.10, 3, 2, whiteGridGlassMat, mWhite, 0.09);
+    }
+
+    flushGeo(g, mWhite, whiteMullionMat);
+    flushGeo(g, mGray, bandGrayMat);
+    flushGeo(g, mDark, darkGrayFrameMat);
+    flushGeo(g, mSteel, railSteelMat);
   }
-  const handrail = new THREE.Mesh(new THREE.BoxGeometry(10.2, 0.14, 0.14), railSteelMat);
-  handrail.position.set(northX - 14.0, 2.9, findNorthWallZ(northX - 14.0, northZ) - 2.7);
-  handrail.rotation.z = 0.36;
-  bGroup.add(handrail);
 
-  // 东北转角通高淡绿玻璃竖向楼梯间
-  const neStair = new THREE.Mesh(new THREE.BoxGeometry(4.2, 10.6, 4.2), greenGlassMat);
-  neStair.position.set(-174.5, 5.8, 31.8);
-  bGroup.add(neStair);
+  // 东北翼西折过渡短墙（Edge 1）
+  {
+    const g = makeWallGrp(fNeStep);
+    const mDark = [];
+    pushBox(mDark, fNeStep.len + 0.1, 0.68, 0.32, 0, 3.82, 0.10);
+    pushBox(mDark, fNeStep.len + 0.1, 0.34, 0.22, 0, 10.95, 0.10);
+    flushGeo(g, mDark, darkGrayFrameMat);
+  }
 
-  return { bodyMesh: part.bodyMesh, highlightMeshes, extraWallMat: stripeWall };
+  // =========================================================================
+  // 3) 东主立面（Edge 3，45.97m：东北蓝棚 + 北红棚室外梯 + 中段五柱红阶门廊 + 东南红阶大梯）
+  //    外侧观察：+X = 北 (v3)，-X = 南 (v4)
+  // =========================================================================
+  {
+    const g = makeWallGrp(fEast);
+    const L = fEast.len;
+    const hw = L * 0.5;
+    const mWhite = [];
+    const mGray = [];
+    const mDark = [];
+    const mCream = [];
+    const mRed = [];
+    const mConc = [];
+    const mSteel = [];
+    const mAc = [];
+
+    // 段 A（+10.5 .. +23.0）：东北凸出翼东立面（避开窗户玻璃侧挂空调 + 2–3F 玻璃幕墙 + 陡倾蓝波纹雨棚）
+    pushBox(mDark, 12.6, 0.68, 0.40, hw - 6.3, 3.82, 0.14);
+    pushBox(mDark, 1.05, 4.10, 0.40, hw - 0.52, 2.05, 0.14);
+    pushBox(mDark, 0.90, 4.10, 0.40, hw - 12.15, 2.05, 0.14);
+    pushBox(mDark, 12.4, 0.32, 0.24, hw - 6.3, 10.95, 0.14);
+    // 2 台紧凑空调外机挂在实体柱壁旁（不压挡玻璃窗）
+    pushBox(mAc, 0.72, 0.50, 0.34, hw - 10.9, 2.15, 0.26);
+    pushBox(mAc, 0.72, 0.50, 0.34, hw - 10.9, 3.00, 0.26);
+    addWindowGrid(g, hw - 6.2, 7.35, 6.45, 5.85, 0.12, 5, 4, whiteGridGlassMat, mWhite, 0.10);
+    addBlueAwning(g, hw - 6.2, 10.65, 5.45, 1.44, 0.14);
+
+    // 段 B（+4.5 .. +10.5）：北室外混凝土楼梯（由北向南升至 2F）+ 带立柱支撑的“皇歌餐饮|瘦西湖餐厅”红棚
+    const nStairX = hw - 15.5;
+    for (let si = 0; si < 11; si += 1) {
+      const sh = 0.32 + si * 0.32;
+      const sx = hw - 13.0 - si * 0.46;
+      pushBox(mConc, 0.48, sh, 2.02, sx, sh * 0.5, 1.04);
+      pushBox(mRed, 0.49, 0.06, 2.06, sx, sh + 0.01, 1.04);
+    }
+    // 扶手顺踏步方向升高（x 减小高度升，rotZ = -0.608），配双横杆、顶平台横杆与 6 根接地立柱
+    pushBox(mSteel, 5.62, 0.068, 0.068, hw - 15.3, 2.92, 2.02, 0, 0, -0.608);
+    pushBox(mSteel, 5.58, 0.042, 0.042, hw - 15.3, 2.46, 2.02, 0, 0, -0.608);
+    pushBox(mSteel, 1.35, 0.068, 0.068, hw - 18.25, 4.52, 2.02);
+    pushBox(mSteel, 1.32, 0.042, 0.042, hw - 18.25, 4.06, 2.02);
+    for (const [px, y0, y1] of [
+      [hw - 13.0, 0.32, 1.32],
+      [hw - 14.15, 1.12, 2.12],
+      [hw - 15.3, 1.92, 2.92],
+      [hw - 16.45, 2.72, 3.72],
+      [hw - 17.6, 3.52, 4.52],
+      [hw - 18.85, 3.52, 4.52],
+    ]) {
+      pushBox(mSteel, 0.052, y1 - y0, 0.052, px, (y0 + y1) * 0.5, 2.02);
+    }
+    // 红棚抬高至 y=4.78m 并改用斜撑壁挂托架，彻底避让楼梯与扶手
+    const redAwning = new THREE.Mesh(new THREE.BoxGeometry(3.15, 1.06, 1.55), redDoorFrameMat);
+    redAwning.position.set(hw - 13.8, 4.78, 0.86);
+    redAwning.castShadow = true;
+    const redSign = createSignMesh('皇歌餐饮|瘦西湖餐厅', 'red_canteen_awning', 3.05, 0.96, { transparent: false });
+    redSign.position.set(hw - 13.8, 4.78, 1.65);
+    g.add(redAwning, redSign);
+    pushBox(mDark, 0.08, 0.08, 1.55, hw - 15.1, 4.02, 0.80, -0.44);
+    pushBox(mDark, 0.08, 0.08, 1.55, hw - 12.5, 4.02, 0.80, -0.44);
+    // 退台处对齐清晰的 2F/3F 灰带与淡绿窗（消除错位重叠）
+    pushBox(mGray, 6.0, 2.35, 0.14, nStairX, 6.20, 0.04);
+    pushBox(mGray, 6.0, 2.25, 0.14, nStairX, 9.65, 0.04);
+    addWindowGrid(g, nStairX, 6.20, 3.4, 1.65, 0.14, 3, 2, greenGlassMat, mWhite, 0.08);
+    addWindowGrid(g, nStairX, 9.65, 3.4, 1.65, 0.14, 3, 2, greenGlassMat, mWhite, 0.08);
+
+    // 段 C（-14.5 .. +4.5）：中段凸出主入口柱廊体量（proud +1.45m，5 方柱 + 红砖阶 + 居中红框玻璃双门 + 2F 绿玻连窗）
+    const midX = -5.0;
+    const midW = 19.0;
+    const midProj = 1.45;
+    pushBox(mCream, midW, 7.65, midProj, midX, 7.82, midProj * 0.5);
+    pushBox(mCream, midW + 0.2, 0.95, midProj + 0.2, midX, 11.82, midProj * 0.5);
+    // 南北侧返回墙 2–3F 竖叠宽绿窗
+    for (const side of [-1, 1]) {
+      const rPane = new THREE.Mesh(new THREE.BoxGeometry(0.14, 2.25, 1.05), greenGlassMat);
+      rPane.position.set(midX + side * (midW * 0.5 + 0.03), 5.65, midProj * 0.55);
+      const rPane3 = new THREE.Mesh(new THREE.BoxGeometry(0.14, 1.85, 1.05), greenGlassMat);
+      rPane3.position.set(midX + side * (midW * 0.5 + 0.03), 9.15, midProj * 0.55);
+      g.add(rPane, rPane3);
+    }
+    // 1F 深砖红三级踏步平台 + 明亮内厅 + 居中于开间的深酒红玻璃双门（绝不挤撞柱子）
+    pushBox(mRed, midW + 1.0, 0.20, 2.85, midX, 0.10, 1.35);
+    pushBox(mRed, midW + 0.6, 0.20, 2.35, midX, 0.30, 1.10);
+    pushBox(mRed, midW + 0.2, 0.20, 1.95, midX, 0.50, 0.90);
+    const eastLobby = new THREE.Mesh(new THREE.BoxGeometry(midW - 2.2, 3.35, 0.14), lobbyWallMat);
+    eastLobby.position.set(midX, 2.25, 0.06);
+    g.add(eastLobby);
+    // 5 根中灰底方柱（带柱脚基座）
+    const colXs = [];
+    for (let pi = 0; pi < 5; pi += 1) {
+      const px = midX - midW * 0.44 + (midW * 0.88 * pi) / 4;
+      colXs.push(px);
+      pushBox(mGray, 0.86, 0.24, 0.86, px, 0.72, midProj - 0.18);
+      pushBox(mGray, 0.70, 2.20, 0.70, px, 1.92, midProj - 0.18);
+      pushBox(mCream, 0.68, 1.25, 0.68, px, 3.60, midProj - 0.18);
+    }
+    // 3 扇居中对齐于中/次开间的深红框玻璃双门 + 第 4 跨落地绿玻窗（补齐北跨立面避免留白）
+    for (const bi of [0, 1, 2]) {
+      const dx = (colXs[bi] + colXs[bi + 1]) * 0.5;
+      const df = new THREE.Mesh(new THREE.BoxGeometry(2.65, 2.55, 0.12), redDoorFrameMat);
+      df.position.set(dx, 1.88, 0.14);
+      const dg = new THREE.Mesh(new THREE.BoxGeometry(2.25, 2.20, 0.14), greenGlassMat);
+      dg.position.set(dx, 1.88, 0.16);
+      const mull = new THREE.Mesh(new THREE.BoxGeometry(0.08, 2.25, 0.16), redDoorFrameMat);
+      mull.position.set(dx, 1.88, 0.18);
+      g.add(df, dg, mull);
+    }
+    addWindowGrid(g, (colXs[3] + colXs[4]) * 0.5, 2.02, 2.95, 2.35, 0.14, 3, 2, greenGlassMat, mDark, 0.08);
+    // 2F 4 跨宽幅淡青绿玻连窗 + 3F 窄竖对窗
+    for (let bi = 0; bi < 4; bi += 1) {
+      const bx = midX - 6.6 + bi * 4.4;
+      addWindowGrid(g, bx, 5.75, 3.7, 2.75, midProj + 0.04, 3, 2, greenGlassMat, mDark, 0.08);
+      addWindowGrid(g, bx - 0.9, 9.10, 1.05, 2.15, midProj + 0.04, 1, 2, greenGlassMat, mDark, 0.07);
+      addWindowGrid(g, bx + 0.9, 9.10, 1.05, 2.15, midProj + 0.04, 1, 2, greenGlassMat, mDark, 0.07);
+    }
+
+    // 段 D（-23.0 .. -14.5）：东南转角宽横带 + 标志性红砖踏步双跑室外楼梯（南低北高直达 2F）
+    const seX = -hw + 4.25;
+    pushBox(mGray, 8.6, 3.50, 0.12, seX, 1.75, 0.04);
+    pushBox(mGray, 8.6, 2.35, 0.12, seX, 6.10, 0.04);
+    pushBox(mGray, 8.6, 2.05, 0.12, seX, 9.55, 0.04);
+    addWindowGrid(g, -hw + 5.6, 2.45, 1.00, 1.05, 0.12, 2, 2, greenGlassMat, mDark, 0.07);
+    addWindowGrid(g, -hw + 5.6, 6.15, 1.00, 1.25, 0.12, 2, 2, greenGlassMat, mDark, 0.07);
+    addWindowGrid(g, -hw + 5.6, 9.55, 1.00, 1.25, 0.12, 2, 2, greenGlassMat, mDark, 0.07);
+    pushBox(mWhite, 0.14, 11.2, 0.14, -hw + 8.35, 5.6, 0.15);
+
+    const stairZ = 1.18;
+    const stairW = 2.05;
+    for (let si = 0; si < 7; si += 1) {
+      const sh = 0.24 + si * 0.23;
+      const sx = -hw + 0.85 + si * 0.36;
+      pushBox(mConc, 0.38, Math.max(0.08, sh - 0.06), stairW, sx, (sh - 0.06) * 0.5, stairZ);
+      pushBox(mRed, 0.40, 0.07, stairW + 0.04, sx, sh - 0.03, stairZ);
+    }
+    pushBox(mConc, 1.55, 1.62, stairW, -hw + 4.08, 0.81, stairZ);
+    pushBox(mRed, 1.58, 0.07, stairW + 0.04, -hw + 4.08, 1.65, stairZ);
+    for (let si = 0; si < 7; si += 1) {
+      const sh = 1.92 + si * 0.24;
+      const sx = -hw + 5.02 + si * 0.36;
+      pushBox(mConc, 0.38, sh - 0.06, stairW, sx, (sh - 0.06) * 0.5, stairZ);
+      pushBox(mRed, 0.40, 0.07, stairW + 0.04, sx, sh - 0.03, stairZ);
+    }
+    pushBox(mConc, 1.5, 3.55, stairW, -hw + 8.05, 1.77, stairZ);
+    // 2F 楼梯平台平齐内凹深红框绿玻双门（替代突兀厚红平板）
+    const seDf = new THREE.Mesh(new THREE.BoxGeometry(1.48, 2.32, 0.08), redDoorFrameMat);
+    seDf.position.set(-hw + 8.35, 4.71, 0.04);
+    const seDg = new THREE.Mesh(new THREE.BoxGeometry(1.18, 2.02, 0.09), greenGlassMat);
+    seDg.position.set(-hw + 8.35, 4.71, 0.055);
+    const seMull = new THREE.Mesh(new THREE.BoxGeometry(0.06, 2.05, 0.10), redDoorFrameMat);
+    seMull.position.set(-hw + 8.35, 4.71, 0.065);
+    g.add(seDf, seDg, seMull);
+    // 平滑混凝土斜梁托底（消除阶梯锯齿缝隙）
+    pushBox(mConc, 2.95, 0.28, stairW + 0.06, -hw + 2.05, 0.88, stairZ, 0, 0, 0.534);
+    pushBox(mConc, 3.12, 0.28, stairW + 0.06, -hw + 6.08, 2.58, stairZ, 0, 0, 0.651);
+    const outerRailZ = stairZ + stairW * 0.5 - 0.06;
+    // 上下扶手与中平台水平双横杆精确接通（扶手面统一离踏步 +1.00m）
+    pushBox(mSteel, 2.86, 0.068, 0.068, -hw + 2.075, 1.965, outerRailZ, 0, 0, 0.534);
+    pushBox(mSteel, 2.84, 0.042, 0.042, -hw + 2.075, 1.50, outerRailZ, 0, 0, 0.534);
+    pushBox(mSteel, 1.62, 0.068, 0.068, -hw + 4.08, 2.69, outerRailZ);
+    pushBox(mSteel, 1.56, 0.042, 0.042, -hw + 4.08, 2.22, outerRailZ);
+    pushBox(mSteel, 3.08, 0.068, 0.068, -hw + 6.08, 3.62, outerRailZ, 0, 0, 0.651);
+    pushBox(mSteel, 3.06, 0.042, 0.042, -hw + 6.08, 3.15, outerRailZ, 0, 0, 0.651);
+    pushBox(mSteel, 1.48, 0.068, 0.068, -hw + 8.03, 4.55, outerRailZ);
+    for (const [px, y0, y1] of [
+      [-hw + 0.85, 0.24, 1.24],
+      [-hw + 2.075, 0.96, 1.965],
+      [-hw + 3.30, 1.69, 2.69],
+      [-hw + 3.82, 1.69, 2.69],
+      [-hw + 4.34, 1.69, 2.69],
+      [-hw + 4.86, 1.69, 2.69],
+      [-hw + 6.08, 2.62, 3.62],
+      [-hw + 7.30, 3.55, 4.55],
+      [-hw + 8.75, 3.55, 4.55],
+    ]) {
+      pushBox(mSteel, 0.052, y1 - y0, 0.052, px, (y0 + y1) * 0.5, outerRailZ);
+    }
+    // 东南女儿墙顶标志性白色通信天线与避雷针（紧贴 fEast 南端，匹配 025食堂.jpg）
+    for (const [mx, mh] of [[-hw + 1.2, 4.6], [-hw + 3.4, 3.8], [-hw + 5.6, 3.2]]) {
+      pushBox(mSteel, 0.13, mh, 0.13, mx, H + 0.6 + mh * 0.5, -0.35);
+      pushBox(mWhite, 0.24, 1.25, 0.12, mx, H + 0.6 + mh * 0.68, -0.22);
+    }
+
+    flushGeo(g, mWhite, whiteMullionMat);
+    flushGeo(g, mGray, bandGrayMat);
+    flushGeo(g, mDark, darkGrayFrameMat, true);
+    flushGeo(g, mCream, creamSolidMat, true);
+    flushGeo(g, mRed, stepRedMat, true);
+    flushGeo(g, mConc, concreteWallMat, true);
+    flushGeo(g, mSteel, railSteelMat);
+    flushGeo(g, mAc, acUnitMat, true);
+  }
+
+  // =========================================================================
+  // 4) 南主立面（Edge 4，41.92m：灰白横带 + 东南窄条竖向绿玻楼梯窗 + 中段 2–3F 绿玻幕墙）
+  // =========================================================================
+  {
+    const g = makeWallGrp(fSouth);
+    const L = fSouth.len;
+    const hw = L * 0.5;
+    const mWhite = [];
+    const mGray = [];
+    const mDark = [];
+    const mSteel = [];
+
+    pushBox(mGray, L, 3.50, 0.12, 0, 1.75, 0.03);
+    pushBox(mGray, L, 2.35, 0.12, 0, 6.10, 0.03);
+    pushBox(mGray, L, 2.05, 0.12, 0, 9.55, 0.03);
+
+    // 紧邻东南转角：窄条 1 列通高淡青绿玻璃楼梯间条窗（实景比例约 1.1m 宽）
+    addWindowGrid(g, hw - 2.6, 6.10, 1.12, 10.3, 0.13, 1, 8, greenGlassMat, mWhite, 0.07);
+    // 1F 高位方格铁窗（东南转角）
+    addWindowGrid(g, hw - 6.2, 2.55, 1.25, 1.05, 0.12, 2, 2, greenGlassMat, mDark, 0.07);
+
+    // 中段 2–3F 大面积白框淡青绿玻璃幕墙（7 列）+ 1F 入口深灰雨棚
+    addWindowGrid(g, 0.8, 7.35, 18.0, 6.05, 0.12, 7, 4, greenGlassMat, mWhite, 0.09);
+    const sCanopy = new THREE.Mesh(new THREE.BoxGeometry(6.8, 0.34, 2.55), darkGrayFrameMat);
+    sCanopy.position.set(0.8, 3.72, 1.28);
+    sCanopy.castShadow = true;
+    const sDoor = new THREE.Mesh(new THREE.BoxGeometry(4.4, 2.90, 0.24), redDoorFrameMat);
+    sDoor.position.set(0.8, 1.75, 0.08);
+    g.add(sCanopy, sDoor);
+
+    addWindowGrid(g, -hw + 5.8, 6.10, 4.4, 1.95, 0.12, 3, 2, greenGlassMat, mWhite, 0.08);
+    addWindowGrid(g, -hw + 5.8, 9.55, 4.4, 1.85, 0.12, 3, 2, greenGlassMat, mWhite, 0.08);
+    // 南女儿墙顶天线杆
+    pushBox(mSteel, 0.12, 4.0, 0.12, hw - 4.5, H + 2.6, -0.35);
+
+    flushGeo(g, mWhite, whiteMullionMat);
+    flushGeo(g, mGray, bandGrayMat);
+    flushGeo(g, mDark, darkGrayFrameMat);
+    flushGeo(g, mSteel, railSteelMat);
+  }
+
+  // =========================================================================
+  // 5) 西南 3F 过街翼（Edges 5–7）+ 浅米白 4F 屋顶机房（贴近西南角）
+  // =========================================================================
+  for (const [fWing, hasPortal] of [[fSwEast, true], [fSwSouth, false], [fSwWest, true]]) {
+    const g = makeWallGrp(fWing);
+    const mWhite = [];
+    const mGray = [];
+    pushBox(mGray, fWing.len, 2.35, 0.12, 0, 6.10, 0.03);
+    pushBox(mGray, fWing.len, 2.05, 0.12, 0, 9.55, 0.03);
+    if (hasPortal && fWing.len >= 6.8) {
+      const pw = Math.min(5.4, fWing.len * 0.56);
+      const portal = new THREE.Mesh(new THREE.BoxGeometry(pw, 3.55, 0.36), darkPortalMat);
+      portal.position.set(0, 1.78, 0.04);
+      g.add(portal);
+    }
+    addWindowGrid(g, 0, 6.10, Math.min(4.2, fWing.len * 0.55), 1.90, 0.12, 3, 2, greenGlassMat, mWhite, 0.08);
+    addWindowGrid(g, 0, 9.55, Math.min(4.2, fWing.len * 0.55), 1.80, 0.12, 3, 2, greenGlassMat, mWhite, 0.08);
+    flushGeo(g, mWhite, whiteMullionMat);
+    flushGeo(g, mGray, bandGrayMat);
+  }
+
+  // 4F 屋顶机房（浅米白真石漆，紧靠西南翼顶角，离散白框方格窗）
+  {
+    const phGrp = new THREE.Group();
+    phGrp.position.set(ring[5][0] - 4.4, H, ring[5][1] - 0.6);
+    phGrp.rotation.y = fSouth.rotY;
+    const mWhite = [];
+    const phBody = new THREE.Mesh(new THREE.BoxGeometry(9.8, 3.2, 7.8), creamSolidMat);
+    phBody.position.y = 1.6;
+    phBody.castShadow = true;
+    phBody.receiveShadow = true;
+    const phRoof = new THREE.Mesh(new THREE.BoxGeometry(10.1, 0.18, 8.1), roofDeckMat);
+    phRoof.position.y = 3.28;
+    phRoof.receiveShadow = true;
+    phGrp.add(phBody, phRoof);
+    for (const wx of [-2.8, 0, 2.8]) {
+      addWindowGrid(phGrp, wx, 2.15, 2.0, 1.15, 3.92, 2, 1, greenGlassMat, mWhite, 0.07);
+      addWindowGrid(phGrp, wx, 2.15, 2.0, 1.15, -3.92, 2, 1, greenGlassMat, mWhite, 0.07);
+    }
+    flushGeo(phGrp, mWhite, whiteMullionMat);
+    bGroup.add(phGrp);
+    highlightMeshes.push(phBody);
+  }
+
+  // =========================================================================
+  // 6) 西侧背立面（Edges 8–10，临念四桥路，米白底墙 + 灰带 + 整齐白框窗与后勤门）
+  // =========================================================================
+  for (let ei = 8; ei < ring.length; ei += 1) {
+    const fW = edgeFrame(ei);
+    if (fW.len < 5) continue;
+    const g = makeWallGrp(fW);
+    const mWhite = [];
+    const mGray = [];
+    pushBox(mGray, fW.len, 2.35, 0.12, 0, 6.10, 0.03);
+    pushBox(mGray, fW.len, 2.05, 0.12, 0, 9.55, 0.03);
+    const bays = Math.max(1, Math.floor(fW.len / 5.5));
+    for (let bi = 0; bi < bays; bi += 1) {
+      const bx = -fW.len * 0.5 + (fW.len * (bi + 0.5)) / bays;
+      addWindowGrid(g, bx, 6.10, 2.7, 1.85, 0.12, 2, 2, whiteGridGlassMat, mWhite, 0.08);
+      addWindowGrid(g, bx, 9.55, 2.7, 1.85, 0.12, 2, 2, whiteGridGlassMat, mWhite, 0.08);
+    }
+    if (ei === 10) {
+      const rearDoor = new THREE.Mesh(new THREE.BoxGeometry(2.4, 2.6, 0.22), darkGrayFrameMat);
+      rearDoor.position.set(0, 1.55, 0.08);
+      g.add(rearDoor);
+    }
+    flushGeo(g, mWhite, whiteMullionMat);
+    flushGeo(g, mGray, bandGrayMat);
+  }
+
+  // =========================================================================
+  // 7) 屋顶采光天窗条、厨房排烟管道与 HVAC 机组（估算）
+  // =========================================================================
+  {
+    const roofGrp = new THREE.Group();
+    roofGrp.position.set(obb.cx, H, obb.cz);
+    roofGrp.rotation.y = -obb.angle;
+    const mEquip = [];
+    const mDuct = [];
+    for (const tz of [-5.5, 4.5]) {
+      const strip = new THREE.Mesh(new THREE.BoxGeometry(19.0, 0.55, 2.2), whiteGridGlassMat);
+      strip.position.set(2.5, 0.28, tz);
+      roofGrp.add(strip);
+    }
+    for (const [ex, ez] of [[-5.0, -9.0], [9.5, -8.5], [10.5, 8.0], [-1.0, 9.0]]) {
+      pushBox(mEquip, 3.6, 1.45, 2.4, ex, 0.72, ez);
+    }
+    pushBox(mDuct, 12.0, 0.65, 0.75, 2.0, 0.45, -10.5);
+    pushBox(mDuct, 10.0, 0.65, 0.75, 1.0, 0.45, 10.5);
+    flushGeo(roofGrp, mEquip, bandGrayMat, true);
+    flushGeo(roofGrp, mDuct, railSteelMat);
+    bGroup.add(roofGrp);
+  }
+
+  return { bodyMesh: part.bodyMesh, highlightMeshes, extraWallMat: creamWall };
 }
 
 // 8) 瘦西湖 007化学化工学院（正东 +X U 形前庭：6 根白色凹槽方柱 2F 门廊 + 通高玻璃厅 + 4–5F 4 柱古典凉廊与三角山花 + 翼端青绿玻璃楼梯间）
