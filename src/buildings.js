@@ -17,6 +17,7 @@ import {
   getStoneTexture,
 } from './textures.js';
 import { ringBounds, ringCenter } from './data.js';
+import { yieldFrame } from './frame-yield.js';
 import {
   applyGroundContactAO,
   applyRoofSnow,
@@ -305,7 +306,142 @@ function buildOldChemComplex(bGroup, ring, height, plinthH, mats, darkPortalMat,
   };
 }
 
-export function buildBuildings(parentGroup, data, heroBuilders = {}) {
+// 跨校区共享建筑材质缓存：
+// 墙体/屋顶/台基/檐口/装饰等按风格只创建一次并标记 shared，切校区时 disposeObject3D 保留它们，
+// 使立面和屋顶贴图、以及 yzu_bldg_v3_* / yzu_roof_snow_v2 等着色器程序不会随旧校区销毁而重编译。
+function markSharedMat(mat) {
+  if (!mat.userData) mat.userData = {};
+  mat.userData.shared = true;
+  return mat;
+}
+
+const styleMaterialCache = new Map();
+function getSharedStyleMaterials(styleKey) {
+  if (styleMaterialCache.has(styleKey)) return styleMaterialCache.get(styleKey);
+  const roofPbr = getRoofPBRMaps();
+  const flatRoofBump = getFlatRoofBumpMap();
+  const stoneBump = getStoneBumpMap();
+  const pal = BUILDING_PALETTES[styleKey] || BUILDING_PALETTES.academic;
+  const { map, emissiveMap, roughnessMap, bumpMap } = getFacadeTextures(styleKey);
+  const isModernStyle = styleKey === 'library' || styleKey === 'modern' || styleKey === 'slate_modern' || styleKey === 'taupe_modern';
+  const wallMat = applyGroundContactAO(new THREE.MeshStandardMaterial({
+    map,
+    emissive: new THREE.Color('#fff2d6'),
+    emissiveMap,
+    emissiveIntensity: 0.04,
+    roughnessMap,
+    roughness: 1.0,
+    bumpMap,
+    bumpScale: 0.085,
+    metalness: 0.08,
+    envMapIntensity: 1.25,
+  }), 3.0, 0.64, {
+    interiorMapping: true,
+    cellWidth: styleKey === 'library' ? 1.8 : 2.4,
+    coolRatio: isModernStyle ? 0.44 : 0.22,
+  });
+
+  const roofCapMat = applyRoofSnow(new THREE.MeshStandardMaterial({
+    map: getFlatRoofTexture(pal.roof),
+    bumpMap: flatRoofBump,
+    bumpScale: 0.04,
+    roughness: 0.86,
+    metalness: 0.05,
+  }), { minUp: 0.50, maxUp: 0.84, strength: 1.0 });
+  const roofTileMat = applyRoofSnow(new THREE.MeshStandardMaterial({
+    map: getRoofTexture(pal.roof),
+    bumpMap: roofPbr.bumpMap,
+    bumpScale: 0.09,
+    roughnessMap: roofPbr.roughnessMap,
+    roughness: 0.92,
+    metalness: 0.06,
+    envMapIntensity: 0.9,
+  }), { minUp: 0.44, maxUp: 0.82, strength: 0.96 });
+  const plinthMat = applyGroundContactAO(new THREE.MeshStandardMaterial({
+    color: new THREE.Color(pal.plinth),
+    bumpMap: stoneBump,
+    bumpScale: 0.05,
+    roughness: 0.9,
+  }), 0.85, 0.72);
+  const trimMat = applyRoofSnow(new THREE.MeshStandardMaterial({
+    color: new THREE.Color(pal.trim),
+    roughness: 0.72,
+  }), { minUp: 0.72, maxUp: 0.92, strength: 0.78 });
+  const accentMat = new THREE.MeshStandardMaterial({
+    color: new THREE.Color(pal.accent),
+    roughness: 0.76,
+  });
+  const bundle = { wallMat, roofCapMat, roofTileMat, plinthMat, trimMat, accentMat, pal };
+  for (const m of [wallMat, roofCapMat, roofTileMat, plinthMat, trimMat, accentMat]) markSharedMat(m);
+  styleMaterialCache.set(styleKey, bundle);
+  return bundle;
+}
+
+let sharedBaseBuildingMats = null;
+function getSharedBaseBuildingMats() {
+  if (sharedBaseBuildingMats) return sharedBaseBuildingMats;
+  const roofPbr = getRoofPBRMaps();
+  const stoneBump = getStoneBumpMap();
+  const darkPortalMat = markSharedMat(new THREE.MeshStandardMaterial({ color: '#1d2730', roughness: 0.16, metalness: 0.35, envMapIntensity: 1.5 }));
+  const gymBrickMat = markSharedMat(applyGroundContactAO(new THREE.MeshStandardMaterial({ color: '#9e453b', bumpMap: stoneBump, bumpScale: 0.05, roughness: 0.84 }), 2.4, 0.70));
+  const solarMat = markSharedMat(new THREE.MeshStandardMaterial({ color: '#264466', roughness: 0.14, metalness: 0.62, envMapIntensity: 1.5 }));
+  const dormRoofMat = markSharedMat(applyRoofSnow(new THREE.MeshStandardMaterial({
+    map: getRoofTexture('#4c545e'),
+    bumpMap: roofPbr.bumpMap,
+    bumpScale: 0.08,
+    roughnessMap: roofPbr.roughnessMap,
+    roughness: 0.9,
+  }), { minUp: 0.44, maxUp: 0.82, strength: 0.96 }));
+  const blueRoofMat = markSharedMat(applyRoofSnow(new THREE.MeshStandardMaterial({
+    map: getRoofTexture('#3973b8'),
+    bumpMap: roofPbr.bumpMap,
+    bumpScale: 0.08,
+    roughnessMap: roofPbr.roughnessMap,
+    roughness: 0.65,
+    envMapIntensity: 1.1,
+  }), { minUp: 0.44, maxUp: 0.82, strength: 0.86 }));
+  const skylightMat = markSharedMat(new THREE.MeshStandardMaterial({
+    map: getSkylightGridTexture(),
+    roughness: 0.12,
+    metalness: 0.35,
+    envMapIntensity: 1.75,
+  }));
+  const archWallMat = markSharedMat(applyGroundContactAO(new THREE.MeshStandardMaterial({
+    map: getStoneTexture('#a29c92'),
+    bumpMap: stoneBump,
+    bumpScale: 0.07,
+    roughness: 0.86,
+  }), 2.4, 0.70));
+  const hvacMat = markSharedMat(new THREE.MeshStandardMaterial({ color: '#cfd5da', roughness: 0.65, metalness: 0.18 }));
+  const hvacLouverMat = markSharedMat(new THREE.MeshStandardMaterial({ color: '#58626c', roughness: 0.72, metalness: 0.25 }));
+  const acUnitMat = markSharedMat(new THREE.MeshStandardMaterial({ color: '#eceee9', roughness: 0.62, metalness: 0.12 }));
+  sharedBaseBuildingMats = { darkPortalMat, gymBrickMat, solarMat, dormRoofMat, blueRoofMat, skylightMat, archWallMat, hvacMat, hvacLouverMat, acUnitMat };
+  return sharedBaseBuildingMats;
+}
+
+let sharedNightLampMats = null;
+function getSharedNightLampMats() {
+  if (sharedNightLampMats) return sharedNightLampMats;
+  const lampMat = markSharedMat(new THREE.MeshStandardMaterial({
+    color: '#ffe8a8',
+    emissive: '#ffb84d',
+    emissiveMap: null,
+    emissiveIntensity: 0.02,
+    roughness: 0.35,
+  }));
+  const haloMat = markSharedMat(new THREE.MeshBasicMaterial({
+    map: getSoftGlowTexture(),
+    color: '#ffd98a',
+    transparent: true,
+    opacity: 0,
+    depthWrite: false,
+    blending: THREE.AdditiveBlending,
+  }));
+  sharedNightLampMats = { lampMat, haloMat };
+  return sharedNightLampMats;
+}
+
+export async function buildBuildings(parentGroup, data, heroBuilders = {}) {
   const buildingsGroup = new THREE.Group();
   buildingsGroup.name = '校园建筑群';
   parentGroup.add(buildingsGroup);
@@ -318,103 +454,20 @@ export function buildBuildings(parentGroup, data, heroBuilders = {}) {
   const buildingRecords = new Map();
 
   const roofPbr = getRoofPBRMaps();
-  const flatRoofBump = getFlatRoofBumpMap();
   const stoneBump = getStoneBumpMap();
-  const softGlowTex = getSoftGlowTexture();
-
-  const sharedMats = new Map();
-  function getStyleMaterials(styleKey) {
-    if (sharedMats.has(styleKey)) return sharedMats.get(styleKey);
-    const pal = BUILDING_PALETTES[styleKey] || BUILDING_PALETTES.academic;
-    const { map, emissiveMap, roughnessMap, bumpMap } = getFacadeTextures(styleKey);
-    const isModernStyle = styleKey === 'library' || styleKey === 'modern' || styleKey === 'slate_modern' || styleKey === 'taupe_modern';
-    const wallMat = applyGroundContactAO(new THREE.MeshStandardMaterial({
-      map,
-      emissive: new THREE.Color('#fff2d6'),
-      emissiveMap,
-      emissiveIntensity: 0.04,
-      roughnessMap,
-      roughness: 1.0,
-      bumpMap,
-      bumpScale: 0.085,
-      metalness: 0.08,
-      envMapIntensity: 1.25,
-    }), 3.0, 0.64, {
-      interiorMapping: true,
-      cellWidth: styleKey === 'library' ? 1.8 : 2.4,
-      coolRatio: isModernStyle ? 0.44 : 0.22,
-    });
-    facadeMaterials.push(wallMat);
-
-    const roofCapMat = applyRoofSnow(new THREE.MeshStandardMaterial({
-      map: getFlatRoofTexture(pal.roof),
-      bumpMap: flatRoofBump,
-      bumpScale: 0.04,
-      roughness: 0.86,
-      metalness: 0.05,
-    }), { minUp: 0.50, maxUp: 0.84, strength: 1.0 });
-    const roofTileMat = applyRoofSnow(new THREE.MeshStandardMaterial({
-      map: getRoofTexture(pal.roof),
-      bumpMap: roofPbr.bumpMap,
-      bumpScale: 0.09,
-      roughnessMap: roofPbr.roughnessMap,
-      roughness: 0.92,
-      metalness: 0.06,
-      envMapIntensity: 0.9,
-    }), { minUp: 0.44, maxUp: 0.82, strength: 0.96 });
-    const plinthMat = applyGroundContactAO(new THREE.MeshStandardMaterial({
-      color: new THREE.Color(pal.plinth),
-      bumpMap: stoneBump,
-      bumpScale: 0.05,
-      roughness: 0.9,
-    }), 0.85, 0.72);
-    const trimMat = applyRoofSnow(new THREE.MeshStandardMaterial({
-      color: new THREE.Color(pal.trim),
-      roughness: 0.72,
-    }), { minUp: 0.72, maxUp: 0.92, strength: 0.78 });
-    const accentMat = new THREE.MeshStandardMaterial({
-      color: new THREE.Color(pal.accent),
-      roughness: 0.76,
-    });
-    const bundle = { wallMat, roofCapMat, roofTileMat, plinthMat, trimMat, accentMat, pal };
-    sharedMats.set(styleKey, bundle);
-    return bundle;
-  }
-
-  const darkPortalMat = new THREE.MeshStandardMaterial({ color: '#1d2730', roughness: 0.16, metalness: 0.35, envMapIntensity: 1.5 });
-  const gymBrickMat = applyGroundContactAO(new THREE.MeshStandardMaterial({ color: '#9e453b', bumpMap: stoneBump, bumpScale: 0.05, roughness: 0.84 }), 2.4, 0.70);
-  const solarMat = new THREE.MeshStandardMaterial({ color: '#264466', roughness: 0.14, metalness: 0.62, envMapIntensity: 1.5 });
-  const dormRoofMat = applyRoofSnow(new THREE.MeshStandardMaterial({
-    map: getRoofTexture('#4c545e'),
-    bumpMap: roofPbr.bumpMap,
-    bumpScale: 0.08,
-    roughnessMap: roofPbr.roughnessMap,
-    roughness: 0.9,
-  }), { minUp: 0.44, maxUp: 0.82, strength: 0.96 });
-  const blueRoofMat = applyRoofSnow(new THREE.MeshStandardMaterial({
-    map: getRoofTexture('#3973b8'),
-    bumpMap: roofPbr.bumpMap,
-    bumpScale: 0.08,
-    roughnessMap: roofPbr.roughnessMap,
-    roughness: 0.65,
-    envMapIntensity: 1.1,
-  }), { minUp: 0.44, maxUp: 0.82, strength: 0.86 });
-  const skylightMat = new THREE.MeshStandardMaterial({
-    map: getSkylightGridTexture(),
-    roughness: 0.12,
-    metalness: 0.35,
-    envMapIntensity: 1.75,
-  });
-  const archWallMat = applyGroundContactAO(new THREE.MeshStandardMaterial({
-    map: getStoneTexture('#a29c92'),
-    bumpMap: stoneBump,
-    bumpScale: 0.07,
-    roughness: 0.86,
-  }), 2.4, 0.70);
+  const {
+    darkPortalMat,
+    gymBrickMat,
+    solarMat,
+    dormRoofMat,
+    blueRoofMat,
+    skylightMat,
+    archWallMat,
+    hvacMat,
+    hvacLouverMat,
+    acUnitMat,
+  } = getSharedBaseBuildingMats();
   const solarPanelGeo = new THREE.BoxGeometry(3.2, 0.12, 2.2);
-  const hvacMat = new THREE.MeshStandardMaterial({ color: '#cfd5da', roughness: 0.65, metalness: 0.18 });
-  const hvacLouverMat = new THREE.MeshStandardMaterial({ color: '#58626c', roughness: 0.72, metalness: 0.25 });
-  const acUnitMat = new THREE.MeshStandardMaterial({ color: '#eceee9', roughness: 0.62, metalness: 0.12 });
   const acSpots = [];
   const roofHvacSpots = [];
   const dormCollector = createDormDetailCollector();
@@ -450,9 +503,11 @@ export function buildBuildings(parentGroup, data, heroBuilders = {}) {
     parent.add(pWrap);
   }
 
+  let lastYieldAt = performance.now();
   for (const building of data.建筑) {
     const styleKey = building.风格 || 'academic';
-    const mats = getStyleMaterials(styleKey);
+    const mats = getSharedStyleMaterials(styleKey);
+    if (!facadeMaterials.includes(mats.wallMat)) facadeMaterials.push(mats.wallMat);
     const bGroup = new THREE.Group();
     bGroup.name = building.名称 || building.OSMid;
 
@@ -1072,13 +1127,7 @@ export function buildBuildings(parentGroup, data, heroBuilders = {}) {
 
     // 长明灯教室：仅暮色/午夜点亮暖光窗与柔光晕
     if (extras.has('night_light_window')) {
-      const lampMat = new THREE.MeshStandardMaterial({
-        color: '#ffe8a8',
-        emissive: '#ffb84d',
-        emissiveMap: null,
-        emissiveIntensity: 0.02,
-        roughness: 0.35,
-      });
+      const { lampMat, haloMat } = getSharedNightLampMats();
       nightLightMats.push(lampMat);
       const winY = Math.min(topY - 1.5, 8.8);
       let winX = obb.cx + 3.2;
@@ -1102,14 +1151,6 @@ export function buildBuildings(parentGroup, data, heroBuilders = {}) {
       const win = new THREE.Mesh(new THREE.PlaneGeometry(2.6, 1.6), lampMat);
       win.position.set(winX, winY, winZ);
       win.rotation.y = winRotY;
-      const haloMat = new THREE.MeshBasicMaterial({
-        map: softGlowTex,
-        color: '#ffd98a',
-        transparent: true,
-        opacity: 0,
-        depthWrite: false,
-        blending: THREE.AdditiveBlending,
-      });
       nightLightHalos.push(haloMat);
       const halo = new THREE.Mesh(new THREE.PlaneGeometry(6.4, 4.4), haloMat);
       halo.position.set(winX + Math.sin(winRotY) * 0.06, winY, winZ + Math.cos(winRotY) * 0.06);
@@ -1144,6 +1185,11 @@ export function buildBuildings(parentGroup, data, heroBuilders = {}) {
     }
     buildingRecords.set(building.OSMid, { group: bGroup, bodyMesh, highlightMeshes, meta });
     buildingsGroup.add(bGroup);
+    // 逐栋让帧：单栋建模较重时（尤其旗舰建筑）按约 80ms 预算让出一帧，避免整段同步阻塞加载动画
+    if (performance.now() - lastYieldAt > 80) {
+      await yieldFrame();
+      lastYieldAt = performance.now();
+    }
   }
 
   // 合批绘制全校屋顶空调主机与外墙空调外机（仅增 2 次 Draw Call，大幅提升中近景建筑真实感）
@@ -1176,7 +1222,9 @@ export function buildBuildings(parentGroup, data, heroBuilders = {}) {
     buildingsGroup.add(acInst);
   }
   // 合批绘制全部宿舍楼 3D 阳台板、内凹壁龛（含霞光/午夜“万家灯火”自发光联动）、金属护栏、分户隔板与空调搁板
-  const dormNightMats = finalizeDormInstancedMeshes(buildingsGroup, dormCollector);
+  const dormNightRes = finalizeDormInstancedMeshes(buildingsGroup, dormCollector);
+  const dormNightMats = dormNightRes.mats;
+  const dormLitMeshes = dormNightRes.litMeshes;
   facadeMaterials.push(...dormNightMats);
 
   const selectEdgeMat = new THREE.LineBasicMaterial({ color: '#ffd56b', linewidth: 2 });
@@ -1244,6 +1292,14 @@ export function buildBuildings(parentGroup, data, heroBuilders = {}) {
     applyOverlay(buildingRecords.get(hoveredId), hoverTintMat, hoverEdgeMat, hoverOverlays);
   }
 
+  // 固定长明灯点光源槽位（1 盏）：无长明灯窗的校区补一盏强度 0 的占位 PointLight，
+  // 让 Three.js 的 NUM_POINT_LIGHTS 跨校区保持一致，已编译的着色器程序才能直接复用而无需重编译。
+  if (nightPointLights.length < 1) {
+    const placeholderLight = new THREE.PointLight('#ffcc70', 0, 1, 2);
+    placeholderLight.position.set(0, -60, 0);
+    buildingsGroup.add(placeholderLight);
+  }
+
   return {
     buildingsGroup,
     pickables,
@@ -1251,6 +1307,7 @@ export function buildBuildings(parentGroup, data, heroBuilders = {}) {
     nightLightMats,
     nightLightHalos,
     nightPointLights,
+    dormLitMeshes,
     buildingRecords,
     setHighlight,
     setHover,

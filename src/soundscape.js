@@ -209,7 +209,7 @@ export function createCampusSoundscape() {
 
   function triggerBirdChirp() {
     if (!enabled || !ctx || ctx.state !== 'running') return;
-    if (seasonKey === 'winter' || weatherKey === 'rain') return;
+    if (seasonKey === 'winter' || weatherKey === 'rain' || weatherKey === 'snow') return;
     if (presetKey !== 'afternoon' && presetKey !== 'morning' && presetKey !== 'dusk') return;
 
     const now = ctx.currentTime;
@@ -260,6 +260,7 @@ export function createCampusSoundscape() {
   function triggerFrogCroak() {
     if (!enabled || !ctx || ctx.state !== 'running') return;
     if (seasonKey !== 'summer' || waterProx < 0.16) return;
+    if (weatherKey === 'rain' || weatherKey === 'snow') return;
     if (presetKey !== 'dusk' && presetKey !== 'dawn') return;
     const now = ctx.currentTime;
     for (let k = 0; k < 2; k += 1) {
@@ -364,8 +365,10 @@ export function createCampusSoundscape() {
     const isRainStorm = presetKey === 'dawn';
     const isDrizzle = !isRainStorm && weatherKey === 'rain';
     const isApoc = presetKey === 'apocalypse';
-    const isWinter = seasonKey === 'winter';
-    const isSummerDay = seasonKey === 'summer' && !isRainStorm && !isDrizzle && !isApoc && (presetKey === 'afternoon' || presetKey === 'morning');
+    const isSnow = weatherKey === 'snow';
+    const isWinter = seasonKey === 'winter' || isSnow;
+    const isQuietWater = isWinter || isDrizzle;
+    const isSummerDay = seasonKey === 'summer' && !isSnow && !isRainStorm && !isDrizzle && !isApoc && (presetKey === 'afternoon' || presetKey === 'morning');
     const targetMaster = enabled ? 0.34 : 0.0001;
     masterGain.gain.cancelScheduledValues(now);
     masterGain.gain.setTargetAtTime(targetMaster, now, 0.22);
@@ -378,7 +381,7 @@ export function createCampusSoundscape() {
     rainGain.gain.setTargetAtTime(isRainStorm ? 0.42 : isDrizzle ? 0.30 : 0.0001, now, 0.35);
     if (waterGain) {
       const rideLakeBoost = 1 + rideSpeedRatio * 0.45;
-      const targetWater = (isRainStorm ? 0.08 * waterProx : 0.29 * waterProx * altAtten) * rideLakeBoost;
+      const targetWater = isQuietWater ? 0 : (isRainStorm ? 0.08 * waterProx : 0.29 * waterProx * altAtten) * rideLakeBoost;
       waterGain.gain.setTargetAtTime(Math.max(0.0001, targetWater), now, 0.35);
     }
     if (cicadaGain) {

@@ -1,12 +1,4 @@
-const submitted = { 1: 0, 2: 0 };
-
-export function fpsScore(rec) {
-  if (!rec) return 0;
-  const wave = Number(rec.bestWave) || 1;
-  const kills = Number(rec.bestKills) || 0;
-  if (wave <= 1 && kills <= 0) return 0;
-  return wave * 1000 + kills;
-}
+const submitted = { 1: 0, 2: 0, 3: 0 };
 
 export function exploreScore(passport) {
   let n = 0;
@@ -27,9 +19,13 @@ export function isRankAvailable() {
 export function submitIfHigher(board, score) {
   if (!isRankAvailable() || !score || score <= submitted[board]) return;
   submitted[board] = score;
-  Promise.resolve(window.toy.submitScore({ board, score })).catch(() => {
+  try {
+    Promise.resolve(window.toy.submitScore({ board, score })).catch(() => {
+      submitted[board] = 0;
+    });
+  } catch {
     submitted[board] = 0;
-  });
+  }
 }
 
 export async function getBoard(board) {

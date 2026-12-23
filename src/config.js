@@ -268,6 +268,14 @@ export const WEATHER_PRESETS = {
     label: '晴朗',
     toast: '天气 · 晴朗微风',
   },
+  overcast: {
+    label: '阴天',
+    toast: '天气 · 阴云低垂（柔和漫射天光）',
+  },
+  snow: {
+    label: '降雪',
+    toast: '天气 · 瑞雪纷飞（校园披上银装）',
+  },
   rain: {
     label: '细雨',
     toast: '天气 · 江南烟雨（湿润路面与湖面涟漪）',

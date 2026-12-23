@@ -1,14 +1,12 @@
 // 校园动态生命力、地标实景微光与瘦西湖远景天际线模块：
 // 1. 湖塘锦鲤群（InstancedMesh 沿椭圆/8字路径优雅游动，冬季自动放缓）
-// 2. 广场白鸽群（闲庭啄食；步行或骑车靠近 9.5m 惊起盘旋升空再滑翔落回）
-// 3. 飘扬校旗与科研楼楼顶旋转三杯风速仪（严格贴合建筑顶面与广场空地）
-// 4. 暮色/夜色地标实景暖金洗墙光晕（零额外光源开销，纯 Additive 柔和贴片）
-// 5. 瘦西湖校区东侧远景剪影（五亭桥 + 白塔，雾效自然融合呈现“推窗见瘦西湖”）
+// 2. 飘扬校旗与科研楼楼顶旋转三杯风速仪（严格贴合建筑顶面与广场空地）
+// 3. 暮色/夜色地标实景暖金洗墙光晕（零额外光源开销，纯 Additive 柔和贴片）
+// 4. 瘦西湖校区东侧远景剪影（五亭桥 + 白塔，雾效自然融合呈现“推窗见瘦西湖”）
 import * as THREE from 'three';
 import { ringBounds, ringCenter } from './data.js';
 import { computeOrientedBox, findWallEdgeFacing } from './hero-helpers.js';
 import { getSoftGlowTexture } from './textures.js';
-import { createRiggedPigeonModel } from './animal-models.js';
 
 function polygonArea(ring) {
   let a = 0;
@@ -153,6 +151,7 @@ function buildKoiGeometry() {
 export function createCampusAtmosphere(parentGroup, data, bounds, envUniforms) {
   const root = new THREE.Group();
   root.name = '动态氛围与远景';
+  root.userData.noMerge = true; // 整组动态（旗帜/锦鲤/远山），不参与静态合批
   parentGroup.add(root);
 
   const campusId = data.元信息?.校区id || '';
@@ -232,7 +231,7 @@ export function createCampusAtmosphere(parentGroup, data, bounds, envUniforms) {
     }
   }
 
-  // --- 2. 广场白鸽群（靠近 9.5m 惊起盘旋升空，6s 后滑翔落回） ---
+  // 广场候选（取面积最大的两处，供校旗选址）
   const candidatePlazas = (data.广场 || [])
     .filter((p) => p.轮廓?.length >= 3)
     .map((p) => ({ p, bnd: ringBounds(p.轮廓), c: ringCenter(p.轮廓), area: polygonArea(p.轮廓) }))
@@ -240,105 +239,7 @@ export function createCampusAtmosphere(parentGroup, data, bounds, envUniforms) {
     .sort((a, b) => b.area - a.area)
     .slice(0, 2);
 
-  const pigeonGroup = new THREE.Group();
-  pigeonGroup.name = '校园白鸽群';
-  root.add(pigeonGroup);
-
-  const pBodyMat = new THREE.MeshStandardMaterial({ color: '#f7f8f6', roughness: 0.68 });
-  const pWingMat = new THREE.MeshStandardMaterial({ color: '#e9ecef', roughness: 0.72, side: THREE.DoubleSide });
-  const pBeakMat = new THREE.MeshStandardMaterial({ color: '#e09a44', roughness: 0.6 });
-  const pEyeMat = new THREE.MeshBasicMaterial({ color: '#1b2022' });
-  const pBodyGeo = new THREE.SphereGeometry(0.16, 8, 6);
-  pBodyGeo.scale(0.85, 0.82, 1.38);
-  const pHeadGeo = new THREE.SphereGeometry(0.095, 7, 5);
-  const pBeakGeo = new THREE.ConeGeometry(0.026, 0.08, 5);
-  pBeakGeo.rotateX(Math.PI / 2);
-  const pEyeGeo = new THREE.SphereGeometry(0.015, 4, 4);
-  const pTailGeo = new THREE.BoxGeometry(0.14, 0.02, 0.20);
-  const pWingGeo = new THREE.BoxGeometry(0.32, 0.022, 0.16);
-  pWingGeo.translate(0.16, 0, 0);
-
-  const flocks = [];
-  for (const plaza of candidatePlazas) {
-    // 避开建筑包围盒
-    const fx = plaza.c.x;
-    const fz = plaza.c.z;
-    const blocked = bBoxes.some((b) => fx > b.minX - 2 && fx < b.maxX + 2 && fz > b.minZ - 2 && fz < b.maxZ + 2);
-    if (blocked) continue;
-    const birds = [];
-    for (let i = 0; i < 7; i += 1) {
-      const rigged = createRiggedPigeonModel(i);
-      let bird;
-      let head;
-      let wingL;
-      let wingR;
-      if (rigged) {
-        bird = rigged.mesh;
-        head = rigged.head;
-        wingL = rigged.wingL;
-        wingR = rigged.wingR;
-      } else {
-        bird = new THREE.Group();
-        const body = new THREE.Mesh(pBodyGeo, pBodyMat);
-        body.position.y = 0.18;
-        body.castShadow = true;
-        head = new THREE.Mesh(pHeadGeo, pBodyMat);
-        head.position.set(0, 0.29, 0.16);
-        const beak = new THREE.Mesh(pBeakGeo, pBeakMat);
-        beak.position.set(0, 0.28, 0.27);
-        const eyeL = new THREE.Mesh(pEyeGeo, pEyeMat);
-        eyeL.position.set(-0.06, 0.31, 0.22);
-        const eyeR = new THREE.Mesh(pEyeGeo, pEyeMat);
-        eyeR.position.set(0.06, 0.31, 0.22);
-        const tail = new THREE.Mesh(pTailGeo, pWingMat);
-        tail.position.set(0, 0.17, -0.24);
-        tail.rotation.x = 0.18;
-
-        wingL = new THREE.Mesh(pWingGeo, pWingMat);
-        wingL.scale.x = -1;
-        wingL.position.set(-0.09, 0.22, 0.01);
-        wingR = new THREE.Mesh(pWingGeo, pWingMat);
-        wingR.position.set(0.09, 0.22, 0.01);
-        bird.add(body, head, beak, eyeL, eyeR, tail, wingL, wingR);
-      }
-
-      const ox = (rnd() - 0.5) * Math.min(7.5, plaza.bnd.width * 0.42);
-      const oz = (rnd() - 0.5) * Math.min(7.5, plaza.bnd.depth * 0.42);
-      const groundBaseY = rigged ? 0.12 : 0.08;
-      bird.position.set(fx + ox, groundBaseY, fz + oz);
-      bird.rotation.y = rnd() * Math.PI * 2;
-      pigeonGroup.add(bird);
-
-      birds.push({
-        mesh: bird,
-        head,
-        wingL,
-        wingR,
-        rigged,
-        groundBaseY,
-        homeX: fx + ox,
-        homeZ: fz + oz,
-        walkAngle: rnd() * Math.PI * 2,
-        walkPhase: rnd() * Math.PI * 2,
-        peckPhase: rnd() * 6,
-        delay: rnd() * 0.35,
-        orbitR: 8.5 + rnd() * 8.0,
-        orbitH: 9.0 + rnd() * 5.5,
-        orbitAng: rnd() * Math.PI * 2,
-        orbitSpeed: (0.85 + rnd() * 0.35) * (i % 2 === 0 ? 1 : -1),
-      });
-    }
-    flocks.push({
-      cx: fx,
-      cz: fz,
-      state: 'idle', // idle | flight | returning
-      stateTime: 0,
-      cooldown: 0,
-      birds,
-    });
-  }
-
-  // --- 3. 迎风飘扬校旗 + 楼顶旋转三杯风速仪 ---
+  // --- 2. 迎风飘扬校旗 + 楼顶旋转三杯风速仪 ---
   let flagUniformTime = { value: 0 };
   let flagUniformAmp = { value: 0.26 };
   const flagGroup = new THREE.Group();
@@ -615,7 +516,7 @@ export function createCampusAtmosphere(parentGroup, data, bounds, envUniforms) {
     }
   }
 
-  function update(elapsed, dt = 0.016, focusPos = null) {
+  function update(elapsed, dt = 0.016) {
     const safeDt = Math.min(0.05, Math.max(0.001, dt || 0.016));
     flagUniformTime.value = elapsed * (weatherKey === 'rain' || seasonKey === 'winter' ? 1.45 : 1.0);
 
@@ -637,83 +538,6 @@ export function createCampusAtmosphere(parentGroup, data, bounds, envUniforms) {
         koiInst.setMatrixAt(i, dummy.matrix);
       }
       koiInst.instanceMatrix.needsUpdate = true;
-    }
-
-    // 白鸽群状态机
-    if (pigeonGroup.visible) {
-      for (const flock of flocks) {
-        if (flock.cooldown > 0) flock.cooldown -= safeDt;
-        const dist = focusPos ? Math.hypot(focusPos.x - flock.cx, focusPos.z - flock.cz) : 999;
-        if (flock.state === 'idle' && flock.cooldown <= 0 && dist < 9.5) {
-          flock.state = 'flight';
-          flock.stateTime = 0;
-        }
-        flock.stateTime += safeDt;
-
-        if (flock.state === 'flight' && flock.stateTime > 6.5) {
-          flock.state = 'returning';
-          flock.stateTime = 0;
-        } else if (flock.state === 'returning' && flock.stateTime > 3.2) {
-          flock.state = 'idle';
-          flock.stateTime = 0;
-          flock.cooldown = 4.5;
-        }
-
-        for (const b of flock.birds) {
-          const baseY = b.groundBaseY ?? 0.08;
-          if (flock.state === 'idle') {
-            b.peckPhase += safeDt * 2.2;
-            const peck = Math.max(0, Math.sin(b.peckPhase)) ** 6;
-            const strollCos = Math.cos(elapsed * 0.45 + b.walkPhase);
-            const stroll = Math.sin(elapsed * 0.45 + b.walkPhase) * 0.65;
-            if (b.rigged) {
-              b.rigged.setAnim(Math.abs(strollCos) > 0.25 && peck < 0.15 ? 'walk' : 'idle', 1.15);
-              b.rigged.mixer.update(safeDt);
-              b.head.rotation.x += peck * 0.52;
-              b.wingL.rotation.z += 0.04;
-              b.wingR.rotation.z -= 0.04;
-            } else {
-              b.head.rotation.x = peck * 0.65;
-              b.wingL.rotation.z = 0.08;
-              b.wingR.rotation.z = -0.08;
-            }
-            b.mesh.position.set(
-              b.homeX + Math.cos(b.walkAngle) * stroll,
-              baseY,
-              b.homeZ + Math.sin(b.walkAngle) * stroll
-            );
-            b.mesh.rotation.y = b.walkAngle + (strollCos >= 0 ? 0 : Math.PI);
-          } else {
-            const ft = Math.max(0, flock.stateTime - b.delay);
-            const isReturn = flock.state === 'returning';
-            const u = isReturn ? Math.min(1, flock.stateTime / 3.2) : Math.min(1, ft / 2.2);
-            const h = isReturn
-              ? THREE.MathUtils.lerp(b.orbitH, baseY, u * u)
-              : baseY + b.orbitH * Math.sin(u * Math.PI * 0.5);
-            const ang = b.orbitAng + elapsed * b.orbitSpeed;
-            const r = isReturn ? THREE.MathUtils.lerp(b.orbitR, 0.4, u) : b.orbitR * (0.35 + 0.65 * u);
-            const tx = isReturn ? THREE.MathUtils.lerp(flock.cx + Math.cos(ang) * r, b.homeX, u) : flock.cx + Math.cos(ang) * r;
-            const tz = isReturn ? THREE.MathUtils.lerp(flock.cz + Math.sin(ang) * r, b.homeZ, u) : flock.cz + Math.sin(ang) * r;
-            const dx = tx - b.mesh.position.x;
-            const dz = tz - b.mesh.position.z;
-            b.mesh.position.set(tx, h, tz);
-            if (Math.hypot(dx, dz) > 0.005) b.mesh.rotation.y = Math.atan2(dx, dz);
-            const flap = Math.sin(elapsed * 21 + b.walkPhase) * (isReturn && u > 0.8 ? 0.15 : 0.78);
-            if (b.rigged) {
-              b.rigged.setAnim('idle', 0.4);
-              b.rigged.mixer.update(safeDt);
-              b.wingL.rotation.z = -flap * 0.92;
-              b.wingR.rotation.z = flap * 0.92;
-              if (b.rigged.wingTipL) b.rigged.wingTipL.rotation.z = -flap * 0.45;
-              if (b.rigged.wingTipR) b.rigged.wingTipR.rotation.z = flap * 0.45;
-            } else {
-              b.wingL.rotation.z = -flap;
-              b.wingR.rotation.z = flap;
-              b.head.rotation.x = 0;
-            }
-          }
-        }
-      }
     }
 
     // 楼顶风速仪旋转
@@ -741,7 +565,6 @@ export function createCampusAtmosphere(parentGroup, data, bounds, envUniforms) {
     setQuality(tier) {
       qualityTier = tier || 'high';
       if (koiInst) koiInst.visible = qualityTier !== 'low';
-      pigeonGroup.visible = qualityTier !== 'low';
       if (shouxiHorizon) shouxiHorizon.visible = true;
     },
     update,

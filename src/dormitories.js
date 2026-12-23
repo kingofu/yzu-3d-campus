@@ -305,7 +305,7 @@ export function finalizeDormInstancedMeshes(parentGroup, collector) {
   const dummy = new THREE.Object3D();
 
   const buildInst = (list, geo, mat, castShadow = true, receiveShadow = true) => {
-    if (!list || list.length === 0) return;
+    if (!list || list.length === 0) return null;
     const inst = new THREE.InstancedMesh(geo, mat, list.length);
     inst.castShadow = castShadow;
     inst.receiveShadow = receiveShadow;
@@ -319,6 +319,7 @@ export function finalizeDormInstancedMeshes(parentGroup, collector) {
     }
     inst.instanceMatrix.needsUpdate = true;
     parentGroup.add(inst);
+    return inst;
   };
 
   const slabMat = new THREE.MeshStandardMaterial({ color: '#edeae3', roughness: 0.78, metalness: 0.04 });
@@ -364,15 +365,24 @@ export function finalizeDormInstancedMeshes(parentGroup, collector) {
 
   buildInst(collector.slabs, unitBox, slabMat, true, true);
   buildInst(collector.backsDark, railPlane, backDarkMat, false, true);
-  buildInst(collector.backsLitWarm, railPlane, backLitWarmMat, false, true);
-  buildInst(collector.backsLitCool, railPlane, backLitCoolMat, false, true);
+  const warmInst = buildInst(collector.backsLitWarm, railPlane, backLitWarmMat, false, true);
+  const coolInst = buildInst(collector.backsLitCool, railPlane, backLitCoolMat, false, true);
   buildInst(collector.rails, railPlane, railMat, false, true);
   buildInst(collector.fins, unitBox, finMat, true, true);
   buildInst(collector.acShelves, unitBox, shelfMat, false, true);
   buildInst(collector.acUnits, unitBox, acUnitMat, true, true);
   buildInst(collector.ledges, unitBox, finMat, false, true);
 
-  return [backLitWarmMat, backLitCoolMat];
+  // 标记宿舍亮窗材质与实例网格，供 campus.js 按深夜时钟减少亮灯寝室数量（缩 count 即关闭靠后的亮灯寝室）
+  backLitWarmMat.userData.isDormLit = true;
+  backLitCoolMat.userData.isDormLit = true;
+  return {
+    mats: [backLitWarmMat, backLitCoolMat],
+    litMeshes: [
+      warmInst ? { mesh: warmInst, full: warmInst.count } : null,
+      coolInst ? { mesh: coolInst, full: coolInst.count } : null,
+    ].filter(Boolean),
+  };
 }
 
 // =========================================================================

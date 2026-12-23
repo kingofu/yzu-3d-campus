@@ -3,19 +3,28 @@ import * as THREE from 'three';
 import { createScene, disposeObject3D } from './scene.js';
 import { createCampus } from './campus.js';
 import { createControls } from './controls.js';
-import { createFPSMode } from './fps.js';
-import { createDawnRaidMode } from './raid.js';
 import { setupUI } from './ui.js';
 import { createCampusSoundscape } from './soundscape.js';
-import { createCampusEBikes } from './ebikes.js';
 import { getCampusView, loadCampusData, loadCampusIndex } from './data.js';
 import { preloadAnimalModels } from './animal-models.js';
 import { SEASON_PRESETS, WEATHER_PRESETS, resolveLightPref, resolveSeasonPref, resolveWeatherPref } from './config.js';
+import { getNightSchedule } from './night-schedule.js';
+import { readLiveWeatherCache, refreshLiveWeather, describeLiveWeather, LIVE_WEATHER_TTL_MS } from './live-weather.js';
+import { yieldFrame } from './frame-yield.js';
+
+// 玩法模块延后加载：入口求值时不阻塞（加载遮罩更早出现），在拉取校区数据与搭建校园期间并行下载解析，
+// 真正创建对象前再 await；对 setupUI 及后续接线零侵入。
+const deferredGameplayModules = Promise.all([
+  import('./fps.js'),
+  import('./raid.js'),
+  import('./ebikes.js'),
+]);
 
 const QUALITY_STORAGE = 'yzu_quality_v1';
 const LIGHT_PREF_STORAGE = 'yzu_light_pref_v1';
 const SEASON_PREF_STORAGE = 'yzu_season_pref_v1';
 const WEATHER_PREF_STORAGE = 'yzu_weather_pref_v1';
+const LIVE_WEATHER_PREF_STORAGE = 'yzu_weather_live_v1';
 const LOADING_TIPS = [
   '漫步靠近校园小猫按 E 可撸猫喂粮',
   '靠近路边小龟王按 F 即可骑行兜风',
@@ -24,6 +33,35 @@ const LOADING_TIPS = [
   '底部「午夜」与「凌晨」支持防守与搜打撤玩法',
   '点击右上「明信片」可为校园风景盖章留念',
 ];
+
+// 首次进入（未手动点过「切换画质」）时按 GPU / 硬件规格推断默认画质：
+// 软件渲染 → 低；NVIDIA / Radeon RX·Pro 独显 / Apple 芯片 → 高；其余已知 GPU（Intel 核显、AMD 集显、移动端）→ 中；
+// 取不到 GPU 型号时退回核心数 / 内存 / 屏幕像素判断。用户手动选过画质后以 localStorage 里的选择为准，不再自动推断。
+function detectDefaultQuality() {
+  const isMobile = /Android|iPhone|iPad|iPod|Mobile/i.test(navigator.userAgent || '');
+  let gpuName = '';
+  try {
+    const canvas = document.createElement('canvas');
+    const gl = canvas.getContext('webgl2') || canvas.getContext('webgl');
+    if (gl) {
+      const ext = gl.getExtension('WEBGL_debug_renderer_info');
+      gpuName = String((ext ? gl.getParameter(ext.UNMASKED_RENDERER_WEBGL) : gl.getParameter(gl.RENDERER)) || '');
+      gl.getExtension('WEBGL_lose_context')?.loseContext?.();
+    }
+  } catch {
+    // 忽略 WebGL 探测失败，走静态兜底
+  }
+  const gpu = gpuName.toLowerCase();
+  if (/swiftshader|llvmpipe|softpipe|swangle|microsoft basic render|software/.test(gpu)) return 'low';
+  if (/nvidia|geforce|quadro|radeon\s*(?:\(tm\)|\(r\))?\s*(?:rx|pro|vii)|apple\s*m\d|apple\s*gpu/.test(gpu)) return 'high';
+  if (gpu) return 'medium';
+  const cores = navigator.hardwareConcurrency || 0;
+  const mem = navigator.deviceMemory || 0;
+  const dpr = window.devicePixelRatio || 1;
+  const pixels = (window.screen?.width || 0) * dpr * (window.screen?.height || 0) * dpr;
+  if (isMobile || (cores > 0 && cores <= 4) || (mem > 0 && mem <= 4) || pixels >= 3840 * 2160) return 'medium';
+  return 'high';
+}
 
 async function start() {
   const container = document.getElementById('场景容器');
@@ -85,6 +123,15 @@ async function start() {
 
   let savedQuality = 'high';
   const initParams = new URLSearchParams(window.location.search);
+  // 开发/验收可用 ?hour=23.5 固定本地时刻（驱动自动光照、季节与深夜熄灯时钟）；正常访问为真实系统时间
+  const forcedHourRaw = initParams.has('hour') ? Number(initParams.get('hour')) : NaN;
+  const forcedHour = Number.isFinite(forcedHourRaw) ? ((forcedHourRaw % 24) + 24) % 24 : null;
+  function nowForSchedule() {
+    if (forcedHour === null) return new Date();
+    const h = Math.floor(forcedHour);
+    const m = Math.round((forcedHour - h) * 60);
+    return new Date(2026, 11, 23, h, m, 0);
+  }
   const isValidLightPref = (v) => v === 'auto' || v === 'morning' || v === 'afternoon' || v === 'dusk';
   const isValidSeasonPref = (v) => v === 'auto' || Boolean(v && SEASON_PRESETS[v]);
   const urlLight = initParams.get('light');
@@ -93,9 +140,15 @@ async function start() {
   let savedSeasonPref = isValidSeasonPref(urlSeason) ? urlSeason : 'auto';
   const isValidWeatherPref = (v) => Boolean(v && WEATHER_PRESETS[v]);
   const urlWeather = initParams.get('weather');
+  const urlWeatherManual = Boolean(urlWeather && isValidWeatherPref(urlWeather));
   let savedWeatherPref = isValidWeatherPref(urlWeather) ? urlWeather : 'clear';
+  // 实时天气默认开启：URL 显式 ?weather=xxx 强制手动（验收/复现用）；?live=0/1 或 localStorage 可关闭/开启
+  const urlLive = initParams.get('live');
+  const urlLiveFlag = (urlLive === '0' || urlLive === 'off' || urlLive === 'false') ? false
+    : (urlLive === '1' || urlLive === 'on' || urlLive === 'true') ? true : null;
+  let savedLiveWeather = !urlWeatherManual && (urlLiveFlag === null ? true : urlLiveFlag);
   try {
-    savedQuality = window.localStorage.getItem(QUALITY_STORAGE) || 'high';
+    savedQuality = window.localStorage.getItem(QUALITY_STORAGE) || detectDefaultQuality();
     if (!isValidLightPref(urlLight)) {
       const storedLight = window.localStorage.getItem(LIGHT_PREF_STORAGE);
       if (isValidLightPref(storedLight)) savedLightPref = storedLight;
@@ -108,12 +161,17 @@ async function start() {
       const storedWeather = window.localStorage.getItem(WEATHER_PREF_STORAGE);
       if (isValidWeatherPref(storedWeather)) savedWeatherPref = storedWeather;
     }
+    if (!urlWeatherManual && urlLiveFlag === null) {
+      const storedLive = window.localStorage.getItem(LIVE_WEATHER_PREF_STORAGE);
+      if (storedLive === 'off') savedLiveWeather = false;
+      else if (storedLive === 'on') savedLiveWeather = true;
+    }
   } catch {
     // 忽略无痕模式读取限制
   }
 
   const indexData = await loadCampusIndex();
-  const sceneApi = createScene(container, undefined, undefined, resolveLightPref(savedLightPref));
+  const sceneApi = createScene(container, undefined, undefined, resolveLightPref(savedLightPref, nowForSchedule()));
   const soundscape = createCampusSoundscape();
   sceneApi.setQuality(savedQuality);
 
@@ -126,12 +184,113 @@ async function start() {
   let activeController = null;
   let activeCleanup = null;
   let pendingLoadSeq = 0;
+  let switchingCampus = false;
   let currentLightPref = savedLightPref;
   let currentSeasonPref = savedSeasonPref;
   let currentWeatherPref = savedWeatherPref;
+  let liveWeatherEnabled = savedLiveWeather;
+  let liveWeatherState = liveWeatherEnabled ? readLiveWeatherCache(LIVE_WEATHER_TTL_MS) : null;
+  let liveWeatherLoading = false;
+  let lastLiveWeatherAttempt = 0;
+
+  function resolveWeatherNow() {
+    if (liveWeatherEnabled && liveWeatherState?.mapped?.weatherKey) {
+      return resolveWeatherPref(liveWeatherState.mapped.weatherKey);
+    }
+    return resolveWeatherPref(currentWeatherPref);
+  }
+
+  function updateLiveWeatherOptionLabel() {
+    const opt = document.querySelector('#天气选择 option[value="live"]');
+    if (!opt) return;
+    if (liveWeatherEnabled && liveWeatherState?.mapped) {
+      opt.textContent = `自动·实时（${describeLiveWeather(liveWeatherState)}${liveWeatherState.stale ? '·缓存' : ''}）`;
+      opt.title = `${liveWeatherState.place || '扬州'}实时天气（Open-Meteo）· WMO ${liveWeatherState.mapped.code ?? '—'}${liveWeatherState.mapped.note ? ' · ' + liveWeatherState.mapped.note : ''}`;
+    } else {
+      opt.textContent = '自动·实时';
+      opt.title = '跟随扬州实时天气（Open-Meteo）';
+    }
+  }
+
+  async function refreshLiveWeatherNow(showToast = true) {
+    if (liveWeatherLoading) return;
+    liveWeatherLoading = true;
+    lastLiveWeatherAttempt = Date.now();
+    try {
+      const res = await refreshLiveWeather({ timeoutMs: 6000 });
+      if (res?.entry?.mapped) {
+        const prevKey = sceneApi.getWeather?.();
+        const hadState = Boolean(liveWeatherState);
+        liveWeatherState = res.entry;
+        updateLiveWeatherOptionLabel();
+        if (liveWeatherEnabled) {
+          const nextKey = resolveWeatherPref(res.entry.mapped.weatherKey);
+          if (nextKey !== prevKey) {
+            sceneApi.setWeather?.(nextKey);
+            if (showToast && hadState) {
+              activeUi?.showToast?.(`扬州实时天气：${describeLiveWeather(res.entry)}（已同步 3D 天气）`, 3200);
+            }
+          }
+        }
+      }
+    } finally {
+      liveWeatherLoading = false;
+    }
+  }
+
+  // 遮罩撤除后的空闲帧预编译隐藏的相机武器材质（不改变玩法状态、不显示隐藏对象），
+  // 消除首次进入 FPS/搜打撤时同步编译武器着色器造成的单帧卡顿。
+  let hiddenPrewarmToken = 0;
+  let hiddenPrewarmTimer = null;
+  function scheduleHiddenCameraPrewarm(loadSeq) {
+    const token = ++hiddenPrewarmToken;
+    if (hiddenPrewarmTimer) {
+      window.clearTimeout(hiddenPrewarmTimer);
+      hiddenPrewarmTimer = null;
+    }
+    const jobs = sceneApi.getHiddenCameraPrewarmJobs?.() || [];
+    const active = () => token === hiddenPrewarmToken && loadSeq === pendingLoadSeq;
+    // 空闲帧调度：每帧绘制后只执行一个小任务，避免遮罩刚撤除时集中阻塞
+    const queueIdle = (fn) => {
+      window.requestAnimationFrame(() => {
+        hiddenPrewarmTimer = window.setTimeout(() => {
+          if (active()) fn();
+        }, 0);
+      });
+    };
+    hiddenPrewarmTimer = window.setTimeout(() => {
+      if (!active()) return;
+      const heavy = [];
+      for (const job of jobs) {
+        if (sceneApi.isMaterialProgramReady?.(job.mat)) continue;
+        const b0 = sceneApi.renderer?.info?.programs?.length || 0;
+        sceneApi.warmUpCompileRoot?.(job.root);
+        const delta = (sceneApi.renderer?.info?.programs?.length || 0) - b0;
+        if (delta > 0) heavy.push(job);
+      }
+      let hi = 0;
+      const next = () => {
+        if (!active()) return;
+        if (hi >= heavy.length) return;
+        const job = heavy[hi++];
+        sceneApi.warmUpRenderHiddenCameraJob?.(job);
+        queueIdle(next);
+      };
+      next();
+    }, 300);
+  }
 
   async function mountCampus(requestedId = null, opts = {}) {
     const loadSeq = ++pendingLoadSeq;
+    switchingCampus = true;
+    try {
+    return await mountCampusInner(loadSeq, requestedId, opts);
+    } finally {
+      if (loadSeq === pendingLoadSeq) switchingCampus = false;
+    }
+  }
+
+  async function mountCampusInner(loadSeq, requestedId = null, opts = {}) {
 
     const previewName = (indexData.campuses || []).find((c) => c.id === requestedId)?.name || '校园';
     const prevToastText = toast?.textContent || '';
@@ -155,7 +314,7 @@ async function start() {
     if (loadSeq !== pendingLoadSeq) return;
     const { entry, data } = loaded;
     const view = getCampusView(data);
-    await new Promise((resolve) => requestAnimationFrame(resolve));
+    await yieldFrame();
     if (loadSeq !== pendingLoadSeq) return;
 
     activeController?.abort();
@@ -181,17 +340,23 @@ async function start() {
     sceneApi.camera.position.set(view.position.x, view.position.y, view.position.z);
     sceneApi.camera.lookAt(view.target.x, view.target.y, view.target.z);
 
+    const resolvedLight = resolveLightPref(currentLightPref, nowForSchedule());
+    const resolvedSeason = resolveSeasonPref(currentSeasonPref, nowForSchedule());
+    const resolvedWeather = resolveWeatherNow();
     const campus = await createCampus(sceneApi.scene, data, view.bounds, (stage) => {
       if (loadSeq === pendingLoadSeq) updateLoaderStatus(`${entry.name} · ${stage}`);
+    }, {
+      seasonKey: resolvedSeason,
+      weatherKey: resolvedWeather,
+      presetKey: resolvedLight,
     });
     if (loadSeq !== pendingLoadSeq) {
       sceneApi.scene.remove(campus.campus);
       disposeObject3D(campus.campus);
       return;
     }
-    const resolvedLight = resolveLightPref(currentLightPref);
-    const resolvedSeason = resolveSeasonPref(currentSeasonPref);
-    const resolvedWeather = resolveWeatherPref(currentWeatherPref);
+    // 深夜熄灯只在「自动·光照」时钟下生效；写入初始状态，随后的 setAtmosphere → applyLightingPreset 即按阶段生效
+    campus.setNightLighting?.(currentLightPref === 'auto', getNightSchedule(nowForSchedule()));
     soundscape.setCampusData?.(data);
     soundscape.setSeason?.(resolvedSeason);
     soundscape.setWeather?.(resolvedWeather);
@@ -202,10 +367,12 @@ async function start() {
     sceneApi.onSeasonChange?.((sk) => {
       campus.setSeason?.(sk);
       soundscape.setSeason?.(sk);
+      activeEBikes?.setSeason?.(sk);
     });
     sceneApi.onWeatherChange?.((wk) => {
       campus.setWeather?.(wk);
       soundscape.setWeather?.(wk);
+      activeEBikes?.setWeather?.(wk);
     });
     sceneApi.onLightingChange((preset, presetKey) => {
       campus.applyLightingPreset(preset, presetKey);
@@ -223,7 +390,8 @@ async function start() {
     controls.setWalkValidator(campus.life.isWalkable);
     controls.setGroundHeightProvider(campus.life.getGroundY);
     controls.playIntroGlide?.();
-    const ebikes = createCampusEBikes({
+    const [{ createFPSMode }, { createDawnRaidMode }, { createCampusEBikes }] = await deferredGameplayModules;
+    const ebikes = await createCampusEBikes({
       parentGroup: campus.campus,
       data,
       bounds: view.bounds,
@@ -232,6 +400,8 @@ async function start() {
       onToast: (msg, ms) => activeUi?.showToast?.(msg, ms),
     });
     ebikes.setQuality?.(sceneApi.getQuality());
+    ebikes.setSeason?.(resolvedSeason);
+    ebikes.setWeather?.(resolvedWeather);
     ebikes.setLightingPreset?.(resolvedLight);
     sceneApi.onQualityChange?.((tier) => ebikes.setQuality?.(tier));
     sceneApi.onLightingChange((_, presetKey) => ebikes.setLightingPreset?.(presetKey));
@@ -274,6 +444,7 @@ async function start() {
       initialLightPref: currentLightPref,
       onLightPrefChange: (nextPref) => {
         currentLightPref = nextPref;
+        activeCampus?.setNightLighting?.(nextPref === 'auto', getNightSchedule(nowForSchedule()));
         try {
           window.localStorage.setItem(LIGHT_PREF_STORAGE, nextPref);
         } catch {
@@ -289,26 +460,86 @@ async function start() {
           // 忽略无痕模式写入限制
         }
       },
-      initialWeatherPref: currentWeatherPref,
+      initialWeatherPref: liveWeatherEnabled ? 'live' : currentWeatherPref,
       onWeatherPrefChange: (nextPref) => {
+        if (nextPref === 'live') {
+          liveWeatherEnabled = true;
+          try {
+            window.localStorage.setItem(LIVE_WEATHER_PREF_STORAGE, 'on');
+          } catch {
+            // 忽略无痕模式写入限制
+          }
+          updateLiveWeatherOptionLabel();
+          if (liveWeatherState?.mapped?.weatherKey) {
+            sceneApi.setWeather?.(resolveWeatherPref(liveWeatherState.mapped.weatherKey));
+          }
+          refreshLiveWeatherNow(true);
+          return;
+        }
+        liveWeatherEnabled = false;
         currentWeatherPref = nextPref;
         try {
           window.localStorage.setItem(WEATHER_PREF_STORAGE, nextPref);
+          window.localStorage.setItem(LIVE_WEATHER_PREF_STORAGE, 'off');
         } catch {
           // 忽略无痕模式写入限制
         }
+        updateLiveWeatherOptionLabel();
       },
       signal,
     });
-    // 在加载遮罩之下提前完成首帧离屏缓冲初始化与着色器编译（含水面反射与雨丝），避免撤除遮罩及首次切换画质卡顿
-    await new Promise((r) => requestAnimationFrame(r));
+    // 在加载遮罩之下提前完成首帧离屏缓冲初始化与着色器编译（含水面反射与雨丝）：
+    // 先按材质逐帧分批预热场景程序（每帧最多编译 2 个新程序），避免单帧同步编译全部程序导致加载小猫定格数秒；
+    // 全部可见材质就绪后再做一次完整预热与后期管线（不再全量同步 compile），最后撤除遮罩。
+    await yieldFrame();
     if (loadSeq === pendingLoadSeq) {
       campus.setWarmUpVisibility?.(true);
-      sceneApi.warmUp?.();
-      campus.setWarmUpVisibility?.(false);
-      sceneApi.renderFrame();
+      const batcher = sceneApi.createWarmUpBatcher?.();
+      if (batcher) {
+        try {
+          let guard = 0;
+          while (loadSeq === pendingLoadSeq && guard < 600) {
+            const progress = batcher.getProgress?.();
+            if (progress && progress.total > 0) {
+              const pct = Math.min(99, Math.round((progress.done / progress.total) * 100));
+              updateLoaderStatus(`${entry.name} · 正在准备画面材质… ${pct}%`);
+            }
+            if (batcher.step()) break;
+            guard += 1;
+            await yieldFrame();
+          }
+        } finally {
+          batcher.abort?.();
+          campus.setWarmUpVisibility?.(false);
+        }
+      }
+      if (loadSeq === pendingLoadSeq) {
+        if (batcher) {
+          updateLoaderStatus(`${entry.name} · 正在完成画面渲染…`);
+          // 逐帧预热后期管线（高光提取 → 模糊 → 合成），避免后期程序挤在最后一次预热里同步编译
+          let postGuard = 0;
+          while (loadSeq === pendingLoadSeq && postGuard < 8) {
+            if (sceneApi.warmUpPostStep?.() ?? true) break;
+            postGuard += 1;
+            await yieldFrame();
+          }
+          if (loadSeq === pendingLoadSeq) sceneApi.warmUp?.({ compile: false });
+        } else {
+          campus.setWarmUpVisibility?.(true);
+          sceneApi.warmUp?.();
+          campus.setWarmUpVisibility?.(false);
+        }
+        if (loadSeq === pendingLoadSeq) {
+          sceneApi.renderFrame();
+          // 锚定当前校区已编译的着色器程序，供切校区复用
+          sceneApi.retainShaderPrograms?.();
+        }
+      }
     }
     hideCampusLoader(loadSeq);
+    if (loadSeq === pendingLoadSeq) scheduleHiddenCameraPrewarm(loadSeq);
+    // 遮罩撤除后再空闲预热学院小游戏弹窗模块（college_games.js 已移出首屏静态依赖）
+    window.setTimeout(() => ui.preloadDeferred?.(), 1200);
 
     activeCampus = campus;
     activeEBikes = ebikes;
@@ -318,6 +549,8 @@ async function start() {
     activeUi = ui;
 
     activeCleanup = () => {
+      // 释放旧校区前先锚定已编译程序（含游玩过程中首次编译的武器/道具/特效材质），切校区后无需重编译
+      sceneApi.retainShaderPrograms?.();
       ebikes?.dispose?.();
       fps?.setActive(false);
       fps?.dispose?.();
@@ -339,11 +572,24 @@ async function start() {
 
   const initialCampus = new URLSearchParams(window.location.search).get('campus');
   await mountCampus(initialCampus);
+  updateLiveWeatherOptionLabel();
+  // 实时天气：不占首屏关键路径，首屏就绪后再异步拉取扬州实时（失败自动回退缓存/手动天气）
+  if (liveWeatherEnabled) {
+    window.setTimeout(() => { refreshLiveWeatherNow(true); }, 800);
+  }
 
   // 每分钟检测一次系统时间：处于「自动」时跨越时段或月份边界即平滑更新
   window.setInterval(() => {
     if (currentLightPref === 'auto' || currentSeasonPref === 'auto') {
       activeUi?.syncSystemTime?.();
+    }
+    // 深夜熄灯时钟：每分钟按本地时刻刷新阶段（22/23/0/2 点边界递减路灯/亮窗/宿舍灯，手动光照不生效）
+    if (activeCampus && currentLightPref === 'auto') {
+      activeCampus.setNightLighting?.(true, getNightSchedule(nowForSchedule()));
+    }
+    // 实时天气每 10 分钟刷新一次（默认开启，手动天气时停止轮询）
+    if (liveWeatherEnabled && !liveWeatherLoading && Date.now() - lastLiveWeatherAttempt > LIVE_WEATHER_TTL_MS) {
+      refreshLiveWeatherNow(true);
     }
   }, 60000);
 
@@ -352,6 +598,12 @@ async function start() {
 
   function animate() {
     requestAnimationFrame(animate);
+    // 切换校区加载期间暂停场景更新与绘制：加载遮罩为纯 DOM/CSS 动画不受影响，
+    // 同时避免旧校区被销毁后仍被更新、以及半成品新校区每让出一帧就提前编译一批材质（灯光数量未定型会导致程序 key 漂移并重复编译）
+    if (switchingCampus) {
+      clock.getDelta();
+      return;
+    }
     const dt = Math.max(0, Math.min(clock.getDelta(), 0.1));
     const elapsed = clock.elapsedTime;
     if (activeControls && activeCampus) {

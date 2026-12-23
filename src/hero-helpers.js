@@ -13,10 +13,13 @@ export const GLOBAL_SNOW_UNIFORM = { value: 0.0 };
 // 为屋顶、檐口、女儿墙等朝上表面注入基于法线的自然积雪（dot(worldNormal, up)）
 // 注意：仅用于未挂载 applyGroundContactAO 的材质，避免覆盖 onBeforeCompile 钩子
 export function applyRoofSnow(material, { minUp = 0.50, maxUp = 0.84, strength = 1.0 } = {}) {
-  const key = `yzu_roof_snow_v1_${minUp.toFixed(2)}_${maxUp.toFixed(2)}_${strength.toFixed(2)}`;
-  material.customProgramCacheKey = () => key;
+  // 阈值与强度改走 uniform（每个材质各自持有，仅结构相同即共用同一着色器程序），避免每组参数裂变一个程序
+  material.customProgramCacheKey = () => 'yzu_roof_snow_v2';
   material.onBeforeCompile = (shader) => {
     shader.uniforms.uGlobalSnow = GLOBAL_SNOW_UNIFORM;
+    shader.uniforms.uSnowMinUp = { value: minUp };
+    shader.uniforms.uSnowMaxUp = { value: maxUp };
+    shader.uniforms.uSnowStrength = { value: strength };
     shader.vertexShader = shader.vertexShader
       .replace(
         '#include <common>',
@@ -36,6 +39,9 @@ export function applyRoofSnow(material, { minUp = 0.50, maxUp = 0.84, strength =
         '#include <common>',
         `#include <common>
         uniform float uGlobalSnow;
+        uniform float uSnowMinUp;
+        uniform float uSnowMaxUp;
+        uniform float uSnowStrength;
         varying vec3 vSnowWorldPos;
         varying vec3 vSnowWorldNorm;`
       )
@@ -44,11 +50,11 @@ export function applyRoofSnow(material, { minUp = 0.50, maxUp = 0.84, strength =
         `#include <map_fragment>
         if (uGlobalSnow > 0.01) {
           vec3 sN = normalize(vSnowWorldNorm);
-          float upMask = smoothstep(${minUp.toFixed(3)}, ${maxUp.toFixed(3)}, sN.y);
+          float upMask = smoothstep(uSnowMinUp, uSnowMaxUp, sN.y);
           float driftA = sin(vSnowWorldPos.x * 0.17 + vSnowWorldPos.z * 0.13) * 0.5 + 0.5;
           float driftB = sin(vSnowWorldPos.x * 0.43 - vSnowWorldPos.z * 0.37) * 0.5 + 0.5;
           float drift = 0.72 + (driftA * 0.65 + driftB * 0.35) * 0.36;
-          float snowAmt = clamp(upMask * uGlobalSnow * ${strength.toFixed(3)} * drift, 0.0, 0.94);
+          float snowAmt = clamp(upMask * uGlobalSnow * uSnowStrength * drift, 0.0, 0.94);
           vec3 snowCol = vec3(0.91, 0.95, 0.98) + (driftA - 0.5) * 0.04;
           diffuseColor.rgb = mix(diffuseColor.rgb, snowCol, snowAmt);
         }`
@@ -187,9 +193,14 @@ export function addCompactPortico(bGroup, wall, {
 
 // 为建筑立面注入：接地环境光遮蔽 AO + 窗户室内视差映射（Interior Mapping）+ 逐室随机冷暖夜灯 + 宏尺度墙面自然层次
 export function applyGroundContactAO(material, heightSpan = 2.8, minFactor = 0.66, { interiorMapping = false, cellWidth = 2.4, coolRatio = 0.28 } = {}) {
-  const key = `yzu_bldg_v2_${heightSpan}_${minFactor}_${interiorMapping ? 1 : 0}_${cellWidth.toFixed(1)}_${coolRatio.toFixed(2)}`;
+  // 数值参数全部走 uniform（各材质独立取值），key 只保留 interiorMapping 结构开关（该分支会整段增减 GLSL）
+  const key = `yzu_bldg_v3_${interiorMapping ? 1 : 0}`;
   material.customProgramCacheKey = () => key;
   material.onBeforeCompile = (shader) => {
+    shader.uniforms.uAoHeightSpan = { value: heightSpan };
+    shader.uniforms.uAoMinFactor = { value: minFactor };
+    shader.uniforms.uInteriorCellWidth = { value: cellWidth };
+    shader.uniforms.uInteriorCoolRatio = { value: coolRatio };
     shader.vertexShader = shader.vertexShader
       .replace(
         '#include <common>',
@@ -213,7 +224,7 @@ export function applyGroundContactAO(material, heightSpan = 2.8, minFactor = 0.6
         float glassMask = isGlass * wallFace;
 
         float horizCoord = abs(bN.x) > abs(bN.z) ? vBldgWorldPos.z : vBldgWorldPos.x;
-        float roomX = floor(horizCoord / ${cellWidth.toFixed(2)});
+        float roomX = floor(horizCoord / uInteriorCellWidth);
         float floorY = floor(max(0.0, vBldgWorldPos.y - 0.72) / 3.6);
         float faceBucket = floor((bN.x * 2.0 + bN.z * 3.0) + 0.5);
         vec2 roomId = vec2(roomX + faceBucket * 31.7, floorY + floor((vBldgWorldPos.x + vBldgWorldPos.z) * 0.04) * 19.3);
@@ -231,7 +242,7 @@ export function applyGroundContactAO(material, heightSpan = 2.8, minFactor = 0.6
           vec3 T = normalize(abs(bN.x) > abs(bN.z) ? vec3(0.0, 0.0, 1.0) : vec3(1.0, 0.0, 0.0));
           vec3 B = vec3(0.0, 1.0, 0.0);
           vec3 localRay = vec3(dot(V, T), dot(V, B), -abs(dot(V, bN)) - 0.18);
-          vec2 localUv = vec2(fract(horizCoord / ${cellWidth.toFixed(2)}), storyFrac);
+          vec2 localUv = vec2(fract(horizCoord / uInteriorCellWidth), storyFrac);
           float depthT = 0.58 / max(0.22, -localRay.z);
           vec2 backUv = localUv + localRay.xy * depthT * 0.42;
 
@@ -257,7 +268,7 @@ export function applyGroundContactAO(material, heightSpan = 2.8, minFactor = 0.6
         vec3 warmLamp = vec3(1.00, 0.78, 0.44);
         vec3 neutralLamp = vec3(1.00, 0.90, 0.68);
         vec3 coolLamp = vec3(0.76, 0.90, 1.00);
-        vec3 lampTint = rHashC < ${coolRatio.toFixed(2)}
+        vec3 lampTint = rHashC < uInteriorCoolRatio
           ? coolLamp
           : (rHashC < 0.68 ? warmLamp : neutralLamp);
         float nightCurtainDim = 1.0 - smoothstep(0.72 + rHashB * 0.22, 0.96, storyFrac) * 0.42;
@@ -269,13 +280,16 @@ export function applyGroundContactAO(material, heightSpan = 2.8, minFactor = 0.6
       .replace(
         '#include <common>',
         `#include <common>
+        uniform float uAoHeightSpan;
+        uniform float uAoMinFactor;
+        ${interiorMapping ? 'uniform float uInteriorCellWidth;\n        uniform float uInteriorCoolRatio;' : ''}
         varying vec3 vBldgWorldPos;
         varying vec3 vBldgWorldNormal;`
       )
       .replace(
         '#include <map_fragment>',
         `#include <map_fragment>
-        float yzuContactAo = mix(${minFactor.toFixed(3)}, 1.0, smoothstep(0.0, ${heightSpan.toFixed(2)}, vBldgWorldPos.y));
+        float yzuContactAo = mix(uAoMinFactor, 1.0, smoothstep(0.0, uAoHeightSpan, vBldgWorldPos.y));
         diffuseColor.rgb *= yzuContactAo;`
       )
       .replace(

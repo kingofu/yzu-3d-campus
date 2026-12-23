@@ -321,3 +321,9 @@ campuses/**/*.webp
 !campuses/yangzijin/assets/官方电子地图实景/孔子铜像.jpg
 !campuses/yangzijin/assets/官方电子地图实景/思源亭.jpg
 !campuses/yangzijin/assets/官方电子地图实景/春晖亭.jpg
+
+# ==== 本地排查/会话副产物（不提交）====
+/.workbuddy/
+/_diag/
+/_diag*.txt
+*.miora

@@ -1,23 +1,17 @@
 // 扬州特色校园两轮电瓶车 & 轻沙盒（GTA 式）互动模块
-// - 允许两轮电瓶车（严禁四轮汽车）：薄荷绿/奶白/鹅黄/天蓝/珊瑚橙小龟王 + 保卫处巡逻电瓶车
+// - 允许两轮电瓶车（严禁四轮汽车）：小龟王/踏板车/电动自行车 3 种常见造型 × 12 套随机车漆（scooters.js）+ 保卫处巡逻车
 // - NPC 沿校内道路骑行、随机停放可借骑（F 上下车、Shift 加速、Space 漂移、E 滴滴喇叭、L 车灯、R 校园电台、G 环校竞速）
+// - 校园交通规则：未戴头盔骑出校门会被校门交警拦下，罚款 20 元并带返回校内（累计罚款记录存 localStorage）
 // - 可撞飞物理雪糕筒、保卫处 1–3 星巡查追停、环湖/环校光柱检查点计时竞速
 import * as THREE from 'three';
 import { SCENIC_WALK_VIEWS } from './config.js';
 import { getSharedSfxAudioContext } from './audio.js';
+import { buildScooterModel, pickScooterLook } from './scooters.js';
+import { loadPeopleTemplates, createPeopleRiderModel, attachRiderToScooter, applyPeopleSeason } from './campus-people.js';
 
 const RACE_BEST_STORAGE_KEY = 'yzu_ebike_race_best_v1';
-
-const SCOOTER_PALETTES = {
-  mint: { body: '#6bc4ad', trim: '#e8f5f1', seat: '#4f3a32', helmet: '#eef7f4', shirt: '#4f869c', label: '薄荷绿电驴' },
-  cream: { body: '#f0eadb', trim: '#d6c3a5', seat: '#6b4938', helmet: '#f5efe4', shirt: '#c87d55', label: '奶白小龟王' },
-  lemon: { body: '#ebd05e', trim: '#f8f2d4', seat: '#4d3d35', helmet: '#f5e287', shirt: '#5b8f68', label: '鹅黄小电驴' },
-  sky: { body: '#7ab5e0', trim: '#eaf4fc', seat: '#363b42', helmet: '#d9ecf8', shirt: '#d98a5f', label: '天蓝电驴' },
-  coral: { body: '#e08270', trim: '#f9e6e2', seat: '#46332e', helmet: '#f7dad4', shirt: '#3e5c76', label: '珊瑚橙电驴' },
-  security: { body: '#1e3a5f', trim: '#f0f3f7', seat: '#24292e', helmet: '#1e3a5f', shirt: '#2b507e', label: '保卫处巡逻车' },
-};
-
-const PARKED_VARIANTS = ['mint', 'cream', 'lemon', 'sky', 'coral'];
+const TRAFFIC_FINE_STORAGE_KEY = 'yzu_traffic_fine_v1';
+const TRAFFIC_FINE_YUAN = 20;
 
 const RADIO_STATIONS = [
   { id: 'off', name: '电台 关', bpm: 0 },
@@ -71,270 +65,32 @@ function saveRaceBests(map) {
   }
 }
 
+function loadTrafficFine() {
+  try {
+    const raw = window.localStorage.getItem(TRAFFIC_FINE_STORAGE_KEY);
+    const parsed = raw ? JSON.parse(raw) : null;
+    return {
+      count: Math.max(0, Number(parsed?.count) || 0),
+      total: Math.max(0, Number(parsed?.total) || 0),
+      lastAt: Number(parsed?.lastAt) || 0,
+    };
+  } catch {
+    return { count: 0, total: 0, lastAt: 0 };
+  }
+}
+
+function saveTrafficFine(state) {
+  try {
+    window.localStorage.setItem(TRAFFIC_FINE_STORAGE_KEY, JSON.stringify(state));
+  } catch {
+    // 忽略无痕模式存储限制
+  }
+}
+
 function normAngle(a) {
   while (a > Math.PI) a -= Math.PI * 2;
   while (a < -Math.PI) a += Math.PI * 2;
   return a;
-}
-
-// 精雕两轮扬州校园电瓶车（估算：车长 1.72m、车宽 0.62m、车把高 1.06m，前向 -Z）
-function buildEBikeModel(variant = 'mint', withRider = false) {
-  const pal = SCOOTER_PALETTES[variant] || SCOOTER_PALETTES.mint;
-  const isSec = variant === 'security';
-
-  const root = new THREE.Group();
-  const bodyGroup = new THREE.Group();
-  root.add(bodyGroup);
-
-  const paintMat = new THREE.MeshStandardMaterial({ color: pal.body, roughness: 0.34, metalness: 0.16 });
-  const trimMat = new THREE.MeshStandardMaterial({ color: pal.trim, roughness: 0.56, metalness: 0.06 });
-  const tireMat = new THREE.MeshStandardMaterial({ color: '#1f2328', roughness: 0.88, metalness: 0.04 });
-  const rimMat = new THREE.MeshStandardMaterial({ color: '#b4bcc4', roughness: 0.32, metalness: 0.68 });
-  const seatMat = new THREE.MeshStandardMaterial({ color: pal.seat, roughness: 0.78 });
-  const darkMetalMat = new THREE.MeshStandardMaterial({ color: '#2b323a', roughness: 0.45, metalness: 0.55 });
-  const basketMat = new THREE.MeshStandardMaterial({ color: '#5c6670', roughness: 0.5, metalness: 0.45, wireframe: false });
-  const headlightMat = new THREE.MeshStandardMaterial({
-    color: '#fff9e6',
-    emissive: '#ffeaa8',
-    emissiveIntensity: 0.2,
-    roughness: 0.18,
-  });
-  const taillightMat = new THREE.MeshStandardMaterial({
-    color: '#cc2929',
-    emissive: '#ff2b2b',
-    emissiveIntensity: 0.25,
-    roughness: 0.25,
-  });
-
-  // 车轮（后轮 +Z，前轮置于 steerPivot -Z）
-  const createWheel = () => {
-    const wg = new THREE.Group();
-    const tire = new THREE.Mesh(new THREE.TorusGeometry(0.18, 0.055, 8, 16), tireMat);
-    tire.rotation.y = Math.PI * 0.5;
-    tire.castShadow = true;
-    const rim = new THREE.Mesh(new THREE.CylinderGeometry(0.125, 0.125, 0.065, 10), rimMat);
-    rim.rotation.z = Math.PI * 0.5;
-    wg.add(tire, rim);
-    return wg;
-  };
-  const rearWheel = createWheel();
-  rearWheel.position.set(0, 0.235, 0.54);
-  bodyGroup.add(rearWheel);
-
-  // 平踏板底盘（估算宽 0.34m）+ 后电池舱与流线壳体
-  const deck = new THREE.Mesh(new THREE.BoxGeometry(0.36, 0.09, 0.62), darkMetalMat);
-  deck.position.set(0, 0.24, 0.02);
-  deck.castShadow = true;
-  const deckTrim = new THREE.Mesh(new THREE.BoxGeometry(0.40, 0.06, 0.58), trimMat);
-  deckTrim.position.set(0, 0.22, 0.02);
-  bodyGroup.add(deck, deckTrim);
-
-  const rearBody = new THREE.Mesh(new THREE.BoxGeometry(0.38, 0.30, 0.56), paintMat);
-  rearBody.position.set(0, 0.44, 0.46);
-  rearBody.castShadow = true;
-  const rearFender = new THREE.Mesh(new THREE.BoxGeometry(0.20, 0.06, 0.32), trimMat);
-  rearFender.position.set(0, 0.46, 0.72);
-  rearFender.rotation.x = 0.42;
-  bodyGroup.add(rearBody, rearFender);
-
-  // 坐垫 + 后扶手 / 保卫处尾箱
-  const seat = new THREE.Mesh(new THREE.BoxGeometry(0.30, 0.11, 0.44), seatMat);
-  seat.position.set(0, 0.64, 0.34);
-  seat.castShadow = true;
-  bodyGroup.add(seat);
-
-  const backrest = new THREE.Mesh(new THREE.BoxGeometry(0.24, 0.16, 0.08), seatMat);
-  backrest.position.set(0, 0.76, 0.60);
-  bodyGroup.add(backrest);
-
-  let beaconRedMat = null;
-  let beaconBlueMat = null;
-  if (isSec) {
-    const tailBox = new THREE.Mesh(new THREE.BoxGeometry(0.32, 0.24, 0.26), trimMat);
-    tailBox.position.set(0, 0.72, 0.70);
-    tailBox.castShadow = true;
-    const pole = new THREE.Mesh(new THREE.CylinderGeometry(0.018, 0.022, 0.58, 6), darkMetalMat);
-    pole.position.set(0, 1.12, 0.76);
-    beaconRedMat = new THREE.MeshStandardMaterial({ color: '#ff3030', emissive: '#ff1f1f', emissiveIntensity: 0.4, roughness: 0.2 });
-    beaconBlueMat = new THREE.MeshStandardMaterial({ color: '#2b7fff', emissive: '#1f70ff', emissiveIntensity: 0.4, roughness: 0.2 });
-    const bRed = new THREE.Mesh(new THREE.SphereGeometry(0.065, 8, 8), beaconRedMat);
-    bRed.position.set(-0.075, 1.42, 0.76);
-    const bBlue = new THREE.Mesh(new THREE.SphereGeometry(0.065, 8, 8), beaconBlueMat);
-    bBlue.position.set(0.075, 1.42, 0.76);
-    bodyGroup.add(tailBox, pole, bRed, bBlue);
-  }
-
-  // 红色尾灯
-  const tailLight = new THREE.Mesh(new THREE.BoxGeometry(0.20, 0.065, 0.04), taillightMat);
-  tailLight.position.set(0, 0.52, 0.76);
-  bodyGroup.add(tailLight);
-
-  // 脚撑（停放放下、骑行收起）
-  const kickstand = new THREE.Mesh(new THREE.CylinderGeometry(0.014, 0.014, 0.26, 6), darkMetalMat);
-  kickstand.position.set(-0.18, 0.14, 0.08);
-  kickstand.rotation.z = 0.32;
-  bodyGroup.add(kickstand);
-
-  // 转向龙头总成（前叉 + 前轮 + 前挡泥板/护板 + 圆灯 + 车筐 + 车把 + 后视镜）
-  const steerPivot = new THREE.Group();
-  steerPivot.position.set(0, 0.24, -0.46);
-  bodyGroup.add(steerPivot);
-
-  const frontWheel = createWheel();
-  frontWheel.position.set(0, -0.005, -0.08);
-  steerPivot.add(frontWheel);
-
-  for (const fx of [-0.085, 0.085]) {
-    const fork = new THREE.Mesh(new THREE.CylinderGeometry(0.022, 0.022, 0.50, 6), darkMetalMat);
-    fork.position.set(fx, 0.23, -0.04);
-    fork.rotation.x = 0.18;
-    steerPivot.add(fork);
-  }
-  const stem = new THREE.Mesh(new THREE.CylinderGeometry(0.032, 0.038, 0.62, 8), darkMetalMat);
-  stem.position.set(0, 0.44, 0.02);
-  stem.rotation.x = 0.20;
-  steerPivot.add(stem);
-
-  // 经典小龟王弧面斜前护板
-  const shield = new THREE.Mesh(new THREE.BoxGeometry(0.38, 0.52, 0.16), paintMat);
-  shield.position.set(0, 0.34, 0.02);
-  shield.rotation.x = 0.22;
-  shield.castShadow = true;
-  const shieldTrim = new THREE.Mesh(new THREE.BoxGeometry(0.24, 0.36, 0.04), trimMat);
-  shieldTrim.position.set(0, 0.36, -0.07);
-  shieldTrim.rotation.x = 0.22;
-  steerPivot.add(shield, shieldTrim);
-
-  // 圆润车头灯罩与 LED 大灯
-  const cowl = new THREE.Mesh(new THREE.SphereGeometry(0.115, 12, 10), paintMat);
-  cowl.scale.set(1.25, 0.82, 0.88);
-  cowl.position.set(0, 0.64, -0.02);
-  const headlight = new THREE.Mesh(new THREE.CircleGeometry(0.072, 12), headlightMat);
-  headlight.position.set(0, 0.64, -0.125);
-  headlight.rotation.y = Math.PI;
-  steerPivot.add(cowl, headlight);
-
-  // 夜间地面扇形光锥（默认隐藏，开灯时显示）
-  const beamGeo = new THREE.ConeGeometry(1.5, 6.2, 12, 1, true);
-  beamGeo.rotateX(Math.PI * 0.5);
-  beamGeo.translate(0, 0, -3.1);
-  const headlightBeam = new THREE.Mesh(
-    beamGeo,
-    new THREE.MeshBasicMaterial({
-      color: '#fff4cf',
-      transparent: true,
-      opacity: 0.18,
-      depthWrite: false,
-      side: THREE.DoubleSide,
-    })
-  );
-  headlightBeam.position.set(0, 0.56, -0.15);
-  headlightBeam.rotation.x = 0.14;
-  headlightBeam.visible = false;
-  steerPivot.add(headlightBeam);
-
-  // 经典扬州通勤前金属车筐（保卫处车辆无筐）
-  if (!isSec) {
-    const basket = new THREE.Mesh(new THREE.BoxGeometry(0.28, 0.17, 0.20), basketMat);
-    basket.position.set(0, 0.50, -0.22);
-    basket.castShadow = true;
-    const basketInner = new THREE.Mesh(new THREE.BoxGeometry(0.24, 0.15, 0.16), new THREE.MeshStandardMaterial({ color: '#39424a', roughness: 0.8 }));
-    basketInner.position.set(0, 0.515, -0.22);
-    steerPivot.add(basket, basketInner);
-  }
-
-  // 车把、防滑把套与双后视镜
-  const bar = new THREE.Mesh(new THREE.CylinderGeometry(0.018, 0.018, 0.60, 8), darkMetalMat);
-  bar.rotation.z = Math.PI * 0.5;
-  bar.position.set(0, 0.78, 0.06);
-  steerPivot.add(bar);
-  for (const sx of [-1, 1]) {
-    const grip = new THREE.Mesh(new THREE.CylinderGeometry(0.025, 0.025, 0.11, 8), tireMat);
-    grip.rotation.z = Math.PI * 0.5;
-    grip.position.set(sx * 0.26, 0.78, 0.06);
-    const stalk = new THREE.Mesh(new THREE.CylinderGeometry(0.008, 0.008, 0.16, 6), rimMat);
-    stalk.position.set(sx * 0.22, 0.88, 0.06);
-    stalk.rotation.z = -sx * 0.22;
-    const mirror = new THREE.Mesh(new THREE.SphereGeometry(0.042, 8, 8), rimMat);
-    mirror.scale.set(1.2, 0.85, 0.35);
-    mirror.position.set(sx * 0.25, 0.96, 0.06);
-    steerPivot.add(grip, stalk, mirror);
-  }
-
-  // 可显隐的戴头盔骑手模型
-  const riderGroup = new THREE.Group();
-  const shirtMat = new THREE.MeshStandardMaterial({ color: pal.shirt, roughness: 0.82 });
-  const pantsMat = new THREE.MeshStandardMaterial({ color: '#313942', roughness: 0.86 });
-  const skinMat = new THREE.MeshStandardMaterial({ color: '#f0cdb4', roughness: 0.78 });
-  const helmetMat = new THREE.MeshStandardMaterial({ color: pal.helmet, roughness: 0.30, metalness: 0.10 });
-  const visorMat = new THREE.MeshStandardMaterial({ color: '#24303a', roughness: 0.14, metalness: 0.45 });
-
-  const torso = new THREE.Mesh(new THREE.BoxGeometry(0.36, 0.50, 0.22), shirtMat);
-  torso.position.set(0, 0.98, 0.26);
-  torso.rotation.x = -0.18;
-  torso.castShadow = true;
-  const rHead = new THREE.Mesh(new THREE.SphereGeometry(0.115, 10, 8), skinMat);
-  rHead.position.set(0, 1.34, 0.18);
-  const helmet = new THREE.Mesh(new THREE.SphereGeometry(0.138, 12, 10, 0, Math.PI * 2, 0, Math.PI * 0.68), helmetMat);
-  helmet.position.set(0, 1.36, 0.18);
-  helmet.castShadow = true;
-  const visor = new THREE.Mesh(new THREE.BoxGeometry(0.18, 0.06, 0.06), visorMat);
-  visor.position.set(0, 1.34, 0.06);
-  riderGroup.add(torso, rHead, helmet, visor);
-
-  for (const sx of [-1, 1]) {
-    const arm = new THREE.Mesh(new THREE.CylinderGeometry(0.042, 0.036, 0.44, 6), shirtMat);
-    arm.position.set(sx * 0.22, 1.07, -0.02);
-    arm.rotation.x = -1.25;
-    arm.rotation.z = sx * 0.18;
-    const thigh = new THREE.Mesh(new THREE.CylinderGeometry(0.058, 0.050, 0.38, 6), pantsMat);
-    thigh.position.set(sx * 0.15, 0.64, 0.06);
-    thigh.rotation.x = 1.48;
-    const shin = new THREE.Mesh(new THREE.CylinderGeometry(0.048, 0.042, 0.36, 6), pantsMat);
-    shin.position.set(sx * 0.15, 0.46, -0.10);
-    riderGroup.add(arm, thigh, shin);
-  }
-  riderGroup.visible = withRider;
-  bodyGroup.add(riderGroup);
-
-  // 柔和接地椭圆影（提升白天立体贴地感）
-  const groundShadow = new THREE.Mesh(
-    new THREE.PlaneGeometry(0.76, 1.85),
-    new THREE.MeshBasicMaterial({
-      color: '#1b2420',
-      transparent: true,
-      opacity: 0.22,
-      depthWrite: false,
-    })
-  );
-  groundShadow.rotation.x = -Math.PI * 0.5;
-  groundShadow.position.y = 0.02;
-  root.add(groundShadow);
-
-  // 隐形拾取盒（方便鸟瞰/漫步点选识别）
-  const pickMesh = new THREE.Mesh(
-    new THREE.BoxGeometry(0.88, 1.45, 1.85),
-    new THREE.MeshBasicMaterial({ transparent: true, opacity: 0, depthWrite: false })
-  );
-  pickMesh.position.y = 0.72;
-  root.add(pickMesh);
-
-  return {
-    root,
-    bodyGroup,
-    steerPivot,
-    frontWheel,
-    rearWheel,
-    kickstand,
-    riderGroup,
-    headlightMat,
-    headlightBeam,
-    taillightMat,
-    beaconRedMat,
-    beaconBlueMat,
-    pickMesh,
-    label: pal.label,
-  };
 }
 
 // 从 data.道路 提取可用于 NPC 骑行与自动竞速的校内路段
@@ -382,7 +138,7 @@ function samplePath(path, dist, laneOffset = 0) {
   };
 }
 
-export function createCampusEBikes({ parentGroup, data, bounds, life, pickables, onToast }) {
+export async function createCampusEBikes({ parentGroup, data, bounds, life, pickables, onToast }) {
   const campusId = data.元信息?.校区id || 'shouxi';
   const rand = makeSeededRng(20261221 + campusId.length * 97);
   const group = new THREE.Group();
@@ -392,6 +148,54 @@ export function createCampusEBikes({ parentGroup, data, bounds, life, pickables,
   const isWalkable = life?.isWalkable || (() => true);
   const getGroundY = life?.getGroundY || (() => 0.125);
   const findSafeSpot = life?.findSafeSpot || ((x, z) => [x, z]);
+  const setSolidCircles = typeof life?.setSolidCircles === 'function' ? life.setSolidCircles : null;
+  const removeSolidCircles = typeof life?.removeSolidCircles === 'function' ? life.removeSolidCircles : null;
+
+  // 低模 GLB 骑行人物（与校园路人同一人物系统，仅取 HumanArmature 模板的 Sitting 坐姿）；
+  // 模板加载失败时回退旧拼装骑手（buildScooterModel 的 withRider 分支），保证不空白
+  const peoplePack = await loadPeopleTemplates().catch((err) => {
+    console.warn('[ebikes] 低模人物模板加载失败，骑手回退旧拼装模型', err);
+    return null;
+  });
+  const humanTpls = peoplePack ? peoplePack.templates.filter((t) => t.animSet === 'human') : [];
+  const riderClips = peoplePack?.animSets?.human || null;
+  const canUseGlbRiders = humanTpls.length > 0 && Boolean(riderClips?.sit);
+  const glbRiders = new Set();
+  let riderSeq = 0;
+  let currentSeasonKey = 'summer';
+  let currentWeatherKey = 'clear';
+
+  function buildRiderForScooter(model, { teacher = false } = {}) {
+    if (!canUseGlbRiders) return null;
+    const pool = teacher
+      ? humanTpls.filter((t) => t.isTeacher).concat(humanTpls.filter((t) => !t.isTeacher))
+      : humanTpls.filter((t) => !t.isTeacher);
+    const tpl = pool[(riderSeq * 2 + 1) % pool.length];
+    riderSeq += 1;
+    const seed = Math.floor(rand() * 4294967295) >>> 0;
+    const rider = createPeopleRiderModel(tpl, riderClips, seed, {
+      seasonKey: currentSeasonKey,
+      weatherKey: currentWeatherKey,
+      ...(model.riderSeat || {}),
+    });
+    attachRiderToScooter(rider, model);
+    glbRiders.add(rider);
+    return rider;
+  }
+
+  function refreshRiderOutfits() {
+    for (const rider of glbRiders) applyPeopleSeason(rider, currentSeasonKey, currentWeatherKey);
+  }
+
+  function setSeason(seasonKey) {
+    currentSeasonKey = seasonKey || 'summer';
+    refreshRiderOutfits();
+  }
+
+  function setWeather(weatherKey) {
+    currentWeatherKey = weatherKey || 'clear';
+    refreshRiderOutfits();
+  }
 
   const roadPaths = extractRoadPaths(data);
   const bikes = [];
@@ -405,6 +209,25 @@ export function createCampusEBikes({ parentGroup, data, bounds, life, pickables,
   let driftFactor = 0;
   let headlightOn = false;
   let isNightPreset = false;
+
+  // 停放车辆碰撞：沿车身前后各 1 个估算圆（车长约 1.8m、宽约 0.7m，r=0.34m）；
+  // 借骑时移除原车位碰撞，下车/停回后按当前位置重新登记，避免留下隐形障碍
+  function parkedBikeCircles(bike) {
+    const fx = -Math.sin(bike.yaw);
+    const fz = -Math.cos(bike.yaw);
+    return [
+      [bike.x + fx * 0.48, bike.z + fz * 0.48, 0.34],
+      [bike.x - fx * 0.48, bike.z - fz * 0.48, 0.34],
+    ];
+  }
+  function syncParkedCollision(bike) {
+    if (!bike || bike.isNpc || bike === activeRidingBike || combatHidden) return;
+    setSolidCircles?.(bike.id, parkedBikeCircles(bike));
+  }
+  function clearParkedCollision(bike) {
+    if (!bike) return;
+    removeSolidCircles?.(bike.id);
+  }
   let overspeedTimer = 0;
   let qualityTier = 'high';
   let combatHidden = false;
@@ -418,6 +241,16 @@ export function createCampusEBikes({ parentGroup, data, bounds, life, pickables,
   let radioStep = 0;
   let motorOsc = null;
   let motorGain = null;
+
+  // 校园交通罚款与出校判定状态
+  const isInsideCampus = life?.isInsideCampus || ((x, z) => (
+    x >= (bounds?.minX ?? -500) && x <= (bounds?.maxX ?? 500) && z >= (bounds?.minZ ?? -500) && z <= (bounds?.maxZ ?? 500)
+  ));
+  let trafficFine = loadTrafficFine();
+  let outsideCampusTimer = 0;
+  let fineCooldown = 0;
+  let lastInsidePos = null;
+  let outsideCampusNow = false;
 
   // 保卫处星级巡查状态
   let wantedHeat = 0;
@@ -624,11 +457,11 @@ export function createCampusEBikes({ parentGroup, data, bounds, life, pickables,
 
   // --- 生成停放与 NPC 骑行电瓶车 ---
   const parkedSpots = [];
-  const tryAddParked = (tx, tz, variant, yaw = 0) => {
+  const tryAddParked = (tx, tz, look, yaw = 0) => {
     const [sx, sz] = findSafeSpot(tx, tz, 1.0, false);
     if (parkedSpots.some((p) => Math.hypot(p.x - sx, p.z - sz) < 3.6)) return null;
     const gy = getGroundY(sx, sz);
-    const model = buildEBikeModel(variant, false);
+    const model = buildScooterModel(look, false);
     model.root.position.set(sx, gy, sz);
     model.root.rotation.y = yaw;
     model.bodyGroup.rotation.z = 0.11;
@@ -637,7 +470,8 @@ export function createCampusEBikes({ parentGroup, data, bounds, life, pickables,
     const entry = {
       id: `ebike_park_${bikes.length}`,
       model,
-      variant,
+      variant: look.paletteId,
+      look,
       x: sx,
       y: gy,
       z: sz,
@@ -667,22 +501,23 @@ export function createCampusEBikes({ parentGroup, data, bounds, life, pickables,
     pickables?.push(model.pickMesh);
     bikes.push(entry);
     parkedSpots.push({ x: sx, z: sz });
+    syncParkedCollision(entry);
     return entry;
   };
 
   // 1) 在默认黄金漫步出生点附近保底停放 2 辆显眼电瓶车，在南门/正门附近再停 2 辆
   const scenicSpawn = SCENIC_WALK_VIEWS[campusId]?.spawn;
   if (scenicSpawn) {
-    tryAddParked(scenicSpawn[0] + 4.8, scenicSpawn[1] - 4.2, 'mint', 0.45);
-    tryAddParked(scenicSpawn[0] - 4.6, scenicSpawn[1] - 5.8, 'cream', -0.35);
+    tryAddParked(scenicSpawn[0] + 4.8, scenicSpawn[1] - 4.2, { style: 'turtle', paletteId: 'mint', label: '薄荷绿小龟王' }, 0.45);
+    tryAddParked(scenicSpawn[0] - 4.6, scenicSpawn[1] - 5.8, { style: 'classic', paletteId: 'cream', label: '奶白踏板车' }, -0.35);
   }
   const mainGate = (data.校门 || [])[0];
   if (mainGate?.位置) {
-    tryAddParked(mainGate.位置[0] + 5.8, mainGate.位置[1] - 10.5, 'lemon', 0.12);
-    tryAddParked(mainGate.位置[0] - 6.0, mainGate.位置[1] - 11.2, 'sky', -0.18);
+    tryAddParked(mainGate.位置[0] + 5.8, mainGate.位置[1] - 10.5, { style: 'ebike', paletteId: 'lemon', label: '鹅黄电动自行车' }, 0.12);
+    tryAddParked(mainGate.位置[0] - 6.0, mainGate.位置[1] - 11.2, pickScooterLook(rand), -0.18);
   }
 
-  // 2) 沿校内道路随机停放 10 辆电瓶车
+  // 2) 沿校内道路随机停放 10 辆电瓶车（造型/车漆随机）
   if (roadPaths.length > 0) {
     for (let i = 0; i < 10; i += 1) {
       const pIdx = Math.floor(rand() * roadPaths.length);
@@ -690,7 +525,7 @@ export function createCampusEBikes({ parentGroup, data, bounds, life, pickables,
       const pt = samplePath(path, rand() * path.totalLen, (rand() < 0.5 ? 1 : -1) * 2.5);
       if (parkedSpots.some((s) => Math.hypot(s.x - pt.x, s.z - pt.z) < 22)) continue;
       const yaw = Math.atan2(-pt.dx, -pt.dz);
-      tryAddParked(pt.x, pt.z, PARKED_VARIANTS[(i + campusId.length) % PARKED_VARIANTS.length], yaw);
+      tryAddParked(pt.x, pt.z, pickScooterLook(rand), yaw);
     }
   }
 
@@ -705,17 +540,20 @@ export function createCampusEBikes({ parentGroup, data, bounds, life, pickables,
       const pt = samplePath(path, pathDist, dir * 1.18);
       const [sx, sz] = isWalkable(pt.x, pt.z, 0.75, false) ? [pt.x, pt.z] : findSafeSpot(pt.x, pt.z, 0.8, false);
       const gy = getGroundY(sx, sz);
-      const variant = PARKED_VARIANTS[(i * 2 + 1) % PARKED_VARIANTS.length];
-      const model = buildEBikeModel(variant, true);
+      const look = pickScooterLook(rand);
+      const model = buildScooterModel(look, !canUseGlbRiders);
       const yaw = Math.atan2(-(pt.dx * dir), -(pt.dz * dir));
       model.root.position.set(sx, gy, sz);
       model.root.rotation.y = yaw;
       model.kickstand.rotation.z = 1.48;
+      const npcRider = buildRiderForScooter(model);
       group.add(model.root);
       const entry = {
         id: `ebike_npc_${i}`,
         model,
-        variant,
+        npcRider,
+        variant: look.paletteId,
+        look,
         x: sx,
         y: gy,
         z: sz,
@@ -750,7 +588,8 @@ export function createCampusEBikes({ parentGroup, data, bounds, life, pickables,
 
   // --- 生成 3 辆预制保卫处巡逻电瓶车（★1–★3 显现追停） ---
   for (let i = 0; i < 3; i += 1) {
-    const model = buildEBikeModel('security', true);
+    const model = buildScooterModel({ style: 'turtle', paletteId: 'security', label: '保卫处巡逻车' }, !canUseGlbRiders);
+    if (canUseGlbRiders) buildRiderForScooter(model, { teacher: true });
     model.root.visible = false;
     model.kickstand.rotation.z = 1.48;
     group.add(model.root);
@@ -941,6 +780,7 @@ export function createCampusEBikes({ parentGroup, data, bounds, life, pickables,
 
   function mountBike(bike) {
     if (!bike || combatHidden) return false;
+    clearParkedCollision(bike);
     if (bike.isNpc) {
       bike.isNpc = false;
       addWantedHeat(1.15, '顺手借走了同学的电瓶车');
@@ -950,6 +790,23 @@ export function createCampusEBikes({ parentGroup, data, bounds, life, pickables,
     }
     activeRidingBike = bike;
     bike.isPlayerOwned = true;
+    if (canUseGlbRiders) {
+      // 借骑 NPC 车时隐藏原骑手，换成玩家骑手（同一低模 GLB 系统）
+      if (bike.npcRider) bike.npcRider.root.visible = false;
+      if (!bike.playerRider) {
+        const tpl = humanTpls.find((t) => t.key.includes('man_long_sleeves')) || humanTpls[0];
+        const seed = ((campusId.charCodeAt(0) || 1) * 7919 + 20261223) >>> 0;
+        const rider = createPeopleRiderModel(tpl, riderClips, seed, {
+          seasonKey: currentSeasonKey,
+          weatherKey: currentWeatherKey,
+          ...(bike.model.riderSeat || {}),
+        });
+        attachRiderToScooter(rider, bike.model);
+        glbRiders.add(rider);
+        bike.playerRider = rider;
+      }
+      bike.playerRider.root.visible = true;
+    }
     bike.model.riderGroup.visible = true;
     bike.model.bodyGroup.rotation.z = 0;
     bike.model.kickstand.rotation.z = 1.48;
@@ -972,7 +829,7 @@ export function createCampusEBikes({ parentGroup, data, bounds, life, pickables,
     }
     if (forceSpawnIfNone && playerPos) {
       const [sx, sz] = findSafeSpot(playerPos.x + 1.8, playerPos.z, 0.9, false);
-      const created = tryAddParked(sx, sz, 'mint', fallbackYaw);
+      const created = tryAddParked(sx, sz, pickScooterLook(rand), fallbackYaw);
       if (created) {
         tempRaceBike = created;
         mountBike(created);
@@ -986,6 +843,7 @@ export function createCampusEBikes({ parentGroup, data, bounds, life, pickables,
     if (!activeRidingBike) return null;
     const b = activeRidingBike;
     activeRidingBike = null;
+    syncParkedCollision(b);
     b.model.riderGroup.visible = false;
     b.model.bodyGroup.rotation.z = 0.11;
     b.model.kickstand.rotation.z = 0.32;
@@ -1019,6 +877,40 @@ export function createCampusEBikes({ parentGroup, data, bounds, life, pickables,
     }
     void tempRaceBike;
     return { x: exitX, z: exitZ, yaw: b.yaw };
+  }
+
+  // 未戴头盔骑出校门：校门交警拦停、罚款 20 元并带回校内（记录累计罚款）
+  function triggerTrafficFine(b, controlsApi) {
+    trafficFine = {
+      count: trafficFine.count + 1,
+      total: trafficFine.total + TRAFFIC_FINE_YUAN,
+      lastAt: Date.now(),
+    };
+    saveTrafficFine(trafficFine);
+    playTone(920, 700, 0.16, 0.09, 'square');
+    playTone(700, 540, 0.2, 0.08, 'square', 0.18);
+    onToast?.(
+      `🚦 校门交警拦停：骑出校园且未佩戴安全头盔，罚款 ${TRAFFIC_FINE_YUAN} 元！已当场缴纳（累计 ${trafficFine.total} 元），并带返回校内。`,
+      5600
+    );
+    const back = lastInsidePos || {
+      x: bounds?.cx ?? 0,
+      z: bounds?.cz ?? 0,
+      yaw: b.yaw,
+    };
+    b.x = back.x;
+    b.z = back.z;
+    b.yaw = back.yaw;
+    b.y = getGroundY(b.x, b.z);
+    ridingSpeed = 0;
+    steerAngle = 0;
+    driftFactor = 0;
+    outsideCampusTimer = 0;
+    fineCooldown = 4.0;
+    outsideCampusNow = false;
+    b.model.root.position.set(b.x, b.y, b.z);
+    b.model.root.rotation.y = b.yaw;
+    controlsApi?.updateExternalRidePos?.(b.x, b.z, b.yaw);
   }
 
   // --- 环湖/环校光柱计时竞速 ---
@@ -1076,6 +968,7 @@ export function createCampusEBikes({ parentGroup, data, bounds, life, pickables,
     combatHidden = Boolean(hidden);
     group.visible = !combatHidden;
     if (combatHidden) {
+      for (const b of bikes) if (!b.isNpc) clearParkedCollision(b);
       clearWanted('');
       stopRadio();
       stopMotorHum();
@@ -1084,6 +977,7 @@ export function createCampusEBikes({ parentGroup, data, bounds, life, pickables,
       guideArrowGroup.visible = false;
     } else {
       applyQuality(qualityTier);
+      for (const b of bikes) if (!b.isNpc) syncParkedCollision(b);
     }
   }
 
@@ -1218,6 +1112,18 @@ export function createCampusEBikes({ parentGroup, data, bounds, life, pickables,
         ridingSpeed *= -0.18;
       }
       b.y = getGroundY(b.x, b.z);
+
+      // 校园交通规则：检测是否骑出校园边界；未戴头盔出校由校门交警处罚 20 元并带回
+      if (fineCooldown > 0) fineCooldown = Math.max(0, fineCooldown - stepDt);
+      if (isInsideCampus(b.x, b.z)) {
+        outsideCampusTimer = 0;
+        outsideCampusNow = false;
+        if (isWalkable(b.x, b.z, 1.2, true)) lastInsidePos = { x: b.x, z: b.z, yaw: b.yaw };
+      } else {
+        outsideCampusNow = true;
+        outsideCampusTimer += stepDt;
+        if (outsideCampusTimer > 0.2 && fineCooldown <= 0) triggerTrafficFine(b, controlsApi);
+      }
 
       // 模型姿态与车轮/灯光/漂移烟雾更新
       b.model.root.position.set(b.x, b.y, b.z);
@@ -1516,6 +1422,10 @@ export function createCampusEBikes({ parentGroup, data, bounds, life, pickables,
       raceCpIndex,
       raceCpTotal: raceCheckpoints.length,
       bestRaceSec: raceBests[campusId] ?? null,
+      finesTotal: trafficFine.total,
+      finesCount: trafficFine.count,
+      outsideCampus: outsideCampusNow,
+      fineYuan: TRAFFIC_FINE_YUAN,
     };
   }
 
@@ -1538,6 +1448,8 @@ export function createCampusEBikes({ parentGroup, data, bounds, life, pickables,
     toggleRace,
     setLightingPreset,
     setQuality: applyQuality,
+    setSeason,
+    setWeather,
     setCombatHidden,
     update,
     dispose,

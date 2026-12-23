@@ -11,50 +11,22 @@ import {
   buildObjectiveBeaconMesh,
   createWeaponAudio,
 } from './weapons.js';
+import {
+  DAWN_STASH_STORAGE_KEY,
+  DAWN_CHAPTERS,
+  DAWN_ARMORY_ITEMS,
+  loadDawnStash,
+  saveDawnStash,
+} from './dawn-data.js';
 
-export const DAWN_STASH_STORAGE_KEY = 'yzu_dawn_stash_v1';
-
-export const DAWN_CHAPTERS = [
-  {
-    chapter: 1,
-    key: 'ch1',
-    name: '第一章 · 凌晨摸金',
-    recommendedCampus: 'hehuachi',
-    altCampus: 'jiangyangnan',
-    summary: '低压潜行教学：搜刮试剂与铜鼎珍品，熟悉负重与安全格取舍。',
-  },
-  {
-    chapter: 2,
-    key: 'ch2',
-    name: '第二章 · 宵禁行动',
-    recommendedCampus: 'shouxi',
-    altCampus: 'jiangyangbei',
-    summary: '避开主干道宵禁警戒圈，善用消音器与广播站引怪反制巡逻尸潮。',
-  },
-  {
-    chapter: 3,
-    key: 'ch3',
-    name: '第三章 · 闭馆奇袭',
-    recommendedCampus: 'wenhuilu',
-    altCampus: null,
-    summary: '强攻双红机密保险箱触发闭馆警报，夺取门禁卡抢门突围。',
-  },
-  {
-    chapter: 4,
-    key: 'ch4',
-    name: '第四章 · 死线撤离',
-    recommendedCampus: 'yangzijin',
-    altCampus: null,
-    summary: '270秒早八倒计时大考！最后60秒全图铃声狂暴并刷新首领追猎。',
-  },
-];
-
-export const DAWN_ARMORY_ITEMS = [
-  { id: 'suppressor', name: '消音枪口组件', badge: '潜行', cost: 400, desc: '开火惊动半径降至 15m，显着减少引怪围攻' },
-  { id: 'bigPack', name: '军用扩容背囊', badge: '扩容', cost: 650, desc: '主背包扩展为 12 格，安全格扩容至 3 格' },
-  { id: 'vest', name: '校园防刺护甲', badge: '防护', cost: 550, desc: '入场携带 45 点能量护盾并减免 12% 伤害' },
-  { id: 'medKit', name: '随身应急药箱', badge: '续航', cost: 500, desc: '生命上限提升至 125，额外配备 1 枚震爆弹' },
-];
+// 章节、军械库与局外仓库的共享定义已拆到 dawn-data.js（供首屏 UI 静态引用，本引擎模块按需动态加载）
+export {
+  DAWN_STASH_STORAGE_KEY,
+  DAWN_CHAPTERS,
+  DAWN_ARMORY_ITEMS,
+  loadDawnStash,
+  saveDawnStash,
+} from './dawn-data.js';
 
 const LOOT_TABLE = {
   green: [
@@ -76,36 +48,6 @@ const LOOT_TABLE = {
     { id: 'loot_microfilm', name: '百年古籍微缩胶片盒', tier: 'red', value: 2650, weight: 2.1, desc: '轻量化珍稀学术资料藏品' },
   ],
 };
-
-export function loadDawnStash() {
-  try {
-    const raw = window.localStorage.getItem(DAWN_STASH_STORAGE_KEY);
-    const parsed = raw ? JSON.parse(raw) : {};
-    const safeParsed = parsed && typeof parsed === 'object' && !Array.isArray(parsed) ? parsed : {};
-    const safeRecords = safeParsed.records && typeof safeParsed.records === 'object' && !Array.isArray(safeParsed.records)
-      ? safeParsed.records
-      : {};
-    return {
-      credits: typeof safeParsed.credits === 'number' && Number.isFinite(safeParsed.credits) && safeParsed.credits >= 0
-        ? safeParsed.credits
-        : 650,
-      purchased: Array.isArray(safeParsed.purchased) ? safeParsed.purchased : [],
-      equipped: Array.isArray(safeParsed.equipped) ? safeParsed.equipped : [],
-      completedChapters: Array.isArray(safeParsed.completedChapters) ? safeParsed.completedChapters : [],
-      records: safeRecords,
-    };
-  } catch {
-    return { credits: 650, purchased: [], equipped: [], completedChapters: [], records: {} };
-  }
-}
-
-export function saveDawnStash(stash) {
-  try {
-    window.localStorage.setItem(DAWN_STASH_STORAGE_KEY, JSON.stringify(stash));
-  } catch {
-    // 忽略无痕模式异常
-  }
-}
 
 export function createDawnRaidMode({ scene, camera, campus, controls, data = {}, onRunEnd = null }) {
   const cfg = data?.凌晨配置 || {};
@@ -325,7 +267,12 @@ export function createDawnRaidMode({ scene, camera, campus, controls, data = {},
     const paused = Boolean(state.paused || state.finished);
     campus.life.setApocalypsePaused(paused);
     controls?.setWalkPaused(paused);
-    if (paused && document.pointerLockElement) document.exitPointerLock?.();
+    if (paused) {
+      if (document.pointerLockElement) document.exitPointerLock?.();
+    } else if (state.active) {
+      // 进入午夜/凌晨、重试、选完强化或关背包后立即重新锁定鼠标，鼠标移动即刻接管枪口朝向
+      controls?.requestPointerLock?.();
+    }
   }
 
   function syncViewmodelVisibility() {

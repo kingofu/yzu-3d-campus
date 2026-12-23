@@ -1,5 +1,5 @@
 // 开源骨骼动画动物模型加载与按花色换皮适配器（基于 Three.js GLTFLoader + SkeletonUtils）。
-// 模型来源：assets/models/{cat,pigeon,waterfowl}.glb（Polyfork 免费骨骼模型，详见 assets/models/LICENSE.txt）。
+// 模型来源：assets/models/{cat,waterfowl}.glb（Polyfork 免费骨骼模型，详见 assets/models/LICENSE.txt）。
 // 加载失败时静默返回 null，上层自动无缝回退至程序化几何模型。
 import * as THREE from 'three';
 import { GLTFLoader } from '../vendor/loaders/GLTFLoader.js';
@@ -7,18 +7,15 @@ import * as SkeletonUtils from '../vendor/utils/SkeletonUtils.js';
 
 const MODEL_PATHS = {
   cat: './assets/models/cat.glb',
-  pigeon: './assets/models/pigeon.glb',
   waterfowl: './assets/models/waterfowl.glb',
 };
 
 const templateCache = {
   cat: null,
-  pigeon: null,
   waterfowl: null,
 };
 const catGeoCache = new Map();
 const waterfowlGeoCache = new Map();
-const pigeonGeoCache = new Map();
 let preloadPromise = null;
 
 function findClip(animations, key) {
@@ -78,7 +75,6 @@ export function preloadAnimalModels() {
     const loader = new GLTFLoader();
     preloadPromise = Promise.all([
       loadOne(loader, 'cat', MODEL_PATHS.cat),
-      loadOne(loader, 'pigeon', MODEL_PATHS.pigeon),
       loadOne(loader, 'waterfowl', MODEL_PATHS.waterfowl),
     ]);
   }
@@ -214,48 +210,6 @@ function getRecoloredWaterfowlGeometry(baseGeo, isSwan) {
   }
   col.needsUpdate = true;
   waterfowlGeoCache.set(key, geo);
-  return geo;
-}
-
-function getRecoloredPigeonGeometry(baseGeo, variant = 0) {
-  const key = `pigeon_${variant % 3}`;
-  if (pigeonGeoCache.has(key)) return pigeonGeoCache.get(key);
-
-  const geo = baseGeo.clone();
-  const col = geo.attributes.color;
-  const pos = geo.attributes.position;
-  if (!col || !pos) {
-    pigeonGeoCache.set(key, geo);
-    return geo;
-  }
-
-  const cWhite = new THREE.Color(variant % 3 === 0 ? '#f6f8f6' : variant % 3 === 1 ? '#eef1f0' : '#f8f8f4');
-  const cWingTip = new THREE.Color(variant % 3 === 2 ? '#d6dce0' : '#e0e5e7');
-  const cBeak = new THREE.Color('#df9642');
-  const cEye = new THREE.Color('#181c1f');
-  const tmp = new THREE.Color();
-
-  for (let i = 0; i < col.count; i += 1) {
-    const r = col.getX(i);
-    const g = col.getY(i);
-    const b = col.getZ(i);
-    const y = pos.getY(i);
-    const z = pos.getZ(i);
-    if (r < 0.12 && g < 0.12 && b < 0.12) {
-      tmp.copy(cEye);
-    } else if (y < 0.08 && r > 0.35) {
-      tmp.copy(cBeak);
-    } else if (z > 0.095 && y > 0.19 && r > 0.35) {
-      tmp.copy(cBeak);
-    } else if (z < -0.05 || (r < 0.30 && g < 0.25)) {
-      tmp.copy(cWingTip);
-    } else {
-      tmp.copy(cWhite);
-    }
-    col.setXYZ(i, tmp.r, tmp.g, tmp.b);
-  }
-  col.needsUpdate = true;
-  pigeonGeoCache.set(key, geo);
   return geo;
 }
 
@@ -478,68 +432,5 @@ export function createRiggedWaterfowlModel(spec = {}) {
     mixer,
     setAnim,
     updateRig,
-  };
-}
-
-export function createRiggedPigeonModel(variantIdx = 0) {
-  const tpl = templateCache.pigeon;
-  if (!tpl) return null;
-
-  const clone = SkeletonUtils.clone(tpl.scene);
-  clone.scale.setScalar(1.38); // 估算：放大至广场远观清晰的体态（高约 0.40m）
-  clone.traverse((obj) => {
-    if (obj.isMesh) {
-      obj.geometry = getRecoloredPigeonGeometry(obj.geometry, variantIdx);
-      obj.material = sharedBirdMat;
-      obj.castShadow = true;
-      obj.receiveShadow = false;
-      obj.frustumCulled = false;
-    }
-  });
-
-  const headBone = findBoneByName(clone, ['Head']);
-  const wingL = findBoneByName(clone, ['LeftWing']);
-  const wingR = findBoneByName(clone, ['RightWing']);
-  const wingTipL = findBoneByName(clone, ['LeftWingTip']);
-  const wingTipR = findBoneByName(clone, ['RightWingTip']);
-
-  const mixer = new THREE.AnimationMixer(clone);
-  const actions = {
-    idle: findClip(tpl.animations, 'idle') ? mixer.clipAction(findClip(tpl.animations, 'idle')) : null,
-    walk: findClip(tpl.animations, 'walk') ? mixer.clipAction(findClip(tpl.animations, 'walk')) : null,
-    run: findClip(tpl.animations, 'run') ? mixer.clipAction(findClip(tpl.animations, 'run')) : null,
-  };
-  let activeKey = null;
-
-  function setAnim(nextKey, timeScale = 1.0) {
-    const key = actions[nextKey] ? nextKey : (actions.idle ? 'idle' : null);
-    if (!key) return;
-    const act = actions[key];
-    act.timeScale = timeScale;
-    if (key === activeKey) return;
-    const prev = activeKey ? actions[activeKey] : null;
-    act.reset().setEffectiveWeight(1).play();
-    if (prev && prev !== act) {
-      prev.crossFadeTo(act, 0.16, false);
-    }
-    activeKey = key;
-  }
-
-  setAnim('idle', 1.0);
-  mixer.update(Math.random() * 0.5);
-
-  const root = new THREE.Group();
-  root.add(clone);
-
-  return {
-    isRigged: true,
-    mesh: root,
-    head: headBone || new THREE.Group(),
-    wingL: wingL || new THREE.Group(),
-    wingR: wingR || new THREE.Group(),
-    wingTipL,
-    wingTipR,
-    mixer,
-    setAnim,
   };
 }

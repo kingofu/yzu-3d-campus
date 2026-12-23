@@ -136,6 +136,20 @@ export function createPostProcessor(renderer) {
       setQuality() {},
       resize() {},
       warmUp() {},
+      warmUpSceneOnly(scene, camera) {
+        if (!scene || !camera) return;
+        renderer.setRenderTarget(null);
+        renderer.shadowMap.needsUpdate = true;
+        renderer.render(scene, camera);
+      },
+      warmUpCompile(scene, camera, root) {
+        if (!scene || !camera || !root) return;
+        renderer.setRenderTarget(null);
+        renderer.compile(root, camera, scene);
+      },
+      warmUpPostStep() {
+        return true;
+      },
       render(scene, camera) {
         renderer.render(scene, camera);
       },
@@ -152,7 +166,18 @@ export function createPostProcessor(renderer) {
     magFilter: THREE.LinearFilter,
     depthBuffer: true,
     stencilBuffer: false,
-    samples: maxSamples,
+    // 高画质从 4x 降为 2x MSAA：集显填充率瓶颈（解析/Resolve 与多重采样深度）明显缓解，观感与 4x 差异很小
+    samples: Math.min(2, maxSamples),
+  });
+
+  // 中画质专用 2x MSAA 离屏缓冲（高画质同 2x，低画质无 MSAA）：降低集显 MSAA 填充开销，同时保持同一套 Linear + NoToneMapping 管线
+  const midSceneTarget = new THREE.WebGLRenderTarget(1, 1, {
+    type: targetType,
+    minFilter: THREE.LinearFilter,
+    magFilter: THREE.LinearFilter,
+    depthBuffer: true,
+    stencilBuffer: false,
+    samples: Math.min(2, maxSamples),
   });
 
   // 低画质专用无 MSAA 离屏缓冲：保持与高/中画质一致的 Linear + NoToneMapping 管线，杜绝全场景着色器重编译
@@ -246,6 +271,8 @@ export function createPostProcessor(renderer) {
   let wh = 2;
   let exposureVal = 1.04;
 
+  const pickSceneTarget = () => (qualityTier === 'low' ? lowSceneTarget : qualityTier === 'medium' ? midSceneTarget : sceneTarget);
+
   function syncTierState() {
     compositeMat.uniforms.uBloomStrength.value = useBloom ? baseBloomStrength * bloomQualityMul : 0.0;
     if (lastW < 2 || lastH < 2) return;
@@ -260,9 +287,9 @@ export function createPostProcessor(renderer) {
     } else if (qualityTier === 'medium') {
       const mw = Math.max(2, Math.floor(lastW * 0.80));
       const mh = Math.max(2, Math.floor(lastH * 0.80));
-      sceneTarget.viewport.set(0, 0, mw, mh);
-      sceneTarget.scissor.set(0, 0, mw, mh);
-      sceneTarget.scissorTest = mw < lastW || mh < lastH;
+      midSceneTarget.viewport.set(0, 0, mw, mh);
+      midSceneTarget.scissor.set(0, 0, mw, mh);
+      midSceneTarget.scissorTest = mw < lastW || mh < lastH;
       const sx = mw / lastW;
       const sy = mh / lastH;
       const mx = Math.max(0, (mw - 0.5) / lastW);
@@ -292,6 +319,7 @@ export function createPostProcessor(renderer) {
     lastW = pw;
     lastH = ph;
     sceneTarget.setSize(pw, ph);
+    midSceneTarget.setSize(pw, ph);
     lw = Math.max(2, Math.floor(pw * 0.66));
     lh = Math.max(2, Math.floor(ph * 0.66));
     lowSceneTarget.setSize(lw, lh);
@@ -346,7 +374,87 @@ export function createPostProcessor(renderer) {
     compositeMat.uniforms.uGradeTint.value.set(gradeTint);
   }
 
-  function warmUp(scene, camera) {
+  // 分批预热单帧：只把当前可见子集渲染进真实场景离屏缓冲（与 render() 同目标、同线性输出空间、同无色调映射状态），
+  // 不执行 Bloom/合成，供 scene.js 逐帧分批触发着色器编译。
+  function warmUpSceneOnly(scene, camera, { shadow = true } = {}) {
+    if (lastW < 2 || lastH < 2 || !scene || !camera) return;
+    const prevTarget = renderer.getRenderTarget();
+    const prevAutoClear = renderer.autoClear;
+    const prevTone = renderer.toneMapping;
+    const prevShadowNeeds = renderer.shadowMap.needsUpdate;
+    renderer.toneMapping = THREE.NoToneMapping;
+    renderer.autoClear = true;
+    renderer.setRenderTarget(pickSceneTarget());
+    // 阴影已改为手动触发：仅在需要编译新深度程序时重绘当前可见子集的阴影贴图，
+    // 避免逐批重复整套阴影渲染与撤罩前集中同步编译深度程序
+    if (shadow) {
+      renderer.shadowMap.needsUpdate = true;
+    } else if (renderer.shadowMap.needsUpdate) {
+      renderer.shadowMap.needsUpdate = false;
+    }
+    renderer.render(scene, camera);
+    if (!shadow) renderer.shadowMap.needsUpdate = prevShadowNeeds;
+    renderer.setRenderTarget(prevTarget);
+    renderer.autoClear = prevAutoClear;
+    renderer.toneMapping = prevTone;
+  }
+
+  // 仅编译材质程序、不做整场景绘制：按与 warmUpSceneOnly 相同的输出状态调用 renderer.compile，
+  // 用于分批预热时快速判断一批材质是否命中已有程序缓存（命中则无需整套渲染）
+  function warmUpCompile(scene, camera, root) {
+    if (lastW < 2 || lastH < 2 || !scene || !camera || !root) return;
+    const prevTarget = renderer.getRenderTarget();
+    const prevTone = renderer.toneMapping;
+    renderer.toneMapping = THREE.NoToneMapping;
+    renderer.setRenderTarget(pickSceneTarget());
+    renderer.compile(root, camera, scene);
+    renderer.setRenderTarget(prevTarget);
+    renderer.toneMapping = prevTone;
+  }
+
+  // 分批预热后期管线：每次只让一个后期材质（高光提取 → 模糊 → 合成）首次渲染，逐帧编译其着色器程序，
+  // 避免全部后期程序挤在撤罩前的最后一次预热里同步编译；返回 true 表示后期已全部预热完毕。
+  let warmPostStep = 0;
+  function warmUpPostStep() {
+    if (lastW < 2 || lastH < 2) return true;
+    const prevTarget = renderer.getRenderTarget();
+    const prevAutoClear = renderer.autoClear;
+    const prevTone = renderer.toneMapping;
+    renderer.toneMapping = THREE.NoToneMapping;
+    renderer.autoClear = true;
+    if (warmPostStep === 0) {
+      if (useBloom) {
+        quad.material = brightMat;
+        brightMat.uniforms.tDiffuse.value = pickSceneTarget().texture;
+        renderer.setRenderTarget(blurTargetA);
+        renderer.render(fsScene, fsCam);
+      }
+      warmPostStep = 1;
+    } else if (warmPostStep === 1) {
+      if (useBloom) {
+        quad.material = blurMat;
+        blurMat.uniforms.tDiffuse.value = blurTargetA.texture;
+        blurMat.uniforms.uDirection.value.set(1, 0);
+        renderer.setRenderTarget(blurTargetB);
+        renderer.render(fsScene, fsCam);
+      }
+      warmPostStep = 2;
+    } else if (warmPostStep === 2) {
+      quad.material = compositeMat;
+      compositeMat.uniforms.tScene.value = pickSceneTarget().texture;
+      compositeMat.uniforms.tBloom.value = blurTargetA.texture;
+      compositeMat.uniforms.tBloomWide.value = blurWideA.texture;
+      renderer.setRenderTarget(null);
+      renderer.render(fsScene, fsCam);
+      warmPostStep = 3;
+    }
+    renderer.setRenderTarget(prevTarget);
+    renderer.autoClear = prevAutoClear;
+    renderer.toneMapping = prevTone;
+    return warmPostStep >= 3;
+  }
+
+  function warmUp(scene, camera, { compile = true } = {}) {
     if (lastW < 2 || lastH < 2) return;
     const prevTarget = renderer.getRenderTarget();
     const prevAutoClear = renderer.autoClear;
@@ -355,22 +463,22 @@ export function createPostProcessor(renderer) {
     renderer.toneMapping = THREE.NoToneMapping;
     renderer.autoClear = true;
 
-    for (const rt of [sceneTarget, lowSceneTarget, blurTargetA, blurTargetB, blurWideA, blurWideB]) {
+    for (const rt of [sceneTarget, midSceneTarget, lowSceneTarget, blurTargetA, blurTargetB, blurWideA, blurWideB]) {
       renderer.setRenderTarget(rt);
       renderer.clear();
     }
 
     if (scene && camera) {
-      renderer.setRenderTarget(sceneTarget);
+      renderer.setRenderTarget(pickSceneTarget());
       // 强制在加载遮罩下预渲染一次阴影贴图与场景（初始化 DepthTexture 供 sampler2DShadow 绑定、预编译全部深度着色器与 Water.js 反射缓冲），
-      // 彻底消除低画质冷启动报错与首次切回高画质卡顿
+      // 彻底消除低画质冷启动报错与首次切回高画质卡顿；分批预热已覆盖可见材质时可传 compile:false 跳过全量同步编译
       renderer.shadowMap.needsUpdate = true;
-      renderer.compile(scene, camera);
+      if (compile) renderer.compile(scene, camera);
       renderer.render(scene, camera);
     }
 
     quad.material = brightMat;
-    brightMat.uniforms.tDiffuse.value = sceneTarget.texture;
+    brightMat.uniforms.tDiffuse.value = pickSceneTarget().texture;
     renderer.setRenderTarget(blurTargetA);
     renderer.render(fsScene, fsCam);
 
@@ -382,7 +490,7 @@ export function createPostProcessor(renderer) {
     renderer.render(fsScene, fsCam);
 
     quad.material = compositeMat;
-    compositeMat.uniforms.tScene.value = sceneTarget.texture;
+    compositeMat.uniforms.tScene.value = pickSceneTarget().texture;
     compositeMat.uniforms.tBloom.value = blurTargetA.texture;
     compositeMat.uniforms.tBloomWide.value = blurWideA.texture;
     renderer.setRenderTarget(null);
@@ -407,7 +515,7 @@ export function createPostProcessor(renderer) {
     renderer.toneMapping = THREE.NoToneMapping;
     renderer.autoClear = true;
 
-    const activeSceneTarget = qualityTier === 'low' ? lowSceneTarget : sceneTarget;
+    const activeSceneTarget = pickSceneTarget();
 
     // 1. 场景线性 HDR 渲染至离屏缓冲（高/中画质复用 MSAA，低画质切至 0.66x 无 MSAA）
     renderer.setRenderTarget(activeSceneTarget);
@@ -476,6 +584,7 @@ export function createPostProcessor(renderer) {
 
   function dispose() {
     sceneTarget.dispose();
+    midSceneTarget.dispose();
     lowSceneTarget.dispose();
     blurTargetA.dispose();
     blurTargetB.dispose();
@@ -496,6 +605,9 @@ export function createPostProcessor(renderer) {
     setParams,
     resize,
     warmUp,
+    warmUpSceneOnly,
+    warmUpCompile,
+    warmUpPostStep,
     render,
     dispose,
   };

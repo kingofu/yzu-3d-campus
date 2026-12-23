@@ -390,6 +390,18 @@ export function createControls(camera, renderer, initialView, bounds, signal = n
     applyWalkOrientation();
   }
 
+  function requestPointerLock() {
+    if (!isCombatMode(mode)) return false;
+    if (document.pointerLockElement === dom) return true;
+    try {
+      const ret = dom.requestPointerLock?.();
+      if (ret && typeof ret.catch === 'function') ret.catch(() => {});
+      return true;
+    } catch {
+      return false;
+    }
+  }
+
   function setMode(nextMode) {
     if (nextMode === mode) return mode;
     cancelFly();
@@ -690,6 +702,7 @@ export function createControls(camera, renderer, initialView, bounds, signal = n
     setGroundHeightProvider,
     setTouchMove,
     setWalkPaused,
+    requestPointerLock,
     setFpsSpeedMultiplier,
     setWalkSpeedMultiplier,
     teleportTo,

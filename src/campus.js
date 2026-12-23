@@ -4,6 +4,9 @@ import { CATEGORY_META } from './config.js';
 import { buildBuildings, loadCampusHeroBuilders } from './buildings.js';
 import { buildEnvironment } from './environment.js';
 import { createCampusLife } from './life.js';
+import { mergeStaticMeshes } from './static-merge.js';
+import { createCampusAssets } from './campus-assets.js';
+import { yieldFrame } from './frame-yield.js';
 
 function drawPill(ctx, x, y, w, h, r) {
   ctx.beginPath();
@@ -64,12 +67,12 @@ function createPillLabel(text, accentColor, position, priority = 2) {
   return sprite;
 }
 
-export async function createCampus(scene, data, bounds, onProgress = null) {
+export async function createCampus(scene, data, bounds, onProgress = null, options = {}) {
   const campus = new THREE.Group();
   campus.name = `扬州大学${data.元信息?.校区名称 || ''}`;
   scene.add(campus);
 
-  const nextFrame = () => new Promise((r) => requestAnimationFrame(r));
+  const nextFrame = yieldFrame;
   const heroBuilders = await loadCampusHeroBuilders(data.元信息?.校区id || '');
   onProgress?.('正在搭建校园建筑…');
   await nextFrame();
@@ -80,16 +83,32 @@ export async function createCampus(scene, data, bounds, onProgress = null) {
     nightLightMats,
     nightLightHalos,
     nightPointLights,
+    dormLitMeshes,
     buildingRecords,
     setHighlight,
     setHover,
-  } = buildBuildings(campus, data, heroBuilders);
+  } = await buildBuildings(campus, data, heroBuilders);
   onProgress?.('正在布置园林与水景…');
   await nextFrame();
-  const env = buildEnvironment(campus, data, bounds, pickables);
+  const env = await buildEnvironment(campus, data, bounds, pickables);
+  onProgress?.('正在整理静态景观…');
+  await nextFrame();
+  // 静态装饰件空间分块合批（全画质生效）：建筑群与环境景观各按材质+120m 分块合并，压低主画面/阴影/倒影三遍场景的 Draw Call
+  const mergeStats = await mergeStaticMeshes(buildingsGroup);
+  const envMergeStats = await mergeStaticMeshes(env.envGroup);
+  await nextFrame();
   onProgress?.('正在唤醒萌猫与路人…');
   await nextFrame();
-  const life = createCampusLife(campus, data, pickables, bounds, env.bridges);
+  const life = await createCampusLife(campus, data, pickables, bounds, env.bridges, options);
+  await nextFrame();
+  // 第一批低模资产：近景电瓶车 + 街景道具（CC0，顶点色合批）+ 远景电瓶车 + 程序化淡水鱼（贴水面）
+  onProgress?.('正在摆放低模街景与游鱼…');
+  await nextFrame();
+  const assets = await createCampusAssets({ campus, data, bounds, life, pickables, onProgress });
+  // 街景道具落位完成后再登记显眼物体碰撞，保持既有道具/电瓶车布局不被重排；
+  // 路灯/石球/条石凳随画质与深夜熄灯数量同步，宣传栏/廊架始终登记
+  life.setSolidCircles?.('street', env.getSolidCircles?.() || []);
+  env.setSolidCircleSink?.((circles) => life.setSolidCircles?.('street', circles));
   await nextFrame();
 
   // 分层中文标签组：严格由 JSON 的 核心地标: true 驱动
@@ -121,23 +140,78 @@ export async function createCampus(scene, data, bounds, onProgress = null) {
     labelGroup.visible = visible;
   }
 
+  let lastLightPreset = null;
+  let lastLightPresetKey = 'afternoon';
+  let nightLightState = { auto: false, schedule: null, key: 'init' };
+
   function applyLightingPreset(preset, presetKey = 'afternoon') {
+    lastLightPreset = preset;
+    lastLightPresetKey = presetKey;
+    const active = Boolean(nightLightState.auto && nightLightState.schedule && presetKey === 'dusk');
+    const factor = active
+      ? nightLightState.schedule
+      : { ratio: 1, dormRatio: 1, facadeRatio: 1, windowRatio: 1, pointRatio: 1 };
     for (const mat of facadeMaterials) {
-      mat.emissiveIntensity = preset.windowEmissive;
+      const litFactor = mat.userData?.isDormLit ? factor.dormRatio : factor.facadeRatio;
+      mat.emissiveIntensity = preset.windowEmissive * (presetKey === 'dusk' ? litFactor : 1);
     }
-    const nightEmissive = presetKey === 'dusk' ? 3.2 : (presetKey === 'apocalypse' || presetKey === 'dawn') ? 2.5 : 0.02;
-    const haloOpacity = presetKey === 'dusk' ? 0.42 : (presetKey === 'apocalypse' || presetKey === 'dawn') ? 0.48 : 0;
-    const pointIntensity = presetKey === 'dusk' ? 3.2 : (presetKey === 'apocalypse' || presetKey === 'dawn') ? 2.8 : 0;
+    const nightEmissive = (presetKey === 'dusk' ? 3.2 : (presetKey === 'apocalypse' || presetKey === 'dawn') ? 2.5 : 0.02) * (active ? factor.windowRatio : 1);
+    const haloOpacity = (presetKey === 'dusk' ? 0.42 : (presetKey === 'apocalypse' || presetKey === 'dawn') ? 0.48 : 0) * (active ? factor.windowRatio : 1);
+    const pointIntensity = (presetKey === 'dusk' ? 3.2 : (presetKey === 'apocalypse' || presetKey === 'dawn') ? 2.8 : 0) * (active ? factor.pointRatio : 1);
     for (const mat of nightLightMats || []) mat.emissiveIntensity = nightEmissive;
     for (const mat of nightLightHalos || []) mat.opacity = haloOpacity;
     for (const pl of nightPointLights || []) pl.intensity = pointIntensity;
+    // 宿舍“万家灯火”：深夜按比例关闭靠后的亮灯寝室实例，实现真实亮灯数量递减
+    if (Array.isArray(dormLitMeshes)) {
+      for (const item of dormLitMeshes) {
+        const ratio = active ? factor.dormRatio : 1;
+        item.mesh.count = Math.max(0, Math.min(item.full, Math.round(item.full * ratio)));
+      }
+    }
+    env.setNightSchedule?.(active ? nightLightState.schedule : null);
     env.setLightingPreset?.(presetKey, preset);
     life.setTimeOfDay?.(presetKey);
+  }
+
+  // 深夜自动熄灯：仅在「自动·光照」且当前为暮色/夜间时启用；手动暮色/凌晨/末日保持全亮
+  function setNightLighting(auto = false, schedule = null) {
+    const nextAuto = Boolean(auto);
+    const nextKey = nextAuto && schedule ? schedule.key : 'off';
+    if (nightLightState.key === nextKey && nightLightState.auto === nextAuto) return;
+    nightLightState = { auto: nextAuto, schedule: schedule || null, key: nextKey };
+    if (lastLightPreset) applyLightingPreset(lastLightPreset, lastLightPresetKey);
+  }
+
+  function getNightLightingDebug() {
+    const active = Boolean(nightLightState.auto && nightLightState.schedule && lastLightPresetKey === 'dusk');
+    const envStats = env.getNightStats?.() || null;
+    return {
+      auto: nightLightState.auto,
+      active,
+      phase: active ? nightLightState.schedule.key : 'off',
+      label: active ? nightLightState.schedule.label : '全亮',
+      presetKey: lastLightPresetKey,
+      schedule: nightLightState.schedule ? {
+        key: nightLightState.schedule.key,
+        ratio: nightLightState.schedule.ratio,
+        dormRatio: nightLightState.schedule.dormRatio,
+        facadeRatio: nightLightState.schedule.facadeRatio,
+        windowRatio: nightLightState.schedule.windowRatio,
+        pointRatio: nightLightState.schedule.pointRatio,
+      } : null,
+      facadeEmissive: (facadeMaterials || []).filter((m) => !m.userData?.isDormLit).slice(0, 1).map((m) => m.emissiveIntensity),
+      dormEmissive: (facadeMaterials || []).filter((m) => m.userData?.isDormLit).slice(0, 2).map((m) => m.emissiveIntensity),
+      dormLit: (dormLitMeshes || []).map((x) => ({ count: x.mesh.count, full: x.full })),
+      longLightEmissive: (nightLightMats || []).slice(0, 1).map((m) => m.emissiveIntensity),
+      longLightPoint: (nightPointLights || []).map((l) => l.intensity),
+      env: envStats,
+    };
   }
 
   function update(elapsed, camera, dt = 0.016, playerPos = null, isFirstPerson = false) {
     env.update(elapsed, playerPos || camera?.position || null, dt);
     life.update(dt, elapsed, playerPos);
+    assets.update(elapsed, camera, dt);
     // 人视漫步与战斗模式下自动隐藏空中 3D 悬浮铭牌，保持画面纯净不遮挡雕像与建筑；鸟瞰模式正常显示
     labelGroup.visible = labelsEnabled && !isFirstPerson;
     if (labelGroup.visible && camera) {
@@ -190,7 +264,7 @@ export async function createCampus(scene, data, bounds, onProgress = null) {
   // 构建导航索引（供左侧检索面板使用，含 10 只校园萌猫，不含随机漫步路人）
   const directory = pickables
     .map((m) => m.userData.pickMeta)
-    .filter((m, idx, arr) => m && m.name && m.kind !== 'pedestrian' && arr.findIndex((x) => x.id === m.id) === idx);
+    .filter((m, idx, arr) => m && m.name && m.kind !== 'pedestrian' && m.inDirectory !== false && arr.findIndex((x) => x.id === m.id) === idx);
 
   return {
     campus,
@@ -204,11 +278,24 @@ export async function createCampus(scene, data, bounds, onProgress = null) {
     setLandmarkHighlight: (meta) => updateLandmarkRing(selectRing, meta),
     setLandmarkHover: (meta) => updateLandmarkRing(hoverRing, meta),
     setLabelsVisible,
-    setQuality: (tier) => env.setQuality?.(tier),
+    setQuality: (tier) => {
+      env.setQuality?.(tier);
+      life.setQuality?.(tier);
+    },
     setWarmUpVisibility: (flag) => env.setWarmUpVisibility?.(flag),
-    setSeason: (seasonKey) => env.setSeason?.(seasonKey),
-    setWeather: (weatherKey) => env.setWeather?.(weatherKey),
+    setSeason: (seasonKey) => {
+      env.setSeason?.(seasonKey);
+      life.setSeason?.(seasonKey);
+    },
+    setWeather: (weatherKey) => {
+      env.setWeather?.(weatherKey);
+      life.setWeather?.(weatherKey);
+    },
     applyLightingPreset,
+    setNightLighting,
+    getNightLightingDebug,
+    mergeStats: { buildings: mergeStats, environment: envMergeStats },
+    assets,
     update,
   };
 }

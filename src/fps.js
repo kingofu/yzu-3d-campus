@@ -1,6 +1,7 @@
 // 校园末日 FPS 战斗模块：多武器切换、打击反馈与飘字、地标补给箱与三选一强化、据点防守与南门撤离闭环。
 import * as THREE from 'three';
 import { disposeObject3D } from './scene.js';
+import { capForTier, computeRating, getTier } from './fps-progress.js';
 import {
   WEAPON_DEFS,
   buildRifleViewmodel,
@@ -218,7 +219,6 @@ export function createFPSMode({ scene, camera, campus, controls, data = {}, onRu
   const activeCrates = [];
   let crateRespawnQueue = [];
   let bossSpawnedInStage = false;
-  let lastBossWave = 0;
 
   function spawnTracer(startPos, endPos, color = '#ffe599') {
     const geo = new THREE.BufferGeometry().setFromPoints([startPos, endPos]);
@@ -326,7 +326,11 @@ export function createFPSMode({ scene, camera, campus, controls, data = {}, onRu
     killStreak: 0,
     maxStreak: 0,
     streakTimer: 0,
-    wave: 1,
+    tier: 1,
+    score: 0,
+    scoreCap: 150,
+    lastEndlessBossKill: 0,
+    settled: false,
     elapsedRunSec: 0,
     gameOver: false,
     victory: false,
@@ -422,17 +426,12 @@ export function createFPSMode({ scene, camera, campus, controls, data = {}, onRu
     campus.life.setCatCombatBoost?.(mult, cd);
   }
 
-  function computeRunGrade(isWin) {
-    const score = state.kills * 12 + state.headshots * 16 + state.maxStreak * 20 + state.wave * 60 + (isWin ? Math.max(0, 260 - Math.round(state.elapsedRunSec)) : 0);
-    if (isWin && score >= 820) return 'S';
-    if (isWin && score >= 540) return 'A';
-    if (isWin || score >= 420) return 'B';
-    return 'C';
-  }
-
   function finalizeRun(isWin) {
-    const grade = computeRunGrade(isWin);
-    state.lastGrade = grade;
+    if (state.settled) return;
+    state.settled = true;
+    const rawScore = state.score;
+    const rating = computeRating({ rawScore, victory: isWin, elapsedSec: state.elapsedRunSec });
+    state.lastGrade = rating.grade;
     onRunEnd?.({
       victory: isWin,
       campusId: data.元信息?.校区id || 'shouxi',
@@ -440,8 +439,10 @@ export function createFPSMode({ scene, camera, campus, controls, data = {}, onRu
       kills: state.kills,
       headshots: state.headshots,
       maxStreak: state.maxStreak,
-      wave: state.wave,
-      grade,
+      tier: state.tier,
+      rawScore,
+      settledScore: rating.settled,
+      grade: rating.grade,
     });
   }
 
@@ -449,7 +450,12 @@ export function createFPSMode({ scene, camera, campus, controls, data = {}, onRu
     const paused = Boolean(state.paused || state.gameOver || state.victory || state.pendingChoices);
     campus.life.setApocalypsePaused(paused);
     controls?.setWalkPaused(paused);
-    if (paused && document.pointerLockElement) document.exitPointerLock?.();
+    if (paused) {
+      if (document.pointerLockElement) document.exitPointerLock?.();
+    } else if (state.active) {
+      // 进入午夜/凌晨、重试、选完强化或关背包后立即重新锁定鼠标，鼠标移动即刻接管枪口朝向
+      controls?.requestPointerLock?.();
+    }
   }
 
   function syncViewmodelVisibility() {
@@ -558,11 +564,6 @@ export function createFPSMode({ scene, camera, campus, controls, data = {}, onRu
     m.hint = st.hint;
     m.target = st.target || 10;
 
-    if (st.wave) {
-      state.wave = Math.max(state.wave, st.wave);
-      campus.life.setApocalypseWave(state.wave);
-    }
-
     if (m.stageType === 'collect' && Array.isArray(st.points) && st.points.length > 0) {
       m.collectQueue = st.points.map((pt) => {
         const [sx, sz] = campus.life.findSafeSpot(pt.pos[0], pt.pos[1], 1.4);
@@ -586,7 +587,7 @@ export function createFPSMode({ scene, camera, campus, controls, data = {}, onRu
     }
     if (m.stageType === 'extract' && !bossSpawnedInStage) {
       bossSpawnedInStage = true;
-      const spawned = campus.life.spawnBoss?.(camera.position, state.wave);
+      const spawned = campus.life.spawnBoss?.(camera.position, state.tier);
       if (spawned) {
         setBanner('高危警报：「变异重装督察」拦截撤离通道！', 3.6);
       }
@@ -634,11 +635,17 @@ export function createFPSMode({ scene, camera, campus, controls, data = {}, onRu
       petBoost: 0,
     });
     campus.life.setApocalypseModifiers?.({ bomberBias: specialMechs.has('bomber_swarm') ? 0.14 : 0 });
+    // 开局按历史最高分取档，并把 setApocalypseMode 已生成的初始丧尸按新档重算变种与数值
+    state.tier = getTier();
+    state.score = 0;
+    state.scoreCap = capForTier(state.tier);
+    state.lastEndlessBossKill = 0;
+    state.settled = false;
+    campus.life.refreshApocalypseForTier?.(state.tier);
     campus.life.setCatCombatBoost?.(1.0, 1.0);
     syncSpeed();
     clearTransientFx();
     bossSpawnedInStage = false;
-    lastBossWave = 0;
     state.lastGrade = 'B';
     state.maxHp = 140;
     state.hp = 140;
@@ -654,7 +661,6 @@ export function createFPSMode({ scene, camera, campus, controls, data = {}, onRu
     state.killStreak = 0;
     state.maxStreak = 0;
     state.streakTimer = 0;
-    state.wave = 1;
     state.elapsedRunSec = 0;
     state.gameOver = false;
     state.victory = false;
@@ -695,6 +701,19 @@ export function createFPSMode({ scene, camera, campus, controls, data = {}, onRu
     state.victory = false;
     state.paused = false;
     state.hp = Math.min(state.maxHp, state.hp + 40);
+    // 视为新的一局：保留强化/武器/生命，重置本局统计并按最新历史最高分取档
+    state.score = 0;
+    state.kills = 0;
+    state.headshots = 0;
+    state.killStreak = 0;
+    state.maxStreak = 0;
+    state.streakTimer = 0;
+    state.elapsedRunSec = 0;
+    state.lastEndlessBossKill = 0;
+    state.settled = false;
+    state.tier = getTier();
+    state.scoreCap = capForTier(state.tier);
+    campus.life.refreshApocalypseForTier?.(state.tier);
     setMissionStage('endless');
     syncPauseState();
   }
@@ -783,6 +802,7 @@ export function createFPSMode({ scene, camera, campus, controls, data = {}, onRu
     state.killStreak += 1;
     state.maxStreak = Math.max(state.maxStreak, state.killStreak);
     state.streakTimer = 4.6;
+    state.score = Math.min(state.scoreCap, state.score + 10 + (isHead ? 10 : 0));
     const heavyScavenge = fromMelee || variantId === 'brute' || variantId === 'boss' || variantLabel === '重装巨汉' || variantLabel === '变异重装督察';
     addAmmo(heavyScavenge ? 6 : 3, heavyScavenge ? 2 : 1);
     if (mods.lifesteal > 0) {
@@ -811,19 +831,11 @@ export function createFPSMode({ scene, camera, campus, controls, data = {}, onRu
         setMissionStage(state.mission.stageIdx + 1);
       }
     } else if (state.mission.stageType === 'endless') {
-      const nextWave = 1 + Math.floor(state.kills / 10);
-      if (nextWave > state.wave) {
-        const prevWave = state.wave;
-        state.wave = nextWave;
-        campus.life.setApocalypseWave(state.wave);
-        const bossWave = Math.floor(nextWave / 5) * 5;
-        if (Math.floor(nextWave / 5) > Math.floor(prevWave / 5) && bossWave > lastBossWave) {
-          lastBossWave = bossWave;
-          campus.life.spawnBoss?.(camera.position, state.wave);
-          setBanner(`无尽第 ${state.wave} 波首领「变异重装督察」降临！`, 3.2);
-        } else {
-          setBanner(`无尽第 ${state.wave} 波来袭！`, 2.2);
-        }
+      // 本局锁档：无尽不再按波次升档，改为每累计 40 杀召唤一次首领
+      if (state.kills - state.lastEndlessBossKill >= 40) {
+        state.lastEndlessBossKill = state.kills;
+        campus.life.spawnBoss?.(camera.position, state.tier);
+        setBanner('无尽尸潮首领「变异重装督察」降临！', 3.2);
       }
     }
   }

@@ -2,6 +2,7 @@
 import * as THREE from 'three';
 import { LIGHTING_PRESETS, SEASON_PRESETS, WEATHER_PRESETS } from './config.js';
 import { createPostProcessor } from './postprocess.js';
+import { isHdriEnabled, isHdriPreset, getHdriEnvTarget, preloadHdriEnv, HDRI_ENV_SCALE } from './hdri.js';
 
 function createSkyDome(radius = 2800, enableClouds = true) {
   const geometry = new THREE.SphereGeometry(radius, 40, 24);
@@ -19,6 +20,7 @@ function createSkyDome(radius = 2800, enableClouds = true) {
       uTime: { value: 0.0 },
       uCloudDensity: { value: enableClouds ? 0.48 : 0.0 },
       uCloudSpeed: { value: 1.0 },
+      uCloudLow: { value: 0.0 },
       uCloudColor: { value: new THREE.Color('#ffffff') },
       uCloudShadowColor: { value: new THREE.Color('#8ba9cc') },
     },
@@ -40,6 +42,7 @@ function createSkyDome(radius = 2800, enableClouds = true) {
       uniform float uTime;
       uniform float uCloudDensity;
       uniform float uCloudSpeed;
+      uniform float uCloudLow;
       uniform vec3 uCloudColor;
       uniform vec3 uCloudShadowColor;
       varying vec3 vWorldPos;
@@ -73,6 +76,19 @@ function createSkyDome(radius = 2800, enableClouds = true) {
         return v;
       }
 
+      // 中/低画质云层：2 个八度并归一化到与原 4 八度相近的幅值，减少天空像素噪声采样
+      float fbmLow(vec2 p) {
+        float v = 0.0;
+        float amp = 0.52;
+        mat2 rot = mat2(0.80, 0.60, -0.60, 0.80);
+        for (int i = 0; i < 2; i++) {
+          v += amp * vnoise(p);
+          p = rot * p * 2.06 + vec2(13.7, 9.2);
+          amp *= 0.5;
+        }
+        return v * 1.25;
+      }
+
       void main() {
         vec3 dir = normalize(vWorldPos);
         float h = clamp(dir.y, 0.0, 1.0);
@@ -89,15 +105,20 @@ function createSkyDome(radius = 2800, enableClouds = true) {
         if (uCloudDensity > 0.01 && dir.y > 0.015) {
           vec2 wind = vec2(uTime * 0.0085 * uCloudSpeed, uTime * 0.0032 * uCloudSpeed);
           vec2 cuv = dir.xz / (dir.y + 0.24) * 1.15 + wind;
-          float baseN = fbm(cuv);
-          float detailN = fbm(cuv * 2.35 - wind * 1.4);
-          float shape = baseN * 0.72 + detailN * 0.28;
+          float shape;
+          if (uCloudLow < 0.5) {
+            float baseN = fbm(cuv);
+            float detailN = fbm(cuv * 2.35 - wind * 1.4);
+            shape = baseN * 0.72 + detailN * 0.28;
+          } else {
+            shape = fbmLow(cuv);
+          }
           float thresh = mix(0.68, 0.40, clamp(uCloudDensity, 0.0, 1.0));
           float cloudMask = smoothstep(thresh, thresh + 0.22, shape);
 
           // 朝向太阳方向偏移采样，营造云顶亮银边与云底冷柔阴影
           vec2 sunStep = normalize(sunDir.xz + vec2(0.0001)) * 0.14;
-          float litN = fbm(cuv + sunStep);
+          float litN = uCloudLow < 0.5 ? fbm(cuv + sunStep) : fbmLow(cuv + sunStep);
           float shade = clamp(0.42 + (shape - litN) * 2.1 + pow(sunAmt, 5.0) * 0.45, 0.0, 1.0);
           vec3 cloudCol = mix(uCloudShadowColor, uCloudColor, shade);
           cloudCol += sunColor * pow(sunAmt, 10.0) * 0.35 * (1.0 - cloudMask * 0.55);
@@ -226,6 +247,13 @@ export function createScene(container, campusCenter = { x: -48, z: 15 }, span = 
   renderer.toneMappingExposure = 1.04;
   renderer.shadowMap.enabled = true;
   renderer.shadowMap.type = THREE.PCFShadowMap;
+  // 阴影更新降频（全档生效）：关闭逐帧自动重绘，改由 updateShadowFocus / applyLightingAndSeason / setQuality
+  // 按「视锥变化、时段/季节/画质切换」即时触发，鸟瞰低频、人视隔帧刷新动态投影，省去每帧整场景阴影通道
+  renderer.shadowMap.autoUpdate = false;
+  // three 默认 debug.checkShaderErrors=true：每个程序链接后都会同步调 getProgramInfoLog 等编译完成，
+  // 实测本机 97 个程序串行阻塞约 20 秒，KHR_parallel_shader_compile 并行编译被废掉；默认关闭以保证加载流畅，
+  // 需要排查着色器编译错误时给页面加 ?shaderdebug=1 重新开启。
+  renderer.debug.checkShaderErrors = new URLSearchParams(window.location.search).has('shaderdebug');
   container.replaceChildren(renderer.domElement);
 
   const pmremGenerator = new THREE.PMREMGenerator(renderer);
@@ -350,13 +378,38 @@ export function createScene(container, campusCenter = { x: -48, z: 15 }, span = 
         skyHorizon: blendHex(p.skyHorizon, horTint, 0.66),
         fogColor: blendHex(p.fogColor, fogTint, 0.72),
         sunIntensity: p.sunIntensity * 0.84,
-        fogScale: p.fogScale ? [p.fogScale[0] * 0.40, p.fogScale[1] * 0.34] : [0.42, 0.90],
+        // 薄雾：仅放宽鸟瞰雾距（旧值 0.40/0.34 倍会把雾距压到俯瞰相机距离以内导致整屏发白）；
+        // 人视沿用原 [16,170] 近景雾感
+        fogScale: [0.82, 2.15],
         fpFog: [16, 170],
+      };
+    } else if (!isCombatTime && (currentWeatherKey === 'overcast' || currentWeatherKey === 'snow')) {
+      // 阴天/降雪：厚重云层 + 柔和漫射天光（不改雾距离与降雨逻辑；降雪雪面反光更亮）
+      const isDusk = currentPresetKey === 'dusk';
+      const isSnow = currentWeatherKey === 'snow';
+      const amt = isDusk ? 0.5 : 0.82;
+      p = {
+        ...p,
+        skyTop: blendHex(p.skyTop, isDusk ? '#5a6478' : '#7f8e9d', amt * 0.86),
+        skyMid: blendHex(p.skyMid, isDusk ? '#7d8494' : '#a8b5c0', amt * 0.9),
+        skyHorizon: blendHex(p.skyHorizon, isDusk ? '#a79da4' : '#c8d2d8', amt * 0.92),
+        fogColor: blendHex(p.fogColor, isDusk ? '#9a949b' : '#c2ccd2', amt * (isSnow ? 0.72 : 0.84)),
+        sunColor: blendHex(p.sunColor, isSnow ? '#eef3f8' : '#d8e0e6', 0.55),
+        sunIntensity: p.sunIntensity * (isDusk ? 0.76 : (isSnow ? 0.64 : 0.58)),
+        hemiSky: blendHex(p.hemiSky, isSnow ? '#cfdae4' : '#b9c5cf', 0.45),
+        hemiIntensity: (p.hemiIntensity ?? 0.5) * (isSnow ? 1.2 : 1.12),
+        cloudDensity: Math.max(isSnow ? 0.9 : 0.88, p.cloudDensity || 0.5),
+        cloudColor: isDusk ? '#8d93a2' : (isSnow ? '#d9e1e7' : '#c5ced5'),
+        cloudShadowColor: isDusk ? '#3e4150' : '#8f9ca8',
+        bloomStrength: (p.bloomStrength ?? 0.22) * 0.85,
+        fogScale: p.fogScale ? [p.fogScale[0] * 0.92, p.fogScale[1] * 0.86] : p.fogScale,
       };
     }
     return p;
   }
   const shadowFocus = { active: false, x: 0, z: 0, half: shadowHalf };
+  let shadowTick = 0;
+  let lastShadowRequestAt = 0;
   let qualityTier = 'high';
   let qualityDprCap = 2.0;
   let qualityRenderScale = 1.0;
@@ -375,6 +428,12 @@ export function createScene(container, campusCenter = { x: -48, z: 15 }, span = 
     scene.fog.far = Math.max(isFogWeather ? 360 : 920, Math.round(campusSpan * farMul));
   }
 
+  function requestShadowUpdate() {
+    if (qualityTier === 'low') return;
+    renderer.shadowMap.needsUpdate = true;
+    lastShadowRequestAt = performance.now();
+  }
+
   function applySunFrustum(tx, tz, half, oy) {
     sun.target.position.set(tx, 0, tz);
     sun.target.updateMatrixWorld();
@@ -385,6 +444,7 @@ export function createScene(container, campusCenter = { x: -48, z: 15 }, span = 
     sun.shadow.camera.bottom = -half;
     sun.shadow.camera.far = Math.max(950, half * 3, oy + 450);
     sun.shadow.camera.updateProjectionMatrix();
+    requestShadowUpdate();
   }
 
   function setQuality(tier = 'high') {
@@ -394,24 +454,25 @@ export function createScene(container, campusCenter = { x: -48, z: 15 }, span = 
       qualityRenderScale = 0.72;
       qualityEnvScale = 0.48;
       sun.shadow.intensity = 0.0;
-      renderer.shadowMap.autoUpdate = false;
+      renderer.shadowMap.needsUpdate = false;
     } else if (qualityTier === 'medium') {
       qualityDprCap = 1.35;
       qualityRenderScale = 0.88;
       qualityEnvScale = 0.78;
       sun.shadow.intensity = 0.85;
-      renderer.shadowMap.autoUpdate = true;
-      renderer.shadowMap.needsUpdate = true;
+      requestShadowUpdate();
     } else {
       qualityDprCap = 2.0;
       qualityRenderScale = 1.0;
       qualityEnvScale = 1.0;
       sun.shadow.intensity = 1.0;
-      renderer.shadowMap.autoUpdate = true;
-      renderer.shadowMap.needsUpdate = true;
+      requestShadowUpdate();
     }
     // 永久保持 shadowMap.enabled、sun.castShadow 与后处理管线开启，避免触发 WebGL 全场景着色器重编译与交换链重建卡顿
-    scene.environmentIntensity = (currentPreset?.envIntensity ?? 0.7) * qualityEnvScale;
+    scene.environmentIntensity = envIntensityFor(currentPreset || LIGHTING_PRESETS.afternoon);
+    if (skyDome?.material?.uniforms?.uCloudLow) {
+      skyDome.material.uniforms.uCloudLow.value = qualityTier === 'high' ? 0 : 1;
+    }
     postProcessor.setQuality(qualityTier);
     if (!postProcessor.supported) {
       resize();
@@ -421,6 +482,14 @@ export function createScene(container, campusCenter = { x: -48, z: 15 }, span = 
   }
 
   function updateShadowFocus(playerPos, isFirstPerson = false, orbitTarget = null) {
+    // 阴影刷新节拍：人视隔帧刷新（人物与近景动态投影跟手）；鸟瞰低频刷新（阴影视锥与机位无关，
+    // 仅需跟随萌猫/路人等动态投影），视锥变化时由 applySunFrustum 即时置脏
+    shadowTick += 1;
+    if (isFirstPerson && playerPos) {
+      if ((shadowTick & 1) === 0) requestShadowUpdate();
+    } else if (performance.now() - lastShadowRequestAt > 650) {
+      requestShadowUpdate();
+    }
     const oy = currentLightOffset[1];
     if (isFirstPerson && playerPos) {
       const enteredFp = !shadowFocus.active;
@@ -481,6 +550,12 @@ export function createScene(container, campusCenter = { x: -48, z: 15 }, span = 
     fillLight.position.set(center.x - 240, 180, center.z - 260);
   }
 
+  // 统一环境反射强度：HDRI 仅午后生效时按实测校准系数缩放，其余时段/关闭时与原逻辑完全一致
+  function envIntensityFor(preset) {
+    const hdriActive = isHdriEnabled() && isHdriPreset(currentPresetKey) && Boolean(getHdriEnvTarget());
+    return (preset.envIntensity ?? 0.7) * qualityEnvScale * (hdriActive ? HDRI_ENV_SCALE : 1);
+  }
+
   function applyLightingAndSeason() {
     const key = currentPresetKey;
     const rawPreset = currentPreset || LIGHTING_PRESETS.afternoon;
@@ -518,13 +593,21 @@ export function createScene(container, campusCenter = { x: -48, z: 15 }, span = 
     u.uCloudShadowColor.value.set(p.cloudShadowColor || '#8ba9cc');
 
     // PMREM 按时段缓存复用，切换四季不重烘培，保持零卡顿
-    let envRt = envCache.get(key);
+    // 可选 HDRI（仅午后预设，层级 A）：只替换 IBL 环境来源，可见天空/雾/时段/季节/天气逻辑不变；
+    // 未就绪或关闭（?hdri=0）时回退原程序化 PMREM，且全天候选只烘焙一次。
+    let envRt = null;
+    if (isHdriEnabled() && isHdriPreset(key)) {
+      envRt = getHdriEnvTarget();
+    }
     if (!envRt) {
-      envRt = createSkyEnvMap(pmremGenerator, renderer, rawPreset, key);
-      envCache.set(key, envRt);
+      envRt = envCache.get(key);
+      if (!envRt) {
+        envRt = createSkyEnvMap(pmremGenerator, renderer, rawPreset, key);
+        envCache.set(key, envRt);
+      }
     }
     scene.environment = envRt.texture;
-    scene.environmentIntensity = (p.envIntensity ?? 0.7) * qualityEnvScale;
+    scene.environmentIntensity = envIntensityFor(p);
 
     postProcessor.setParams({
       bloomStrength: p.bloomStrength ?? 0.18,
@@ -535,6 +618,7 @@ export function createScene(container, campusCenter = { x: -48, z: 15 }, span = 
     });
 
     for (const cb of listeners) cb(p, key, currentSeasonKey);
+    requestShadowUpdate();
   }
 
   function setTimeOfDay(presetKey) {
@@ -586,6 +670,31 @@ export function createScene(container, campusCenter = { x: -48, z: 15 }, span = 
 
   setTimeOfDay(LIGHTING_PRESETS[initialPresetKey] ? initialPresetKey : 'afternoon');
 
+  // HDRI 仅作 IBL：等首屏加载遮罩隐藏后再异步加载+烘焙（不占冷启动关键路径，也不与首屏资源抢带宽）；
+  // 就绪时若仍处午后预设则只切换环境反射（不重设天空/雾/雾色），未就绪/失败均自动使用原程序化 PMREM。
+  if (isHdriEnabled()) {
+    const startHdri = () => {
+      preloadHdriEnv(pmremGenerator).then((rt) => {
+        if (rt && isHdriPreset(currentPresetKey)) {
+          scene.environment = rt.texture;
+          scene.environmentIntensity = envIntensityFor(getEffectivePreset());
+        }
+      });
+    };
+    const loaderMask = document.getElementById('加载遮罩');
+    if (loaderMask && !loaderMask.hidden) {
+      const observer = new MutationObserver(() => {
+        if (loaderMask.hidden) {
+          observer.disconnect();
+          window.setTimeout(startHdri, 450);
+        }
+      });
+      observer.observe(loaderMask, { attributes: true, attributeFilter: ['hidden'] });
+    } else {
+      window.setTimeout(startHdri, 450);
+    }
+  }
+
   function resize() {
     const width = container.clientWidth || window.innerWidth;
     const height = container.clientHeight || window.innerHeight;
@@ -606,6 +715,248 @@ export function createScene(container, campusCenter = { x: -48, z: 15 }, span = 
     postProcessor.render(scene, camera);
   }
 
+  // 着色器程序保活锚点：为每个已编译程序保留一个材质引用（标记 shared 不被 dispose），
+  // 切校区时旧材质释放也不会让程序 usedTimes 归零被删除，新校区同 cacheKey 材质可直接复用、无需重编译。
+  const programAnchors = new Map();
+  function retainShaderPrograms(root = scene) {
+    if (!root || !renderer.properties) return 0;
+    root.traverse((obj) => {
+      const mats = Array.isArray(obj.material) ? obj.material : obj.material ? [obj.material] : [];
+      for (const mat of mats) {
+        if (!mat) continue;
+        const props = renderer.properties.get(mat);
+        const prog = props && props.currentProgram;
+        if (!prog || !prog.cacheKey) continue;
+        if (programAnchors.has(prog.cacheKey)) continue;
+        if (!mat.userData) mat.userData = {};
+        mat.userData.shared = true;
+        programAnchors.set(prog.cacheKey, mat);
+      }
+    });
+    return programAnchors.size;
+  }
+
+  // 分批预热：按材质把当前可见对象分组，逐批用 renderer.compile 检查材质程序是否命中缓存（不绘制场景），
+  // 只有确实编译出新程序时才整套渲染该批并重绘阴影（顺带编译深度程序），把新增程序的同步编译摊到多帧。
+  // 切校区时程序已被 retainShaderPrograms 保留，绝大多数批次命中缓存：跳过整套渲染，仅按组批量渲染一次，
+  // 把首绘的几何/纹理上传与 GPU 管线创建摊到多帧（避免全部堆到收尾单帧）。
+  function createWarmUpBatcher({ maxNewPrograms = 2, maxFrameMs = 120 } = {}) {
+    const batches = [];
+    const byMaterial = new Map();
+    const tracked = [];
+    // 阴影深度材质按「材质特征 + 对象特征」分少量程序变体；记录每批的深度签名，
+    // 只在某签名首次出现时才重绘阴影（编译对应深度程序），其余批次跳过阴影重绘
+    const depthSignature = (obj, mat) => {
+      if (!obj.castShadow) return null;
+      const geo = obj.geometry;
+      const custom = obj.customDepthMaterial || mat.customDepthMaterial;
+      if (custom) return `custom|${custom.uuid}`;
+      return [
+        mat.type,
+        mat.map ? 1 : 0,
+        mat.alphaMap ? 1 : 0,
+        mat.alphaTest > 0 ? 1 : 0,
+        mat.alphaToCoverage ? 1 : 0,
+        mat.displacementMap ? 1 : 0,
+        mat.clippingPlanes && mat.clippingPlanes.length ? 1 : 0,
+        mat.shadowSide != null ? mat.shadowSide : mat.side,
+        obj.isInstancedMesh ? 1 : 0,
+        obj.isSkinnedMesh ? 1 : 0,
+        geo && geo.morphAttributes && (geo.morphAttributes.position || geo.morphAttributes.normal || geo.morphAttributes.color) ? 1 : 0,
+      ].join('|');
+    };
+    const visit = (obj, visibleChain) => {
+      const visible = visibleChain && obj.visible;
+      if (visible && obj.material && (obj.isMesh || obj.isPoints || obj.isLine || obj.isSprite)) {
+        tracked.push(obj);
+        const mats = Array.isArray(obj.material) ? obj.material : [obj.material];
+        for (const mat of mats) {
+          if (!mat) continue;
+          let batch = byMaterial.get(mat);
+          if (!batch) {
+            batch = { objects: new Set(), shadowSigs: new Set() };
+            byMaterial.set(mat, batch);
+            batches.push(batch);
+          }
+          batch.objects.add(obj);
+          const sig = depthSignature(obj, mat);
+          if (sig) batch.shadowSigs.add(sig);
+        }
+      }
+      for (const child of obj.children) visit(child, visible);
+    };
+    visit(scene, true);
+    for (const batch of batches) {
+      // renderer.compile 会同时调用 root.traverse 与 root.traverseVisible，用最小代理对象只暴露该批对象
+      batch.root = {
+        traverse(fn) {
+          for (const obj of batch.objects) fn(obj);
+        },
+        traverseVisible() {},
+      };
+    }
+    for (const obj of tracked) obj.visible = false;
+    let cursor = 0;
+    let done = false;
+    // 命中缓存的批次不逐套整套渲染（逐批 render 的遍历/状态开销即切换耗时主因），但首次绘制仍会上传
+    // 几何/纹理并创建 GPU 管线，因此按组批量放出可见渲染一次，把首绘成本摊到多帧
+    const GROUP_SIZE = 16;
+    let group = [];
+    const shadowWarmed = new Set();
+    const flushGroup = () => {
+      if (group.length === 0) return;
+      // 组内有尚未预热过的深度签名才重绘阴影，否则仅绘制颜色通道
+      const pendingSigs = [];
+      for (const batch of group) {
+        for (const sig of batch.shadowSigs) {
+          if (!shadowWarmed.has(sig)) pendingSigs.push(sig);
+        }
+      }
+      const needShadow = pendingSigs.length > 0;
+      for (const batch of group) {
+        for (const obj of batch.objects) obj.visible = true;
+      }
+      postProcessor.warmUpSceneOnly(scene, camera, { shadow: needShadow });
+      if (needShadow) {
+        for (const sig of pendingSigs) shadowWarmed.add(sig);
+      }
+      for (const batch of group) {
+        for (const obj of batch.objects) obj.visible = false;
+      }
+      group = [];
+    };
+    const restore = () => {
+      flushGroup();
+      for (const obj of tracked) obj.visible = true;
+      done = true;
+    };
+    if (batches.length === 0) restore();
+    return {
+      step() {
+        if (done) return true;
+        const t0 = performance.now();
+        let newPrograms = 0;
+        while (cursor < batches.length) {
+          const batch = batches[cursor];
+          const before = renderer.info.programs ? renderer.info.programs.length : 0;
+          postProcessor.warmUpCompile(scene, camera, batch.root);
+          const afterCheck = renderer.info.programs ? renderer.info.programs.length : 0;
+          cursor += 1;
+          if (afterCheck > before) {
+            // 确实新增了程序：整套渲染该批并重绘阴影（同步编译深度程序），模拟真实首帧路径
+            for (const obj of batch.objects) obj.visible = true;
+            postProcessor.warmUpSceneOnly(scene, camera);
+            for (const sig of batch.shadowSigs) shadowWarmed.add(sig);
+            for (const obj of batch.objects) obj.visible = false;
+            const after = renderer.info.programs ? renderer.info.programs.length : 0;
+            newPrograms += Math.max(0, after - before);
+            if (newPrograms >= maxNewPrograms) break;
+          } else {
+            // 程序命中缓存：攒组，不单独整套渲染
+            group.push(batch);
+            if (group.length >= GROUP_SIZE) flushGroup();
+          }
+          if (performance.now() - t0 >= maxFrameMs) break;
+        }
+        if (cursor >= batches.length) restore();
+        return done;
+      },
+      abort() {
+        if (!done) restore();
+      },
+      getProgress() {
+        return { done: cursor, total: batches.length };
+      },
+    };
+  }
+
+  // 遮罩撤除后的空闲预编译：收集当前隐藏（如相机下的 FPS 武器视图模型）的材质，
+  // 仅调用 renderer.compile 预编译程序，不改变 visible、不切换玩法状态、不绘制隐藏对象。
+  function getHiddenCameraPrewarmJobs() {
+    const groups = new Map();
+    camera.traverse((obj) => {
+      if (!obj.material || !(obj.isMesh || obj.isPoints || obj.isLine || obj.isSprite)) return;
+      let hidden = false;
+      let node = obj;
+      while (node) {
+        if (!node.visible) {
+          hidden = true;
+          break;
+        }
+        node = node.parent;
+      }
+      if (!hidden) return;
+      const mats = Array.isArray(obj.material) ? obj.material : [obj.material];
+      for (const mat of mats) {
+        if (!mat) continue;
+        let job = groups.get(mat);
+        if (!job) {
+          job = { mat, objects: [] };
+          groups.set(mat, job);
+        }
+        job.objects.push(obj);
+      }
+    });
+    return [...groups.values()].map((job) => ({
+      mat: job.mat,
+      objects: job.objects,
+      root: {
+        traverse(fn) {
+          for (const obj of job.objects) fn(obj);
+        },
+        traverseVisible() {},
+      },
+    }));
+  }
+
+  function isMaterialProgramReady(mat) {
+    const props = renderer.properties ? renderer.properties.get(mat) : null;
+    return !!(props && props.currentProgram);
+  }
+
+  function warmUpCompileRoot(root) {
+    postProcessor.warmUpCompile?.(scene, camera, root);
+  }
+
+  // 隐藏相机装备的离屏首绘预热：仅临时让该材质对象可见并在隐藏祖链下渲染到场景离屏缓冲
+  // （不上屏、不改动玩法状态），完成后恢复所有 visible；若其已处于可见状态（已进入战斗模式）则跳过。
+  function warmUpRenderHiddenCameraJob(job) {
+    if (!job || !job.objects || job.objects.length === 0) return;
+    const target = new Set(job.objects);
+    const ancestors = new Set();
+    for (const obj of job.objects) {
+      let node = obj;
+      let chainVisible = true;
+      while (node) {
+        if (!node.visible) chainVisible = false;
+        node = node.parent;
+      }
+      if (chainVisible) return;
+      let p = obj.parent;
+      while (p && p !== camera) {
+        if (!p.visible) ancestors.add(p);
+        p = p.parent;
+      }
+    }
+    const savedObj = [];
+    camera.traverse((obj) => {
+      if (!(obj.isMesh || obj.isPoints || obj.isLine || obj.isSprite)) return;
+      const want = target.has(obj);
+      if (obj.visible !== want) {
+        savedObj.push([obj, obj.visible]);
+        obj.visible = want;
+      }
+    });
+    const savedAnc = [...ancestors].map((p) => [p, p.visible]);
+    for (const p of ancestors) p.visible = true;
+    try {
+      postProcessor.warmUpSceneOnly(scene, camera, { shadow: false });
+    } finally {
+      for (const [p, v] of savedAnc) p.visible = v;
+      for (const [obj, v] of savedObj) obj.visible = v;
+    }
+  }
+
   return {
     scene,
     camera,
@@ -619,8 +970,18 @@ export function createScene(container, campusCenter = { x: -48, z: 15 }, span = 
     getCurrentPreset: () => currentPreset,
     updateAtmosphere,
     updateShadowFocus,
-    warmUp() {
-      postProcessor.warmUp?.(scene, camera);
+    retainShaderPrograms,
+    getRetainedProgramCount: () => programAnchors.size,
+    getHiddenCameraPrewarmJobs,
+    isMaterialProgramReady,
+    warmUpCompileRoot,
+    warmUpRenderHiddenCameraJob,
+    createWarmUpBatcher,
+    warmUpPostStep() {
+      return postProcessor.warmUpPostStep ? postProcessor.warmUpPostStep() : true;
+    },
+    warmUp(options) {
+      postProcessor.warmUp?.(scene, camera, options);
     },
     renderFrame,
     captureSnapshot() {
@@ -657,7 +1018,7 @@ export function createScene(container, campusCenter = { x: -48, z: 15 }, span = 
 export function disposeObject3D(root) {
   if (!root) return;
   root.traverse((obj) => {
-    if (obj.geometry && typeof obj.geometry.dispose === 'function') {
+    if (obj.geometry && !obj.geometry.userData?.shared && typeof obj.geometry.dispose === 'function') {
       obj.geometry.dispose();
     }
     const mats = Array.isArray(obj.material) ? obj.material : obj.material ? [obj.material] : [];

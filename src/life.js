@@ -11,6 +11,8 @@ import {
   getPetSparkTexture,
   playPetSound,
 } from './pet_companionship.js';
+import { yieldFrame } from './frame-yield.js';
+import { loadPeopleTemplates, createPeoplePedModel, setPeoplePedMode, pickPeopleTemplateIndex, applyPeopleSeason } from './campus-people.js';
 
 function pointInPoly(x, z, ring) {
   let inside = false;
@@ -145,7 +147,8 @@ function applySoftFurSheen(mat, rimStrength = 0.16, tintHex = '#fff8ee') {
         #include <dithering_fragment>`
       );
   };
-  mat.customProgramCacheKey = () => `soft_fur_sheen_${rimStrength.toFixed(2)}_${tintHex}`;
+  // 绒边强度与色调已经是 uniform，key 不再带参数，全部校宠共用同一程序
+  mat.customProgramCacheKey = () => 'soft_fur_sheen_v1';
   return mat;
 }
 
@@ -1363,14 +1366,30 @@ function buildCatModel(spec) {
 }
 
 // 估算：校园路人身高约 1.68–1.76 米，肩宽约 0.44 米，严格对照 3.6 米层高与门洞比例
+// 跨校区共享的路人通用部件材质缓存（按色号/独立键复用并标记 shared，切校区不再重复创建）：
+// 只缓存运行期不会被改色的部件；皮肤/上衣会被受击、减速、丧尸化逻辑改色，发光眼会按丧尸类型变色，仍保持每人独立。
+const sharedPedMatCache = new Map();
+function getSharedPedMat(key, factory) {
+  if (sharedPedMatCache.has(key)) return sharedPedMatCache.get(key);
+  const mat = factory();
+  if (!mat.userData) mat.userData = {};
+  mat.userData.shared = true;
+  sharedPedMatCache.set(key, mat);
+  return mat;
+}
+function getSharedPedInvisibleMat() {
+  return getSharedPedMat('ped_hit_invisible', () => new THREE.MeshBasicMaterial({ transparent: true, opacity: 0, depthWrite: false }));
+}
+
 function buildPedestrianModel(roleSpec, scaleH = 1.0) {
   const root = new THREE.Group();
 
+  // 皮肤与上衣会在受击/减速/丧尸化时改色，保留独立实例；发色/裤色/鞋等静态部件按色号共享
   const skinMat = new THREE.MeshStandardMaterial({ color: '#ecc4a4', roughness: 0.78 });
-  const hairMat = new THREE.MeshStandardMaterial({ color: roleSpec.hair, roughness: 0.85 });
+  const hairMat = getSharedPedMat(`ped_hair|${roleSpec.hair}`, () => new THREE.MeshStandardMaterial({ color: roleSpec.hair, roughness: 0.85 }));
   const shirtMat = new THREE.MeshStandardMaterial({ color: roleSpec.shirt, roughness: 0.82 });
-  const pantsMat = new THREE.MeshStandardMaterial({ color: roleSpec.pants, roughness: 0.86 });
-  const shoeMat = new THREE.MeshStandardMaterial({ color: '#272a2e', roughness: 0.9 });
+  const pantsMat = getSharedPedMat(`ped_pants|${roleSpec.pants}`, () => new THREE.MeshStandardMaterial({ color: roleSpec.pants, roughness: 0.86 }));
+  const shoeMat = getSharedPedMat('ped_shoe', () => new THREE.MeshStandardMaterial({ color: '#272a2e', roughness: 0.9 }));
 
   const body = new THREE.Group();
   body.scale.setScalar(scaleH);
@@ -1401,7 +1420,7 @@ function buildPedestrianModel(roleSpec, scaleH = 1.0) {
   if (roleSpec.prop === 'bag') {
     const pack = new THREE.Mesh(
       new THREE.BoxGeometry(0.28, 0.36, 0.14),
-      new THREE.MeshStandardMaterial({ color: '#394652', roughness: 0.85 })
+      getSharedPedMat('ped_pack', () => new THREE.MeshStandardMaterial({ color: '#394652', roughness: 0.85 }))
     );
     pack.position.set(0, 1.08, -0.17);
     pack.castShadow = true;
@@ -1409,7 +1428,7 @@ function buildPedestrianModel(roleSpec, scaleH = 1.0) {
   } else if (roleSpec.prop === 'book') {
     const book = new THREE.Mesh(
       new THREE.BoxGeometry(0.22, 0.06, 0.18),
-      new THREE.MeshStandardMaterial({ color: '#d8cfc0', roughness: 0.75 })
+      getSharedPedMat('ped_book', () => new THREE.MeshStandardMaterial({ color: '#d8cfc0', roughness: 0.75 }))
     );
     book.position.set(0.18, 0.98, 0.14);
     body.add(book);
@@ -1451,7 +1470,7 @@ function buildPedestrianModel(roleSpec, scaleH = 1.0) {
 
   // 重装巨汉肩甲（平时隐藏）
   const bruteArmor = new THREE.Group();
-  const armorMat = new THREE.MeshStandardMaterial({ color: '#4c262b', roughness: 0.55, metalness: 0.45 });
+  const armorMat = getSharedPedMat('ped_armor', () => new THREE.MeshStandardMaterial({ color: '#4c262b', roughness: 0.55, metalness: 0.45 }));
   for (const sx of [-0.27, 0.27]) {
     const pad = new THREE.Mesh(new THREE.BoxGeometry(0.18, 0.20, 0.24), armorMat);
     pad.position.set(sx, 1.33, 0);
@@ -1463,12 +1482,12 @@ function buildPedestrianModel(roleSpec, scaleH = 1.0) {
 
   // 毒爆体荧光囊泡（平时隐藏）
   const bomberSacs = new THREE.Group();
-  const sacMat = new THREE.MeshStandardMaterial({
+  const sacMat = getSharedPedMat('ped_sac', () => new THREE.MeshStandardMaterial({
     color: '#9ce635',
     emissive: '#64c81e',
     emissiveIntensity: 0.85,
     roughness: 0.35,
-  });
+  }));
   for (const [bx, by, bz, r] of [[-0.12, 1.15, 0.12, 0.11], [0.13, 1.02, 0.10, 0.10], [0, 1.12, -0.14, 0.14]]) {
     const sac = new THREE.Mesh(new THREE.SphereGeometry(r, 8, 8), sacMat);
     sac.position.set(bx, by, bz);
@@ -1478,7 +1497,7 @@ function buildPedestrianModel(roleSpec, scaleH = 1.0) {
   body.add(bomberSacs);
 
   // FPS 射击专用部位判定体（头部暴击 + 躯干命中）
-  const hitMat = new THREE.MeshBasicMaterial({ transparent: true, opacity: 0, depthWrite: false });
+  const hitMat = getSharedPedInvisibleMat();
   const zombieBodyHit = new THREE.Mesh(new THREE.CylinderGeometry(0.32, 0.30, 1.25, 8), hitMat);
   zombieBodyHit.position.y = 0.72;
   const zombieHeadHit = new THREE.Mesh(new THREE.SphereGeometry(0.22, 8, 8), hitMat);
@@ -1488,7 +1507,7 @@ function buildPedestrianModel(roleSpec, scaleH = 1.0) {
   // 隐形拾取盒（方便在 2.5D 俯视点击）
   const hitMesh = new THREE.Mesh(
     new THREE.CylinderGeometry(0.65, 0.65, 2.0, 8),
-    new THREE.MeshBasicMaterial({ transparent: true, opacity: 0, depthWrite: false })
+    getSharedPedInvisibleMat()
   );
   hitMesh.position.y = 1.0;
   root.add(hitMesh);
@@ -1543,7 +1562,7 @@ function createMoodSprite(text, bgColor = 'rgba(28, 46, 52, 0.88)', width = 2.1)
   return sp;
 }
 
-export function createCampusLife(parentGroup, data, pickables, bounds = null, bridges = []) {
+export async function createCampusLife(parentGroup, data, pickables, bounds = null, bridges = [], options = {}) {
   const lifeGroup = new THREE.Group();
   lifeGroup.name = '校园生态与萌宠';
   parentGroup.add(lifeGroup);
@@ -1648,6 +1667,39 @@ export function createCampusLife(parentGroup, data, pickables, bounds = null, br
   solidCircleTree.load(solidCircles.map(([cx, cz, cr]) => ({
     minX: cx - cr, minY: cz - cr, maxX: cx + cr, maxY: cz + cr, cx, cz, cr,
   })));
+  // 追加圆形碰撞（供低模街景道具/电瓶车在校园构建后登记，写入同一 R-Tree）
+  function makeCircleRecord(cx, cz, cr) {
+    return { minX: cx - cr, minY: cz - cr, maxX: cx + cr, maxY: cz + cr, cx, cz, cr };
+  }
+  function addSolidCircles(circles = []) {
+    for (const [cx, cz, cr] of circles) {
+      solidCircles.push([cx, cz, cr]);
+      solidCircleTree.insert(makeCircleRecord(cx, cz, cr));
+    }
+  }
+  // 可替换的动态圆形碰撞集合：街道路灯/石凳石球随画质与自动夜间亮灯数量变化，停放电瓶车随借还移动
+  const dynamicCircleSets = new Map();
+  function setSolidCircles(key, circles = []) {
+    const k = String(key || 'dynamic');
+    const prev = dynamicCircleSets.get(k);
+    if (prev) {
+      for (const rec of prev) solidCircleTree.remove(rec, (a, b) => a === b);
+    }
+    const next = [];
+    for (const [cx, cz, cr] of circles) {
+      const rec = makeCircleRecord(cx, cz, cr);
+      solidCircleTree.insert(rec);
+      next.push(rec);
+    }
+    dynamicCircleSets.set(k, next);
+  }
+  function removeSolidCircles(key) {
+    const k = String(key || 'dynamic');
+    const prev = dynamicCircleSets.get(k);
+    if (!prev) return;
+    for (const rec of prev) solidCircleTree.remove(rec, (a, b) => a === b);
+    dynamicCircleSets.delete(k);
+  }
   const groundZones = (data.高台区域 || []).map((z) => ({
     ...z,
     cosA: Math.cos(z.旋转弧度 || 0),
@@ -1683,6 +1735,12 @@ export function createCampusLife(parentGroup, data, pickables, bounds = null, br
       if (pointInPoly(x, z, pHits[i].ring)) return 0.12;
     }
     return 0.125;
+  }
+
+  // 是否位于校园边界多边形内（供电瓶车出校判定等使用；不含贴墙安全距离）
+  function isInsideCampus(x, z) {
+    if (boundaryRing.length < 3) return true;
+    return pointInPoly(x, z, boundaryRing);
   }
 
   function isWalkable(x, z, wallPad = 1.1, enforceBoundary = true) {
@@ -1748,6 +1806,13 @@ export function createCampusLife(parentGroup, data, pickables, bounds = null, br
   const cats = new Map();
   const animals = new Map();
   const pedestrians = new Map();
+  const qualityPeds = [];
+  const glbPeds = [];
+  // 校园人物系统：24 名常规路人与固定 NPC 全部使用 Quaternius 低模（多槽位可随机配色），加载失败才回退程序化方盒路人；
+  // 质量档可见常规路人数仍为 high 24 / medium 12 / low 8，固定 NPC 常显。
+  let currentSeasonKey = options.seasonKey || 'summer';
+  let currentWeatherKey = options.weatherKey || 'clear';
+  let currentQualityTier = 'high';
   const zombieHitMeshes = [];
   const bubbles = [];
   const petParticles = [];
@@ -1760,6 +1825,31 @@ export function createCampusLife(parentGroup, data, pickables, bounds = null, br
   let apocalypseWave = 1;
   let apocalypseMods = { bomberBias: 0 };
   let raidStealthMode = false;
+  // 午夜 10 档显式难度表（索引 = 档位-1；normal = 1 - runner - brute - bomber）
+  const ZOMBIE_TIER_TABLE = [
+    { hp: 0.54, speed: 0.65, interval: 1.45, respawn: 4.0, normal: 100, runner: 0, brute: 0, bomber: 0 },
+    { hp: 0.65, speed: 0.69, interval: 1.40, respawn: 3.6, normal: 94, runner: 6, brute: 0, bomber: 0 },
+    { hp: 0.77, speed: 0.72, interval: 1.35, respawn: 3.2, normal: 85, runner: 9, brute: 4, bomber: 2 },
+    { hp: 0.88, speed: 0.76, interval: 1.30, respawn: 2.8, normal: 76, runner: 12, brute: 7, bomber: 5 },
+    { hp: 1.00, speed: 0.79, interval: 1.25, respawn: 2.4, normal: 66, runner: 16, brute: 10, bomber: 8 },
+    { hp: 1.11, speed: 0.83, interval: 1.20, respawn: 2.0, normal: 57, runner: 20, brute: 13, bomber: 10 },
+    { hp: 1.23, speed: 0.87, interval: 1.15, respawn: 1.6, normal: 48, runner: 24, brute: 16, bomber: 12 },
+    { hp: 1.34, speed: 0.90, interval: 1.10, respawn: 1.2, normal: 38, runner: 28, brute: 19, bomber: 15 },
+    { hp: 1.45, speed: 0.94, interval: 1.05, respawn: 0.8, normal: 28, runner: 32, brute: 22, bomber: 18 },
+    { hp: 1.57, speed: 0.97, interval: 1.00, respawn: 0.4, normal: 18, runner: 36, brute: 24, bomber: 22 },
+  ];
+  function getZombieTierRow(tier = apocalypseWave) {
+    const t = Math.max(1, Math.min(10, Math.round(Number(tier) || 1)));
+    return ZOMBIE_TIER_TABLE[t - 1];
+  }
+  function respawnDelayForCurrentTier() {
+    return raidStealthMode ? 1.4 : getZombieTierRow().respawn;
+  }
+  // 午夜感知/吸引范围：玩家靠近 14m 内主动追击、拉开 26m 解除；据点目标只吸引 30m 内、诱饵 40m 内
+  const MIDNIGHT_AGGRO_RANGE = 14;
+  const MIDNIGHT_AGGRO_LOSE_RANGE = 26;
+  const MIDNIGHT_OBJECTIVE_RANGE = 30;
+  const MIDNIGHT_LURE_RANGE = 40;
   let raidDetectRange = 18;
   let raidAggroSpeed = 1.0;
   let raidActiveLimit = 999;
@@ -1830,7 +1920,10 @@ export function createCampusLife(parentGroup, data, pickables, bounds = null, br
   function applyZombieWakeVisuals(ped) {
     const m = ped.model;
     for (const ze of m.zombieEyes) ze.visible = true;
-    if (m.shirtMat && m.origShirt) m.shirtMat.color.set(m.origShirt).multiplyScalar(0.55);
+    if (m.shirtMat && m.origShirt) {
+      m.shirtMat.color.set(m.origShirt);
+      if (typeof m.shirtMat.color.multiplyScalar === 'function') m.shirtMat.color.multiplyScalar(0.55);
+    }
   }
 
   function repelZombiesFrom(x, z, radius = 22, force = 12, slowSec = 4.0) {
@@ -1858,6 +1951,28 @@ export function createCampusLife(parentGroup, data, pickables, bounds = null, br
 
   function setTimeOfDay(key) {
     timeOfDayKey = key || 'afternoon';
+  }
+
+  // 季节联动（人物）：同一随机种子只切换当季服装配色与冬季围巾；末日染色态下保持丧尸整体染色
+  function setSeason(seasonKey) {
+    currentSeasonKey = (seasonKey === 'spring' || seasonKey === 'summer' || seasonKey === 'autumn' || seasonKey === 'winter') ? seasonKey : 'summer';
+    for (const ped of glbPeds) {
+      const m = ped.model;
+      if (!m?.peopleTemplate) continue;
+      applyPeopleSeason(m, currentSeasonKey, currentWeatherKey);
+      if (apocalypseMode && ped.alive) m.skinMat.color.set(ped.skinColor);
+    }
+  }
+
+  // 天气联动（人物）：统一环境状态——降雪切冬季厚装围巾，雨天撑伞
+  function setWeather(weatherKey) {
+    currentWeatherKey = weatherKey || 'clear';
+    for (const ped of glbPeds) {
+      const m = ped.model;
+      if (!m?.peopleTemplate) continue;
+      applyPeopleSeason(m, currentSeasonKey, currentWeatherKey);
+      if (apocalypseMode && ped.alive) m.skinMat.color.set(ped.skinColor);
+    }
   }
 
   function setApocalypseModifiers(m = {}) {
@@ -1892,6 +2007,8 @@ export function createCampusLife(parentGroup, data, pickables, bounds = null, br
     const farAlivePool = [];
     for (const ped of pedestrians.values()) {
       if (ped.isBoss) continue;
+      // 面积分档新增的午夜专属增援（i >= 52）不进凌晨伏击/唤醒池，保证凌晨模式与分档前完全一致
+      if (ped.poolExtra) continue;
       if (ped.dormant) {
         dormantPool.push(ped);
       } else if (ped.alive) {
@@ -2009,27 +2126,28 @@ export function createCampusLife(parentGroup, data, pickables, bounds = null, br
   }
 
   function setApocalypseWave(waveNum) {
-    apocalypseWave = Math.max(1, Number(waveNum) || 1);
+    apocalypseWave = Math.max(1, Math.min(10, Math.round(Number(waveNum) || 1)));
+  }
+
+  // 按新档位重算当前存活丧尸（午夜开局 / 无尽新局 / 晋级后调用；凌晨搜打撤保持原逻辑不刷新）
+  function refreshApocalypseForTier(tier) {
+    setApocalypseWave(tier);
+    if (!apocalypseMode || raidStealthMode) return;
+    for (const ped of pedestrians.values()) {
+      if (ped.isBoss || !ped.alive) continue;
+      applyZombieVariant(ped, pickZombieVariant());
+      ped.hitFlash = 0;
+      ped.slowTimer = 0;
+      ped.attackCooldown = 0;
+      ped.aggro = false;
+      ped.aggroTimer = 0;
+      ped.model.skinMat.color.set(ped.skinColor);
+    }
   }
 
   function setObjectiveFocus(pos) {
+    // 仅记录据点/撤离目标点；不再全图调动丧尸（午夜丧尸各自在固定活动范围内，目标点只吸引 30m 内的个体）
     objectiveFocus = pos ? { x: pos.x, z: pos.z } : null;
-    // 切换据点或撤离目标时，将超距存活丧尸调动至新目标外围形成持续围攻
-    if (objectiveFocus && apocalypseMode && campusSpots.length > 0) {
-      const candidates = campusSpots.filter(([sx, sz]) => {
-        const d = Math.hypot(sx - objectiveFocus.x, sz - objectiveFocus.z);
-        return d >= 24 && d <= 56;
-      });
-      const pool = candidates.length > 0 ? candidates : campusSpots;
-      for (const ped of pedestrians.values()) {
-        if (!ped.alive || ped.isBoss) continue;
-        const distObj = Math.hypot(ped.model.root.position.x - objectiveFocus.x, ped.model.root.position.z - objectiveFocus.z);
-        if (distObj > 78) {
-          const pick = pool[Math.floor(rand() * pool.length)];
-          ped.model.root.position.set(pick[0], getGroundY(pick[0], pick[1]), pick[1]);
-        }
-      }
-    }
   }
 
   function spawnBubble(x, y, z, text, bg, width = 2.1) {
@@ -2064,6 +2182,8 @@ export function createCampusLife(parentGroup, data, pickables, bounds = null, br
       });
     }
   }
+
+  await yieldFrame();
 
   // --- 1. 生成本校区萌猫配置 ---
   const catSpecs = data.萌猫配置 || [];
@@ -2153,6 +2273,8 @@ export function createCampusLife(parentGroup, data, pickables, bounds = null, br
     });
   }
 
+  await yieldFrame();
+
   // --- 1b. 生成本校区特色动物校宠（荷花池校鹅 / 扬子津黑天鹅等） ---
   const animalSpecs = data.动物配置 || [];
   for (const spec of animalSpecs) {
@@ -2215,16 +2337,38 @@ export function createCampusLife(parentGroup, data, pickables, bounds = null, br
     });
   }
 
+  await yieldFrame();
+
+  // Quaternius 低模人物模板与共用动画库（加载失败自动回退为全部程序化路人，不阻断校园加载）
+  let peopleTemplates = null;
+  try {
+    peopleTemplates = await loadPeopleTemplates();
+  } catch (err) {
+    console.warn('[life] Quaternius 低模人物加载失败，已回退程序化路人', err);
+  }
+
   // --- 2. 生成校内随机走动路人（含战斗模式额外增援丧尸池） ---
   const pedRoles = (data.路人对话 && data.路人对话.length > 0) ? data.路人对话 : DEFAULT_PEDESTRIAN_ROLES;
   const PED_COUNT = 24;
-  const EXTRA_COMBAT_ZOMBIES = 28;
+  const BASE_EXTRA_COMBAT_ZOMBIES = 28;
+  // 午夜丧尸总数由各校区 campus.json 的 `午夜配置.丧尸总数` 驱动（缺省回退 28 只增援）：
+  // 增援 = 目标总数 − 24 常规 − 固定 NPC 数；前 52 只（含凌晨会激活的前 48 只）初始位置分配基数不变，凌晨模式不受影响
+  const fixedNpcCount = (data.委托配置 || []).length;
+  const midnightTargetTotal = Math.round(Number(data.午夜配置?.丧尸总数) || 0);
+  let EXTRA_COMBAT_ZOMBIES = BASE_EXTRA_COMBAT_ZOMBIES;
+  if (midnightTargetTotal > 0) {
+    EXTRA_COMBAT_ZOMBIES = Math.max(BASE_EXTRA_COMBAT_ZOMBIES, midnightTargetTotal - PED_COUNT - fixedNpcCount);
+  }
   const TOTAL_POOL_COUNT = PED_COUNT + EXTRA_COMBAT_ZOMBIES;
+  const BASE_POOL_COUNT = PED_COUNT + BASE_EXTRA_COMBAT_ZOMBIES;
   for (let i = 0; i < TOTAL_POOL_COUNT; i += 1) {
     const isCombatOnly = i >= PED_COUNT;
     const roleSpec = pedRoles[i % pedRoles.length];
+    const spotFrac = i < BASE_POOL_COUNT
+      ? i / BASE_POOL_COUNT
+      : (i - BASE_POOL_COUNT + 0.5) / Math.max(1, TOTAL_POOL_COUNT - BASE_POOL_COUNT);
     const spot = campusSpots.length > 0
-      ? campusSpots[Math.floor((i / TOTAL_POOL_COUNT) * campusSpots.length)]
+      ? campusSpots[Math.floor(spotFrac * campusSpots.length)]
       : defaultSpawn;
     const px = spot[0] + (rand() - 0.5) * 2.5;
     const pz = spot[1] + (rand() - 0.5) * 2.5;
@@ -2232,7 +2376,23 @@ export function createCampusLife(parentGroup, data, pickables, bounds = null, br
     const startZ = isWalkable(px, pz, 1.2) ? pz : spot[1];
 
     const scaleH = 0.96 + rand() * 0.08; // 估算：身高约 1.68–1.78 米
-    const model = buildPedestrianModel(roleSpec, scaleH);
+    const pedSeed = Math.floor(rand() * 4294967295) >>> 0;
+    const glbTemplateIdx = (i < PED_COUNT && peopleTemplates) ? pickPeopleTemplateIndex(peopleTemplates.templates, i, { teacher: false }) : undefined;
+    const useGlbPed = glbTemplateIdx !== undefined;
+    let model;
+    if (useGlbPed) {
+      const tpl = peopleTemplates.templates[glbTemplateIdx];
+      model = createPeoplePedModel(tpl, scaleH, peopleTemplates.animSets[tpl.animSet], rand(), pedSeed, {
+        seasonKey: currentSeasonKey,
+        weatherKey: currentWeatherKey,
+      });
+    } else {
+      model = buildPedestrianModel(roleSpec, scaleH);
+    }
+    model.shadowMeshes = [];
+    model.root.traverse((o) => {
+      if (o.isMesh && o.castShadow) model.shadowMeshes.push(o);
+    });
     model.root.position.set(startX, getGroundY(startX, startZ), startZ);
     model.root.rotation.y = rand() * Math.PI * 2;
     if (isCombatOnly) {
@@ -2273,7 +2433,9 @@ export function createCampusLife(parentGroup, data, pickables, bounds = null, br
       model,
       meta,
       isCombatOnly,
+      poolExtra: isCombatOnly && i >= BASE_POOL_COUNT,
       isFixed: false,
+      isGlb: useGlbPed,
       dormant: isCombatOnly,
       raidRespawnTimer: 0,
       questRing: null,
@@ -2300,11 +2462,21 @@ export function createCampusLife(parentGroup, data, pickables, bounds = null, br
       hitFlash: 0,
       attackCooldown: 0,
     });
+    const createdPed = pedestrians.get(pedId);
+    if (!isCombatOnly) {
+      createdPed.qualityRank = qualityPeds.length;
+      createdPed.qualityHidden = false;
+      qualityPeds.push(createdPed);
+      if (useGlbPed) glbPeds.push(createdPed);
+    }
   }
 
-  // --- 3. 生成驻守微委托 NPC ---
+  await yieldFrame();
+
+  // --- 3. 生成驻守微委托 NPC（与路人共用同一套低模人物系统：教师/医生/大厨用教职工模板，其余用学生模板） ---
   const quests = new Map();
   const questNpcs = data.委托配置 || [];
+  let questNpcIdx = 0;
   for (const qNpc of questNpcs) {
     let [qx, qz] = qNpc.pos || defaultSpawn;
     if (!isWalkable(qx, qz, 1.0)) {
@@ -2325,7 +2497,21 @@ export function createCampusLife(parentGroup, data, pickables, bounds = null, br
       if (!found) [qx, qz] = findSafeSpot(qx, qz, 1.0);
     }
 
-    const model = buildPedestrianModel(qNpc.roleSpec, 1.0);
+    const npcIsTeacher = /教授|老师|医生|大厨|教师|导师/.test(`${qNpc.name || ''}${qNpc.roleSpec?.role || ''}`);
+    const npcSeed = (0x51ed270b ^ Math.imul(questNpcIdx + 1, 2654435761)) >>> 0;
+    const npcTplIdx = peopleTemplates ? pickPeopleTemplateIndex(peopleTemplates.templates, questNpcIdx, { teacher: npcIsTeacher }) : undefined;
+    const useGlbNpc = npcTplIdx !== undefined;
+    let model;
+    if (useGlbNpc) {
+      const tpl = peopleTemplates.templates[npcTplIdx];
+      const npcScale = 0.97 + ((npcSeed % 700) / 10000); // 估算：固定 NPC 身高系数 0.97–1.04
+      model = createPeoplePedModel(tpl, npcScale, peopleTemplates.animSets[tpl.animSet], (npcSeed % 1000) / 1000, npcSeed, {
+        seasonKey: currentSeasonKey,
+        weatherKey: currentWeatherKey,
+      });
+    } else {
+      model = buildPedestrianModel(qNpc.roleSpec, 1.0);
+    }
     model.root.position.set(qx, getGroundY(qx, qz), qz);
     model.root.rotation.y = rand() * Math.PI * 2;
     // 脚下金色委托光环，便于识别
@@ -2372,12 +2558,13 @@ export function createCampusLife(parentGroup, data, pickables, bounds = null, br
     model.zombieHeadHit.userData.zombieInfo = { pedId: qNpc.id, isHead: true };
     zombieHitMeshes.push(model.zombieBodyHit, model.zombieHeadHit);
 
-    pedestrians.set(qNpc.id, {
+    const createdNpc = {
       id: qNpc.id,
       index: 100 + quests.size,
       roleSpec: qNpc.roleSpec,
       model,
       meta,
+      isGlb: useGlbNpc,
       isFixed: true,
       questRing: qRing,
       homeX: qx,
@@ -2404,7 +2591,10 @@ export function createCampusLife(parentGroup, data, pickables, bounds = null, br
       deadTimer: 0,
       hitFlash: 0,
       attackCooldown: 0,
-    });
+    };
+    pedestrians.set(qNpc.id, createdNpc);
+    if (useGlbNpc) glbPeds.push(createdNpc);
+    questNpcIdx += 1;
   }
 
   // 专用精英首领实体（仅末日关底或无尽每 5 波显现，固定预注册命中盒）
@@ -2459,6 +2649,8 @@ export function createCampusLife(parentGroup, data, pickables, bounds = null, br
     attackCooldown: 0,
   };
   pedestrians.set('ped_boss', bossPed);
+
+  await yieldFrame();
 
   function spawnBoss(nearPos, waveNum = 4) {
     if (!apocalypseMode) return null;
@@ -2517,17 +2709,30 @@ export function createCampusLife(parentGroup, data, pickables, bounds = null, br
   }
 
   function pickZombieVariant(idx) {
-    if (idx !== undefined) {
-      // 初始波次保底配置：提高疾行/重装/毒爆体密度
-      if (idx % 7 === 1 || idx % 7 === 4) return 'runner';
-      if (idx % 9 === 3) return 'brute';
-      if (idx % 10 === 6) return 'bomber';
-    }
-    const r = rand();
-    const runnerCut = Math.min(0.38, 0.26 + (apocalypseWave - 1) * 0.03);
-    const bruteCut = runnerCut + Math.min(0.26, 0.15 + (apocalypseWave - 1) * 0.025);
     const bomberBias = apocalypseMods.bomberBias || 0;
-    const bomberCut = bruteCut + Math.min(0.28, 0.12 + bomberBias + (apocalypseWave - 1) * 0.02);
+    if (raidStealthMode) {
+      // 凌晨搜打撤保留旧逻辑与初始编号保底
+      if (idx !== undefined) {
+        if (idx % 7 === 1 || idx % 7 === 4) return 'runner';
+        if (idx % 9 === 3) return 'brute';
+        if (idx % 10 === 6) return 'bomber';
+      }
+      const r = rand();
+      const runnerCut = Math.min(0.38, 0.26 + (apocalypseWave - 1) * 0.03);
+      const bruteCut = runnerCut + Math.min(0.26, 0.15 + (apocalypseWave - 1) * 0.025);
+      const bomberCut = bruteCut + Math.min(0.28, 0.12 + bomberBias + (apocalypseWave - 1) * 0.02);
+      if (r < runnerCut) return 'runner';
+      if (r < bruteCut) return 'brute';
+      if (r < bomberCut) return 'bomber';
+      return 'normal';
+    }
+    // 午夜：按 10 档表累计概率抽取，去掉编号保底；bomberBias 只从普通占比扣除
+    const row = getZombieTierRow();
+    const runnerCut = row.runner / 100;
+    const bruteCut = runnerCut + row.brute / 100;
+    const bomberShare = Math.max(0, Math.min(row.bomber / 100 + bomberBias, (row.bomber + row.normal) / 100));
+    const bomberCut = bruteCut + bomberShare;
+    const r = rand();
     if (r < runnerCut) return 'runner';
     if (r < bruteCut) return 'brute';
     if (r < bomberCut) return 'bomber';
@@ -2543,52 +2748,57 @@ export function createCampusLife(parentGroup, data, pickables, bounds = null, br
     m.bruteArmor.visible = false;
     m.bomberSacs.visible = false;
 
+    // 午夜走 10 档表；凌晨搜打撤沿用原波次曲线（乘数基准与随机区间保持不变）
+    const tierRow = raidStealthMode ? null : getZombieTierRow();
     const isApocalypseOnly = !raidStealthMode;
     const waveBoost = 1 + Math.min(isApocalypseOnly ? 1.0 : 1.4, (apocalypseWave - 1) * (isApocalypseOnly ? 0.12 : 0.18));
     const waveSpeedMult = 1 + Math.min(isApocalypseOnly ? 0.2 : 0.28, (apocalypseWave - 1) * (isApocalypseOnly ? 0.032 : 0.045));
     const hpScale = isApocalypseOnly ? 0.78 : 1.0;
     const speedScale = isApocalypseOnly ? 0.82 : 1.0;
     const intervalScale = isApocalypseOnly ? 1.25 : 1.0;
+    const hpMult = tierRow ? tierRow.hp : waveBoost * hpScale;
+    const speedMult = tierRow ? tierRow.speed : waveSpeedMult * speedScale;
+    const intervalMult = tierRow ? tierRow.interval : intervalScale;
     if (variant === 'runner') {
       ped.variantLabel = '疾行感染者';
-      ped.maxHp = Math.round(85 * waveBoost * hpScale);
-      ped.zombieSpeed = (6.65 + rand() * 1.35) * waveSpeedMult * speedScale; // 估算：高速突袭变体，超过战斗步行速度
+      ped.maxHp = Math.round(85 * hpMult);
+      ped.zombieSpeed = (6.65 + rand() * 1.35) * speedMult; // 估算：高速突袭变体，超过战斗步行速度
       ped.skinColor = '#a3bd4b';
       ped.knockMult = 1.05;
       ped.attackDamage = 12;
-      ped.attackInterval = 0.68 * intervalScale;
+      ped.attackInterval = 0.68 * intervalMult;
       m.body.scale.set(0.90 * baseS, 0.96 * baseS, 0.90 * baseS);
       m.zEyeMat.color.set('#ffae2b');
     } else if (variant === 'brute') {
       ped.variantLabel = '重装巨汉';
-      ped.maxHp = Math.round(360 * waveBoost * hpScale);
-      ped.zombieSpeed = (2.65 + rand() * 0.55) * waveSpeedMult * speedScale; // 估算：重甲坦克变体
+      ped.maxHp = Math.round(360 * hpMult);
+      ped.zombieSpeed = (2.65 + rand() * 0.55) * speedMult; // 估算：重甲坦克变体
       ped.skinColor = '#495d52';
       ped.knockMult = 0.22;
       ped.attackDamage = 30;
-      ped.attackInterval = 1.30 * intervalScale;
+      ped.attackInterval = 1.30 * intervalMult;
       m.body.scale.set(1.38 * baseS, 1.32 * baseS, 1.38 * baseS);
       m.zEyeMat.color.set('#ff2b8a');
       m.bruteArmor.visible = true;
     } else if (variant === 'bomber') {
       ped.variantLabel = '毒爆体';
-      ped.maxHp = Math.round(110 * waveBoost * hpScale);
-      ped.zombieSpeed = (4.10 + rand() * 0.80) * waveSpeedMult * speedScale; // 估算：中高速逼近自爆
+      ped.maxHp = Math.round(110 * hpMult);
+      ped.zombieSpeed = (4.10 + rand() * 0.80) * speedMult; // 估算：中高速逼近自爆
       ped.skinColor = '#557e3f';
       ped.knockMult = 0.85;
       ped.attackDamage = 22;
-      ped.attackInterval = 0.98 * intervalScale;
+      ped.attackInterval = 0.98 * intervalMult;
       m.body.scale.set(1.08 * baseS, 1.02 * baseS, 1.08 * baseS);
       m.zEyeMat.color.set('#b6ff38');
       m.bomberSacs.visible = true;
     } else {
       ped.variantLabel = '普通感染者';
-      ped.maxHp = Math.round(115 * waveBoost * hpScale);
-      ped.zombieSpeed = (3.25 + rand() * 1.15) * waveSpeedMult * speedScale;
+      ped.maxHp = Math.round(115 * hpMult);
+      ped.zombieSpeed = (3.25 + rand() * 1.15) * speedMult;
       ped.skinColor = '#6b8a57';
       ped.knockMult = 0.92;
       ped.attackDamage = 15;
-      ped.attackInterval = 1.05 * intervalScale;
+      ped.attackInterval = 1.05 * intervalMult;
       m.body.scale.setScalar(baseS);
       m.zEyeMat.color.set('#ff3428');
     }
@@ -2616,7 +2826,7 @@ export function createCampusLife(parentGroup, data, pickables, bounds = null, br
     bomberPed.exploded = true;
     bomberPed.alive = false;
     bomberPed.hp = 0;
-    bomberPed.deadTimer = 1.4;
+    bomberPed.deadTimer = respawnDelayForCurrentTier();
     bomberPed.model.zombieBodyHit.visible = false;
     bomberPed.model.zombieHeadHit.visible = false;
     bomberPed.model.bomberSacs.visible = false;
@@ -2663,11 +2873,107 @@ export function createCampusLife(parentGroup, data, pickables, bounds = null, br
     }
   }
 
+  // 午夜初始分散：最远点采样把丧尸尽量均匀铺满全校道路（固定 NPC 岗位作为已占种子点）
+  function pickDispersedCampusSpots(count, seedPoints, excludeCenter, excludeRadius) {
+    if (count <= 0 || campusSpots.length === 0) return [];
+    let pool = campusSpots;
+    if (excludeCenter && excludeRadius > 0) {
+      const filtered = campusSpots.filter(([sx, sz]) => Math.hypot(sx - excludeCenter.x, sz - excludeCenter.z) >= excludeRadius);
+      if (filtered.length >= count) pool = filtered;
+    }
+    if (pool.length <= count) return pool.map(([x, z]) => [x, z]);
+    const minD = new Float64Array(pool.length);
+    let hasSeed = false;
+    for (let i = 0; i < pool.length; i += 1) {
+      let best = Infinity;
+      if (seedPoints && seedPoints.length > 0) {
+        for (const [px, pz] of seedPoints) {
+          const d = Math.hypot(pool[i][0] - px, pool[i][1] - pz);
+          if (d < best) best = d;
+        }
+        if (Number.isFinite(best)) hasSeed = true;
+      }
+      minD[i] = best;
+    }
+    const chosen = [];
+    if (!hasSeed) {
+      const startIdx = Math.floor(rand() * pool.length);
+      const [sx, sz] = pool[startIdx];
+      chosen.push([sx, sz]);
+      for (let i = 0; i < pool.length; i += 1) {
+        const d = Math.hypot(pool[i][0] - sx, pool[i][1] - sz);
+        if (d < minD[i]) minD[i] = d;
+      }
+    }
+    for (let k = chosen.length; k < count; k += 1) {
+      let bestIdx = -1;
+      let bestD = 0;
+      for (let i = 0; i < pool.length; i += 1) {
+        if (minD[i] > bestD) { bestD = minD[i]; bestIdx = i; }
+      }
+      if (bestIdx < 0) break;
+      const [cx, cz] = pool[bestIdx];
+      chosen.push([cx, cz]);
+      minD[bestIdx] = 0;
+      for (let i = 0; i < pool.length; i += 1) {
+        const d = Math.hypot(pool[i][0] - cx, pool[i][1] - cz);
+        if (d < minD[i]) minD[i] = d;
+      }
+    }
+    return chosen;
+  }
+
+  // 午夜丧尸在各自固定活动范围内游荡；被击退/引走后优先走回范围
+  function pickZombieRoamTarget(ped, pos) {
+    const hx = ped.roamHomeX;
+    const hz = ped.roamHomeZ;
+    const rr = ped.roamRadius || 10;
+    if (!Number.isFinite(hx) || !Number.isFinite(hz)) return pickWalkTarget(pos.x, pos.z, 8, 26);
+    if (Math.hypot(pos.x - hx, pos.z - hz) > rr * 0.85) {
+      const back = pickWalkTarget(hx, hz, 0, rr * 0.7, hx, hz, rr * 0.85);
+      return back || [hx, hz];
+    }
+    const next = pickWalkTarget(pos.x, pos.z, 2.5, 7.5, hx, hz, rr);
+    return next || pickWalkTarget(pos.x, pos.z, 2.5, 7.5, pos.x, pos.z, rr * 1.35);
+  }
+
   function respawnZombieNear(ped, playerPos, minDist = 20, maxDist = 52) {
     let rx = ped.isFixed ? ped.homeX : ped.model.root.position.x;
     let rz = ped.isFixed ? ped.homeZ : ped.model.root.position.z;
-    const anchor = !raidStealthMode && objectiveFocus && rand() < 0.68 ? objectiveFocus : playerPos;
-    if (campusSpots.length > 0) {
+    const homeX = ped.roamHomeX;
+    const homeZ = ped.roamHomeZ;
+    if (!raidStealthMode && Number.isFinite(homeX) && Number.isFinite(homeZ)) {
+      // 午夜：在各自固定活动范围内重生，不再刷到玩家/目标周围；避开玩家 12m 内（不贴脸刷出），
+      // 若整个活动范围都被玩家占住则暂不重生并 2.5s 后重试
+      const rr = ped.roamRadius || 10;
+      const safeDist = 12;
+      const farFromPlayer = (x, z) => !playerPos || Math.hypot(x - playerPos.x, z - playerPos.z) >= safeDist;
+      let spot = pickWalkTarget(homeX, homeZ, 0, rr * 0.8, homeX, homeZ, rr * 0.9);
+      if (spot && !farFromPlayer(spot[0], spot[1])) spot = null;
+      if (!spot && playerPos) {
+        for (let k = 0; k < 18 && !spot; k += 1) {
+          const ang = (k / 18) * Math.PI * 2 + rand() * 0.4;
+          const rad = rr * (0.35 + 0.55 * ((k % 4) / 3));
+          const cx = homeX + Math.cos(ang) * rad;
+          const cz = homeZ + Math.sin(ang) * rad;
+          if (!farFromPlayer(cx, cz)) continue;
+          if (!isWalkable(cx, cz, 1.1)) continue;
+          if (!isWalkable((cx + homeX) * 0.5, (cz + homeZ) * 0.5, 0.9)) continue;
+          spot = [cx, cz];
+        }
+      }
+      if (spot) {
+        rx = spot[0];
+        rz = spot[1];
+      } else if (farFromPlayer(homeX, homeZ)) {
+        rx = homeX;
+        rz = homeZ;
+      } else {
+        ped.deadTimer = 2.5;
+        return false;
+      }
+    } else if (campusSpots.length > 0) {
+      const anchor = !raidStealthMode && objectiveFocus && rand() < 0.68 ? objectiveFocus : playerPos;
       const candidates = anchor
         ? campusSpots.filter(([sx, sz]) => {
             const d = Math.hypot(sx - anchor.x, sz - anchor.z);
@@ -2691,9 +2997,46 @@ export function createCampusLife(parentGroup, data, pickables, bounds = null, br
     ped.attackCooldown = 0;
     ped.alertFocus = null;
     ped.alertTimer = 0;
+    ped.aggro = false;
+    ped.aggroTimer = 0;
+    ped.state = 'idle';
+    ped.stateTimer = 0.8 + rand() * 2.2;
+    ped.targetX = rx;
+    ped.targetZ = rz;
     applyZombieWakeVisuals(ped);
     ped.model.zombieBodyHit.visible = true;
     ped.model.zombieHeadHit.visible = true;
+  }
+
+  // 画质分级：中/低画质减少随机路人数量并关闭路人投影；末日模式期间保留全部路人充当丧尸池
+  function applyQualityVisibility() {
+    const castShadowOn = currentQualityTier === 'high';
+    const visibleLimit = currentQualityTier === 'low' ? 8 : currentQualityTier === 'medium' ? 12 : qualityPeds.length;
+    for (const ped of qualityPeds) {
+      const m = ped.model;
+      for (const mesh of m.shadowMeshes || []) mesh.castShadow = castShadowOn;
+      if (apocalypseMode) {
+        ped.qualityHidden = false;
+        continue;
+      }
+      const hide = ped.qualityRank >= visibleLimit;
+      ped.qualityHidden = hide;
+      if (hide) {
+        m.root.visible = false;
+        m.hitMesh.visible = false;
+        const idx = pickables.indexOf(m.hitMesh);
+        if (idx !== -1) pickables.splice(idx, 1);
+      } else {
+        m.root.visible = true;
+        m.hitMesh.visible = true;
+        if (!pickables.includes(m.hitMesh)) pickables.push(m.hitMesh);
+      }
+    }
+  }
+
+  function setQuality(tier) {
+    currentQualityTier = tier === 'low' || tier === 'medium' ? tier : 'high';
+    applyQualityVisibility();
   }
 
   function setApocalypseMode(enabled, playerPos = null, opts = {}) {
@@ -2718,12 +3061,56 @@ export function createCampusLife(parentGroup, data, pickables, bounds = null, br
     }
     for (const a of animals.values()) a.model.root.visible = !apocalypseMode;
 
-    const nearPlayerSpots = (apocalypseMode && !raidStealthMode && playerPos && campusSpots.length > 0)
-      ? campusSpots.filter(([sx, sz]) => {
-          const d = Math.hypot(sx - playerPos.x, sz - playerPos.z);
-          return d >= 22 && d <= 90;
-        })
-      : [];
+    // 午夜：所有丧尸尽量分散到全校道路，各自在固定小范围内游荡（不再围着玩家 22–90m 生成）
+    let midnightSpots = [];
+    if (apocalypseMode && !raidStealthMode && campusSpots.length > 0) {
+      const fixedHomes = [];
+      let movableCount = 0;
+      for (const ped of pedestrians.values()) {
+        if (ped.isBoss) continue;
+        if (ped.isFixed && Number.isFinite(ped.homeX) && Number.isFinite(ped.homeZ)) fixedHomes.push([ped.homeX, ped.homeZ]);
+        else movableCount += 1;
+      }
+      midnightSpots = pickDispersedCampusSpots(movableCount, fixedHomes, playerPos, 16);
+      // 保证主线阶段目标点附近有 1–2 只丧尸的固定活动点（目标点只吸引 30m 内），避免 holdout 完全空场
+      const stagePts = (data.fps配置?.阶段 || [])
+        .map((st) => st && st.pos)
+        .filter((p) => Array.isArray(p) && p.length >= 2);
+      if (stagePts.length > 0 && midnightSpots.length > 0) {
+        const usedIdx = new Set();
+        for (const [px, pz] of stagePts) {
+          let nearCount = 0;
+          for (const [hx, hz] of fixedHomes) if (Math.hypot(hx - px, hz - pz) <= MIDNIGHT_OBJECTIVE_RANGE) nearCount += 1;
+          for (const [sx, sz] of midnightSpots) if (Math.hypot(sx - px, sz - pz) <= MIDNIGHT_OBJECTIVE_RANGE) nearCount += 1;
+          let need = Math.max(0, 2 - nearCount);
+          while (need > 0) {
+            let farIdx = -1;
+            let farD = -1;
+            for (let i = 0; i < midnightSpots.length; i += 1) {
+              if (usedIdx.has(i)) continue;
+              const [sx, sz] = midnightSpots[i];
+              const dStage = Math.hypot(sx - px, sz - pz);
+              if (dStage <= MIDNIGHT_OBJECTIVE_RANGE) continue;
+              let keepForOther = false;
+              for (const [ox, oz] of stagePts) {
+                if (ox === px && oz === pz) continue;
+                if (Math.hypot(sx - ox, sz - oz) <= MIDNIGHT_OBJECTIVE_RANGE) { keepForOther = true; break; }
+              }
+              if (keepForOther) continue;
+              if (dStage > farD) { farD = dStage; farIdx = i; }
+            }
+            if (farIdx < 0) break;
+            const cand = pickWalkTarget(px, pz, 18, 26, px, pz, MIDNIGHT_OBJECTIVE_RANGE - 2);
+            if (!cand) break;
+            midnightSpots[farIdx] = [cand[0], cand[1]];
+            usedIdx.add(farIdx);
+            nearCount += 1;
+            need -= 1;
+          }
+        }
+      }
+    }
+    let midnightSpotIdx = 0;
 
     let activeIdx = 0;
     for (const ped of pedestrians.values()) {
@@ -2775,14 +3162,43 @@ export function createCampusLife(parentGroup, data, pickables, bounds = null, br
 
       if (apocalypseMode) {
         applyZombieVariant(ped, pickZombieVariant(ped.index));
-        m.shirtMat.color.set(m.origShirt).multiplyScalar(0.55);
-        if (!raidStealthMode && nearPlayerSpots.length >= 10) {
-          const pick = nearPlayerSpots[Math.floor(rand() * nearPlayerSpots.length)];
-          m.root.position.set(pick[0], getGroundY(pick[0], pick[1]), pick[1]);
+        if (m.shirtMat && m.origShirt) {
+          m.shirtMat.color.set(m.origShirt);
+          if (typeof m.shirtMat.color.multiplyScalar === 'function') m.shirtMat.color.multiplyScalar(0.55);
+        }
+        ped.aggro = false;
+        ped.aggroTimer = 0;
+        if (!raidStealthMode) {
+          let sx = m.root.position.x;
+          let sz = m.root.position.z;
+          if (ped.isFixed && Number.isFinite(ped.homeX) && Number.isFinite(ped.homeZ)) {
+            // 固定 NPC（教师等）午夜在自己的岗位附近活动
+            sx = ped.homeX;
+            sz = ped.homeZ;
+          } else if (midnightSpots.length > 0) {
+            const spot = midnightSpots[midnightSpotIdx % midnightSpots.length];
+            midnightSpotIdx += 1;
+            sx = spot[0];
+            sz = spot[1];
+          }
+          m.root.position.set(sx, getGroundY(sx, sz), sz);
+          m.root.rotation.y = rand() * Math.PI * 2;
+          ped.roamHomeX = sx;
+          ped.roamHomeZ = sz;
+          ped.roamRadius = ped.isFixed ? 8 + rand() * 4 : 9 + rand() * 5;
+          ped.state = 'idle';
+          ped.stateTimer = 0.8 + rand() * 2.8;
+          ped.targetX = sx;
+          ped.targetZ = sz;
         } else if (playerPos && Math.hypot(m.root.position.x - playerPos.x, m.root.position.z - playerPos.z) < 18) {
-          respawnZombieNear(ped, playerPos, raidStealthMode ? 36 : 22, raidStealthMode ? 80 : 62);
+          respawnZombieNear(ped, playerPos, 36, 80);
         }
       } else {
+        ped.aggro = false;
+        ped.aggroTimer = 0;
+        ped.roamHomeX = undefined;
+        ped.roamHomeZ = undefined;
+        ped.roamRadius = undefined;
         ped.variant = 'normal';
         ped.variantLabel = '校园路人';
         m.body.scale.setScalar(m.origScale);
@@ -2810,6 +3226,7 @@ export function createCampusLife(parentGroup, data, pickables, bounds = null, br
       }
       shockwaves.length = 0;
     }
+    applyQualityVisibility();
   }
 
   function damageZombie(pedId, dmg, knockDir, opts = {}) {
@@ -2817,6 +3234,9 @@ export function createCampusLife(parentGroup, data, pickables, bounds = null, br
     if (!ped || !ped.alive || !apocalypseMode) return { hit: false, killed: false };
     ped.hp -= dmg;
     ped.hitFlash = 0.14;
+    // 被击中后进入追击并短暂保持（远程命中也会朝玩家方向逼近）
+    ped.aggro = true;
+    ped.aggroTimer = Math.max(ped.aggroTimer || 0, 10);
     if (opts.slowSec) ped.slowTimer = Math.max(ped.slowTimer, opts.slowSec);
     ped.model.skinMat.color.set(opts.slowSec ? '#5ec8ff' : '#b83c35');
 
@@ -2829,7 +3249,7 @@ export function createCampusLife(parentGroup, data, pickables, bounds = null, br
     if (ped.hp <= 0) {
       ped.hp = 0;
       ped.alive = false;
-      ped.deadTimer = 1.4;
+      ped.deadTimer = respawnDelayForCurrentTier();
       ped.model.zombieBodyHit.visible = false;
       ped.model.zombieHeadHit.visible = false;
       ped.model.bruteArmor.visible = false;
@@ -4173,6 +4593,11 @@ export function createCampusLife(parentGroup, data, pickables, bounds = null, br
         continue;
       }
 
+      if (ped.qualityHidden && !apocalypseMode) {
+        model.root.visible = false;
+        continue;
+      }
+
       if (ped.dormant && apocalypseMode) {
         if (!apocalypsePaused && raidStealthMode && ped.raidRespawnTimer > 0) {
           ped.raidRespawnTimer -= stepDt;
@@ -4243,32 +4668,30 @@ export function createCampusLife(parentGroup, data, pickables, bounds = null, br
           model.bomberSacs.scale.setScalar(pulse);
         }
 
-        // 末日模式超距掉队丧尸动态拉回目标外围，避免大地图空场
-        if (!raidStealthMode && !ped.isBoss && campusSpots.length > 0) {
-          const pullAnchor = objectiveFocus || playerPos;
-          if (pullAnchor && Math.hypot(pos.x - pullAnchor.x, pos.z - pullAnchor.z) > 105) {
-            const nearSpots = campusSpots.filter(([sx, sz]) => {
-              const d = Math.hypot(sx - pullAnchor.x, sz - pullAnchor.z);
-              return d >= 24 && d <= 60;
-            });
-            const pool = nearSpots.length > 0 ? nearSpots : campusSpots;
-            const pick = pool[Math.floor(rand() * pool.length)];
-            pos.set(pick[0], getGroundY(pick[0], pick[1]), pick[1]);
-          }
-        }
-
         const speedFactor = (ped.slowTimer > 0 ? 0.45 : 1.0) * (raidStealthMode ? raidAggroSpeed : 1.0);
         const distP = playerPos ? Math.hypot(playerPos.x - pos.x, playerPos.z - pos.z) : Infinity;
         let chaseTarget = null;
-        if (lureFocus) {
+        if (lureFocus && (ped.isBoss || Math.hypot(lureFocus.x - pos.x, lureFocus.z - pos.z) <= MIDNIGHT_LURE_RANGE)) {
+          // 广播诱饵只吸引 40m 内的丧尸，避免全图丧尸被拖离各自活动范围
           chaseTarget = lureFocus;
-        } else if (raidStealthMode) {
-          if (ped.isBoss || distP <= raidDetectRange) chaseTarget = playerPos;
-          else if (ped.alertFocus && ped.alertTimer > 0) chaseTarget = ped.alertFocus;
-        } else if (ped.isBoss) {
-          chaseTarget = playerPos || objectiveFocus;
-        } else {
-          chaseTarget = objectiveFocus && (!playerPos || distP > 32) ? objectiveFocus : playerPos;
+        }
+        if (!chaseTarget) {
+          if (raidStealthMode) {
+            if (ped.isBoss || distP <= raidDetectRange) chaseTarget = playerPos;
+            else if (ped.alertFocus && ped.alertTimer > 0) chaseTarget = ped.alertFocus;
+          } else if (ped.isBoss) {
+            chaseTarget = playerPos || objectiveFocus;
+          } else {
+            // 午夜：各丧尸只在自己固定活动范围附近；玩家靠近 14m 内（或被击中）才主动追击，拉开 26m 解除
+            if (ped.aggroTimer > 0) ped.aggroTimer = Math.max(0, ped.aggroTimer - stepDt);
+            if (playerPos && distP <= MIDNIGHT_AGGRO_RANGE) ped.aggro = true;
+            else if (ped.aggro && ped.aggroTimer <= 0 && (!playerPos || distP > MIDNIGHT_AGGRO_LOSE_RANGE)) ped.aggro = false;
+            if (ped.aggro && playerPos) {
+              chaseTarget = playerPos;
+            } else if (objectiveFocus && Math.hypot(objectiveFocus.x - pos.x, objectiveFocus.z - pos.z) <= MIDNIGHT_OBJECTIVE_RANGE) {
+              chaseTarget = objectiveFocus;
+            }
+          }
         }
         const distTarget = chaseTarget ? Math.hypot(chaseTarget.x - pos.x, chaseTarget.z - pos.z) : Infinity;
 
@@ -4339,7 +4762,9 @@ export function createCampusLife(parentGroup, data, pickables, bounds = null, br
               }
             }
           } else if (ped.stateTimer <= 0) {
-            const next = pickWalkTarget(pos.x, pos.z, 8, 26);
+            const next = (apocalypseMode && !raidStealthMode && Number.isFinite(ped.roamHomeX))
+              ? pickZombieRoamTarget(ped, pos)
+              : pickWalkTarget(pos.x, pos.z, 8, 26);
             if (next) {
               ped.state = 'walk';
               ped.targetX = next[0];
@@ -4369,10 +4794,16 @@ export function createCampusLife(parentGroup, data, pickables, bounds = null, br
         model.rightLeg.rotation.x = 0;
         model.leftArm.rotation.x = 0;
         model.rightArm.rotation.x = 0;
-        if (ped.isFixed && playerPos) {
+        // 固定 NPC 在 12m 内、普通路人被选中后在 10m 内面向玩家；约 0.4 秒平滑转身（指数收敛，帧率无关）
+        if (playerPos) {
           const dx = playerPos.x - pos.x;
           const dz = playerPos.z - pos.z;
-          if (Math.hypot(dx, dz) < 12) model.root.rotation.y = Math.atan2(dx, dz);
+          const dist = Math.hypot(dx, dz);
+          const faceRange = ped.isFixed ? 12 : 10;
+          if (dist < faceRange && dist > 0.25) {
+            const turnAlpha = 1 - Math.exp(-stepDt * 9);
+            model.root.rotation.y = lerpAngle(model.root.rotation.y, Math.atan2(dx, dz), turnAlpha);
+          }
         }
       } else {
         model.rightArm.rotation.z = 0;
@@ -4431,6 +4862,29 @@ export function createCampusLife(parentGroup, data, pickables, bounds = null, br
       meta.center.z = pos.z;
     }
 
+    // 2.5 Quaternius 低模人物骨骼动画：复用既有路网/广场移动与丧尸追击结果，按逐帧真实位移在 Walk / Idle 间切换
+    for (const ped of glbPeds) {
+      const m = ped.model;
+      if (!m.glbMixer) continue;
+      if (!m.root.visible) {
+        ped.glbLastX = undefined;
+        continue;
+      }
+      if (apocalypseMode && apocalypsePaused) continue;
+      const pos = m.root.position;
+      let moveSpeed = 0;
+      if (ped.glbLastX !== undefined && stepDt > 0) {
+        const moved = Math.hypot(pos.x - ped.glbLastX, pos.z - ped.glbLastZ);
+        // 单帧位移 ≥2m 视为重生/传送/死亡倾倒，不计入步速
+        if (moved < 2.0) moveSpeed = moved / stepDt;
+      }
+      ped.glbLastX = pos.x;
+      ped.glbLastZ = pos.z;
+      const walking = ped.alive && moveSpeed > 0.18;
+      setPeoplePedMode(m, walking ? 'walk' : 'idle', walking ? moveSpeed / 1.32 : 1);
+      m.glbMixer.update(stepDt);
+    }
+
     // 3. 更新漂浮气泡、萌宠爱心粒子与毒爆冲击波动画
     for (let i = bubbles.length - 1; i >= 0; i -= 1) {
       const b = bubbles[i];
@@ -4484,6 +4938,10 @@ export function createCampusLife(parentGroup, data, pickables, bounds = null, br
     pedestrians,
     zombieHitMeshes,
     isWalkable,
+    isInsideCampus,
+    addSolidCircles,
+    setSolidCircles,
+    removeSolidCircles,
     getGroundY,
     findSafeSpot,
     lureZombiesTo,
@@ -4494,6 +4952,8 @@ export function createCampusLife(parentGroup, data, pickables, bounds = null, br
     getBossState,
     setFocusedEntity,
     setTimeOfDay,
+    setSeason,
+    setWeather,
     setApocalypseModifiers,
     setCatCombatBoost,
     setQuestTargetPos,
@@ -4503,12 +4963,14 @@ export function createCampusLife(parentGroup, data, pickables, bounds = null, br
     setOnZombieBlast,
     setOnCatAttackZombie,
     setApocalypseMode,
+    setQuality,
     setRaidMode: setApocalypseMode,
     setRaidAggroBoost,
     emitNoise,
     spawnRaidAmbush,
     setApocalypsePaused,
     setApocalypseWave,
+    refreshApocalypseForTier,
     setObjectiveFocus,
     damageZombie,
     getAliveZombieCount,

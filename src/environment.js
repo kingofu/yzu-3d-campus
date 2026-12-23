@@ -32,10 +32,12 @@ import {
 import { ringBounds, ringCenter } from './data.js';
 import { SCENIC_WALK_VIEWS } from './config.js';
 import { GLOBAL_SNOW_UNIFORM, applyRoofSnow } from './hero-helpers.js';
+import { createSnowfallSystem } from './snowfall.js';
 import { createCampusAtmosphere } from './atmosphere.js';
 import RBush from '../vendor/rbush.js';
 import { Water } from '../vendor/objects/Water.js';
 import { mergeGeometries } from '../vendor/utils/BufferGeometryUtils.js';
+import { yieldFrame } from './frame-yield.js';
 
 let cachedNeutralRoughnessMap = null;
 function getNeutralRoughnessMap() {
@@ -187,20 +189,93 @@ function mergeSimpleGeometries(rawGeos) {
   return merged;
 }
 
+// 跨校区共享的环境 uniform 与材质缓存：
+// 切校区时旧场景材质会被 dispose，共享材质（userData.shared）不被释放，其贴图与已编译着色器程序可跨校区复用。
+const SHARED_ENV_UNIFORMS = {
+  uTime: { value: 0 },
+  uSunDir: { value: new THREE.Vector3(290, 295, 210).normalize() },
+  uBacklightColor: { value: new THREE.Color('#24300d') },
+  uCloudShadow: { value: 0.11 },
+  uHorizonBlend: { value: new THREE.Color('#dce9ee') },
+  uSnowBlend: { value: 0.0 },
+};
+const SHARED_WATER_UNIFORMS = {
+  uTime: SHARED_ENV_UNIFORMS.uTime,
+  uShallowColor: { value: new THREE.Color('#58866c') },
+  uDeepColor: { value: new THREE.Color('#244b48') },
+  uSkyTop: { value: new THREE.Color('#2e72bd') },
+  uSkyMid: { value: new THREE.Color('#86bee6') },
+  uSkyHorizon: { value: new THREE.Color('#eef2ea') },
+  uSunDir: SHARED_ENV_UNIFORMS.uSunDir,
+  uSunColor: { value: new THREE.Color('#fff0d0') },
+  uRain: { value: 0.0 },
+};
+const sharedEnvMatCache = new Map();
+function getSharedEnvMat(key, factory) {
+  if (sharedEnvMatCache.has(key)) return sharedEnvMatCache.get(key);
+  const mat = factory();
+  if (!mat.userData) mat.userData = {};
+  mat.userData.shared = true;
+  sharedEnvMatCache.set(key, mat);
+  return mat;
+}
+function resetSharedEnvUniforms() {
+  const e = SHARED_ENV_UNIFORMS;
+  e.uTime.value = 0;
+  e.uSunDir.value.set(290, 295, 210).normalize();
+  e.uBacklightColor.value.set('#24300d');
+  e.uCloudShadow.value = 0.11;
+  e.uHorizonBlend.value.set('#dce9ee');
+  e.uSnowBlend.value = 0.0;
+  const w = SHARED_WATER_UNIFORMS;
+  w.uShallowColor.value.set('#58866c');
+  w.uDeepColor.value.set('#244b48');
+  w.uSkyTop.value.set('#2e72bd');
+  w.uSkyMid.value.set('#86bee6');
+  w.uSkyHorizon.value.set('#eef2ea');
+  w.uSunColor.value.set('#fff0d0');
+  w.uRain.value = 0.0;
+}
+
 // 为大地/草坪注入飘动云影、大尺度有机草斑与远景无摩尔纹雾化过渡
+function updateGroundFadeUniforms(material, cx, cz, fadeStart, fadeEnd) {
+  if (!material.userData.groundFade) {
+    material.userData.groundFade = {
+      center: { value: new THREE.Vector2(cx, cz) },
+      start: { value: fadeStart },
+      end: { value: fadeEnd },
+    };
+  } else {
+    material.userData.groundFade.center.value.set(cx, cz);
+    material.userData.groundFade.start.value = fadeStart;
+    material.userData.groundFade.end.value = fadeEnd;
+  }
+}
 function applyGroundAtmosphere(material, envUniforms, { isOuter = false, cx = 0, cz = 0, fadeStart = 420, fadeEnd = 1050 } = {}) {
+  if (isOuter) updateGroundFadeUniforms(material, cx, cz, fadeStart, fadeEnd);
   material.onBeforeCompile = (shader) => {
     shader.uniforms.uEnvTime = envUniforms.uTime;
     shader.uniforms.uCloudShadow = envUniforms.uCloudShadow;
     shader.uniforms.uHorizonBlend = envUniforms.uHorizonBlend;
     shader.uniforms.uSnowBlend = envUniforms.uSnowBlend;
+    if (isOuter && material.userData.groundFade) {
+      shader.uniforms.uOuterFadeCenter = material.userData.groundFade.center;
+      shader.uniforms.uOuterFadeStart = material.userData.groundFade.start;
+      shader.uniforms.uOuterFadeEnd = material.userData.groundFade.end;
+    }
     shader.vertexShader = shader.vertexShader
       .replace('#include <common>', '#include <common>\nvarying vec3 vGroundWorld;')
       .replace('#include <worldpos_vertex>', '#include <worldpos_vertex>\nvGroundWorld = (modelMatrix * vec4(transformed, 1.0)).xyz;');
+    const outerFadeDecl = isOuter
+      ? `
+        uniform vec2 uOuterFadeCenter;
+        uniform float uOuterFadeStart;
+        uniform float uOuterFadeEnd;`
+      : '';
     const outerFadeGlsl = isOuter
       ? `
-        float distOut = length(vGroundWorld.xz - vec2(${cx.toFixed(1)}, ${cz.toFixed(1)}));
-        float outFade = smoothstep(${fadeStart.toFixed(1)}, ${fadeEnd.toFixed(1)}, distOut);
+        float distOut = length(vGroundWorld.xz - uOuterFadeCenter);
+        float outFade = smoothstep(uOuterFadeStart, uOuterFadeEnd, distOut);
         diffuseColor.rgb = mix(diffuseColor.rgb, uHorizonBlend, outFade * 0.78);
       `
       : '';
@@ -212,7 +287,7 @@ function applyGroundAtmosphere(material, envUniforms, { isOuter = false, cx = 0,
         uniform float uCloudShadow;
         uniform vec3 uHorizonBlend;
         uniform float uSnowBlend;
-        varying vec3 vGroundWorld;`
+        varying vec3 vGroundWorld;${outerFadeDecl}`
       )
       .replace(
         '#include <color_fragment>',
@@ -248,21 +323,16 @@ function addTerrainAndBoundary(group, data, bounds, envUniforms) {
   const outerSpan = Math.max(bounds.width, bounds.depth);
   const outerGeo = new THREE.PlaneGeometry(bounds.width + 2200, bounds.depth + 2200);
   outerGeo.rotateX(-Math.PI / 2);
-  const outerMat = applyGroundAtmosphere(
+  const outerMat = getSharedEnvMat('terrain_outer', () => applyGroundAtmosphere(
     new THREE.MeshStandardMaterial({
       color: '#a9bc9b',
       roughness: 0.96,
       metalness: 0.0,
     }),
     envUniforms,
-    {
-      isOuter: true,
-      cx: bounds.cx,
-      cz: bounds.cz,
-      fadeStart: outerSpan * 0.52,
-      fadeEnd: outerSpan * 1.35 + 480,
-    }
-  );
+    { isOuter: true }
+  ));
+  updateGroundFadeUniforms(outerMat, bounds.cx, bounds.cz, outerSpan * 0.52, outerSpan * 1.35 + 480);
   const outerMesh = new THREE.Mesh(outerGeo, outerMat);
   outerMesh.position.set(bounds.cx, -0.14, bounds.cz);
   outerMesh.receiveShadow = true;
@@ -284,7 +354,7 @@ function addTerrainAndBoundary(group, data, bounds, envUniforms) {
       cUv.setXY(i, cPos.getX(i) / (36 * 28), cPos.getZ(i) / (36 * 28));
     }
     cUv.needsUpdate = true;
-    const campusMat = applyGroundAtmosphere(
+    const campusMat = getSharedEnvMat('terrain_campus', () => applyGroundAtmosphere(
       new THREE.MeshStandardMaterial({
         map: getGroundTexture(),
         bumpMap: getGroundBumpMap(),
@@ -294,7 +364,7 @@ function addTerrainAndBoundary(group, data, bounds, envUniforms) {
       }),
       envUniforms,
       { isOuter: false }
-    );
+    ));
     const campusMesh = new THREE.Mesh(campusGeo, campusMat);
     campusMesh.position.y = 0.0;
     campusMesh.receiveShadow = true;
@@ -339,7 +409,7 @@ function addTerrainAndBoundary(group, data, bounds, envUniforms) {
     const cCol = new THREE.Color();
     if (cityBlocks.length > 0) {
       const blockGeo = new THREE.BoxGeometry(1, 1, 1);
-      const blockMat = new THREE.MeshStandardMaterial({ roughness: 0.94, metalness: 0.02 });
+      const blockMat = getSharedEnvMat('terrain_city_block', () => new THREE.MeshStandardMaterial({ roughness: 0.94, metalness: 0.02 }));
       const blockInst = new THREE.InstancedMesh(blockGeo, blockMat, cityBlocks.length);
       const blockPalette = ['#c5ccd2', '#ced2cc', '#bcc4cb', '#d4d0c8', '#b5bec6'];
       cityBlocks.forEach((b, idx) => {
@@ -359,10 +429,10 @@ function addTerrainAndBoundary(group, data, bounds, envUniforms) {
     if (outerGroves.length > 0) {
       const gTrunkGeo = new THREE.CylinderGeometry(0.28, 0.42, 3.2, 5);
       gTrunkGeo.translate(0, 1.5, 0);
-      const gTrunkMat = new THREE.MeshStandardMaterial({ color: '#5c4c3f', roughness: 0.96 });
+      const gTrunkMat = getSharedEnvMat('terrain_grove_trunk', () => new THREE.MeshStandardMaterial({ color: '#5c4c3f', roughness: 0.96 }));
       const gTrunkInst = new THREE.InstancedMesh(gTrunkGeo, gTrunkMat, outerGroves.length);
       const gGeo = new THREE.IcosahedronGeometry(1, 1);
-      const gMat = new THREE.MeshStandardMaterial({ roughness: 0.94, metalness: 0.0 });
+      const gMat = getSharedEnvMat('terrain_grove_crown', () => new THREE.MeshStandardMaterial({ roughness: 0.94, metalness: 0.0 }));
       const gInst = new THREE.InstancedMesh(gGeo, gMat, outerGroves.length);
       const gPal = ['#5d8458', '#688e60', '#51764f', '#729466'];
       outerGroves.forEach((g, idx) => {
@@ -406,23 +476,23 @@ function addTerrainAndBoundary(group, data, bounds, envUniforms) {
       }
     }
     hillGeo.computeVertexNormals();
-    hillMat = new THREE.MeshBasicMaterial({
+    hillMat = getSharedEnvMat('terrain_hill', () => new THREE.MeshBasicMaterial({
       color: '#9db4bd',
       side: THREE.BackSide,
       transparent: true,
       opacity: 0.42,
       fog: true,
       depthWrite: false,
-    });
+    }));
     const hillMesh = new THREE.Mesh(hillGeo, hillMat);
     hillMesh.position.set(bounds.cx, 0, bounds.cz);
     group.add(hillMesh);
 
     // 校园边界绿篱与东侧白墙黛瓦景墙：使用 InstancedMesh 合批渲染并避让校门豁口
-    const hedgeMat = new THREE.MeshStandardMaterial({ color: '#4d7c58', roughness: 0.92 });
+    const hedgeMat = getSharedEnvMat('terrain_hedge', () => new THREE.MeshStandardMaterial({ color: '#4d7c58', roughness: 0.92 }));
     hedgeMats.push(hedgeMat);
-    const eastWallMat = new THREE.MeshStandardMaterial({ color: '#f0eee8', roughness: 0.84 });
-    const tileCapMat = new THREE.MeshStandardMaterial({ color: '#333b42', roughness: 0.78 });
+    const eastWallMat = getSharedEnvMat('terrain_east_wall', () => new THREE.MeshStandardMaterial({ color: '#f0eee8', roughness: 0.84 }));
+    const tileCapMat = getSharedEnvMat('terrain_east_wall_tile', () => new THREE.MeshStandardMaterial({ color: '#333b42', roughness: 0.78 }));
     const hedgeSegs = [];
     const eastSegs = [];
     const ring = item.轮廓;
@@ -504,14 +574,14 @@ function addPlazasAndGreens(group, data, wettableList = null, envUniforms = null
   const lawnTex = getLawnTexture();
   const lotTex = getRoadTexture('secondary');
   const lotBump = getRoadBumpMap('secondary');
-  const sharedPlazaMat = new THREE.MeshStandardMaterial({
-    map: plazaTex,
-    bumpMap: plazaPbr.bumpMap,
+  const sharedPlazaMat = getSharedEnvMat('plaza_shared', () => new THREE.MeshStandardMaterial({
+    map: getPlazaTexture(),
+    bumpMap: getPlazaPBRMaps().bumpMap,
     bumpScale: 0.045,
-    roughnessMap: plazaPbr.roughnessMap,
+    roughnessMap: getPlazaPBRMaps().roughnessMap,
     roughness: 0.9,
     envMapIntensity: 0.6,
-  });
+  }));
   if (wettableList) {
     wettableList.push({
       mat: sharedPlazaMat,
@@ -549,14 +619,17 @@ function addPlazasAndGreens(group, data, wettableList = null, envUniforms = null
       uv.setXY(i, pos.getX(i) / 14, pos.getZ(i) / 14);
     }
     uv.needsUpdate = true;
-    const gMat = new THREE.MeshStandardMaterial({
-      map: lawnTex,
-      bumpMap: getGroundBumpMap(),
-      bumpScale: 0.028,
-      color: isForest ? '#94b885' : '#a9ca97',
-      roughness: 0.95,
+    const gMat = getSharedEnvMat(isForest ? 'plaza_lawn_forest' : 'plaza_lawn', () => {
+      const m = new THREE.MeshStandardMaterial({
+        map: getLawnTexture(),
+        bumpMap: getGroundBumpMap(),
+        bumpScale: 0.028,
+        color: isForest ? '#94b885' : '#a9ca97',
+        roughness: 0.95,
+      });
+      if (envUniforms) applyGroundAtmosphere(m, envUniforms, { isOuter: false });
+      return m;
     });
-    if (envUniforms) applyGroundAtmosphere(gMat, envUniforms, { isOuter: false });
     lawnMats.push({ mat: gMat, isForest });
     const mesh = new THREE.Mesh(geo, gMat);
     mesh.position.y = 0.048;
@@ -576,15 +649,15 @@ function addPlazasAndGreens(group, data, wettableList = null, envUniforms = null
     padGeo.rotateX(-Math.PI / 2);
     scalePlaneUV(padGeo, pw / 8, pd / 12);
     const neutralRough = getNeutralRoughnessMap();
-    const padMat = new THREE.MeshStandardMaterial({
-      map: lotTex,
-      bumpMap: lotBump,
-      roughnessMap: neutralRough,
+    const padMat = getSharedEnvMat('parking_pad', () => new THREE.MeshStandardMaterial({
+      map: getRoadTexture('secondary'),
+      bumpMap: getRoadBumpMap('secondary'),
+      roughnessMap: getNeutralRoughnessMap(),
       bumpScale: 0.04,
       color: '#dfe2e4',
       roughness: 0.88,
       envMapIntensity: 0.55,
-    });
+    }));
     const padMesh = new THREE.Mesh(padGeo, padMat);
     if (wettableList) {
       wettableList.push({
@@ -600,7 +673,7 @@ function addPlazasAndGreens(group, data, wettableList = null, envUniforms = null
     padMesh.receiveShadow = true;
     padGroup.add(padMesh);
     if (lotItem.划线) {
-      const lineMat = new THREE.MeshBasicMaterial({ color: '#f4f6f7', transparent: true, opacity: 0.8 });
+      const lineMat = getSharedEnvMat('parking_line', () => new THREE.MeshBasicMaterial({ color: '#f4f6f7', transparent: true, opacity: 0.8 }));
       for (let sx = -pw * 0.4; sx <= pw * 0.4; sx += 5.0) {
         const tick = new THREE.Mesh(new THREE.PlaneGeometry(0.16, Math.min(4.2, pd * 0.35)), lineMat);
         tick.rotation.x = -Math.PI / 2;
@@ -612,10 +685,13 @@ function addPlazasAndGreens(group, data, wettableList = null, envUniforms = null
   }
 
   // 数据驱动对称中轴迎宾广场
-  const kerbMat = new THREE.MeshStandardMaterial({ color: '#e8e5dc', roughness: 0.75 });
-  const lawnMat = new THREE.MeshStandardMaterial({ map: lawnTex, color: '#cfe4bf', roughness: 0.92 });
-  if (envUniforms) applyGroundAtmosphere(lawnMat, envUniforms, { isOuter: false });
-  const lawnSideMat = new THREE.MeshStandardMaterial({ color: '#5b944c', roughness: 0.92 });
+  const kerbMat = getSharedEnvMat('axis_kerb', () => new THREE.MeshStandardMaterial({ color: '#e8e5dc', roughness: 0.75 }));
+  const lawnMat = getSharedEnvMat('axis_lawn', () => {
+    const m = new THREE.MeshStandardMaterial({ map: getLawnTexture(), color: '#cfe4bf', roughness: 0.92 });
+    if (envUniforms) applyGroundAtmosphere(m, envUniforms, { isOuter: false });
+    return m;
+  });
+  const lawnSideMat = getSharedEnvMat('axis_lawn_side', () => new THREE.MeshStandardMaterial({ color: '#5b944c', roughness: 0.92 }));
   const plazaMat = sharedPlazaMat;
 
   for (const ax of data.中轴广场 || []) {
@@ -663,9 +739,9 @@ function addPlazasAndGreens(group, data, wettableList = null, envUniforms = null
   }
 
   // 数据驱动紫藤/木质花架长廊（共享模板几何体降低 GPU 开销）
-  const timberMat = new THREE.MeshStandardMaterial({ color: '#6b4c3b', roughness: 0.82 });
-  const wisteriaMat = new THREE.MeshStandardMaterial({ color: '#8e6bb5', roughness: 0.85 });
-  const vineLeafMat = new THREE.MeshStandardMaterial({ color: '#4c864e', roughness: 0.88 });
+  const timberMat = getSharedEnvMat('pergola_timber', () => new THREE.MeshStandardMaterial({ color: '#6b4c3b', roughness: 0.82 }));
+  const wisteriaMat = getSharedEnvMat('pergola_wisteria', () => new THREE.MeshStandardMaterial({ color: '#8e6bb5', roughness: 0.85 }));
+  const vineLeafMat = getSharedEnvMat('pergola_vine', () => new THREE.MeshStandardMaterial({ color: '#4c864e', roughness: 0.88 }));
   const pergPostGeo = new THREE.BoxGeometry(0.24, 3.2, 0.24);
   const pergCrossGeo = new THREE.BoxGeometry(4.4, 0.2, 0.22);
   const pergCanopyGeo = new THREE.BoxGeometry(4.2, 0.45, 3.8);
@@ -712,11 +788,11 @@ function addPlazasAndGreens(group, data, wettableList = null, envUniforms = null
 
 // 2.5 地下停车场出入口（严格按官方 GIS 轮廓在 008教学楼东侧与西北侧还原浅蓝弧形玻璃雨棚与下沉通道，绝不放车辆）
 function addUndergroundGarages(group, data, pickables) {
-  const concreteMat = new THREE.MeshStandardMaterial({ color: '#c6c9cb', roughness: 0.85 });
-  const rampMat = new THREE.MeshStandardMaterial({ color: '#4c5258', roughness: 0.92 });
-  const darkTunnelMat = new THREE.MeshStandardMaterial({ color: '#1b2024', roughness: 0.95 });
-  const steelMat = new THREE.MeshStandardMaterial({ color: '#e8eef2', roughness: 0.35, metalness: 0.55 });
-  const glassCanopyMat = new THREE.MeshPhysicalMaterial({
+  const concreteMat = getSharedEnvMat('garage_concrete', () => new THREE.MeshStandardMaterial({ color: '#c6c9cb', roughness: 0.85 }));
+  const rampMat = getSharedEnvMat('garage_ramp', () => new THREE.MeshStandardMaterial({ color: '#4c5258', roughness: 0.92 }));
+  const darkTunnelMat = getSharedEnvMat('garage_tunnel', () => new THREE.MeshStandardMaterial({ color: '#1b2024', roughness: 0.95 }));
+  const steelMat = getSharedEnvMat('garage_steel', () => new THREE.MeshStandardMaterial({ color: '#e8eef2', roughness: 0.35, metalness: 0.55 }));
+  const glassCanopyMat = getSharedEnvMat('garage_glass', () => new THREE.MeshPhysicalMaterial({
     color: '#7cd0e8',
     emissive: '#22657a',
     emissiveIntensity: 0.16,
@@ -725,7 +801,7 @@ function addUndergroundGarages(group, data, pickables) {
     transparent: true,
     opacity: 0.78,
     side: THREE.DoubleSide,
-  });
+  }));
 
   for (const garage of data.地下车库出入口 || []) {
     const ring = garage.轮廓;
@@ -927,13 +1003,21 @@ function addRoads(group, data, wettableList = null) {
   const asphaltBump = getRoadBumpMap('main');
   const footBump = getRoadBumpMap('footway');
   const neutralRough = getNeutralRoughnessMap();
+  const makeRoadMat = (kind, bump) => getSharedEnvMat(`road_${kind}`, () => new THREE.MeshStandardMaterial({
+    map: getRoadTexture(kind),
+    bumpMap: bump,
+    roughnessMap: getNeutralRoughnessMap(),
+    bumpScale: kind === 'footway' ? 0.04 : 0.045,
+    roughness: 0.9,
+    envMapIntensity: 0.55,
+  }));
   const roadMats = {
-    city: new THREE.MeshStandardMaterial({ map: getRoadTexture('city'), bumpMap: asphaltBump, roughnessMap: neutralRough, bumpScale: 0.045, roughness: 0.9, envMapIntensity: 0.55 }),
-    main: new THREE.MeshStandardMaterial({ map: getRoadTexture('main'), bumpMap: asphaltBump, roughnessMap: neutralRough, bumpScale: 0.045, roughness: 0.9, envMapIntensity: 0.55 }),
-    secondary: new THREE.MeshStandardMaterial({ map: getRoadTexture('secondary'), bumpMap: asphaltBump, roughnessMap: neutralRough, bumpScale: 0.045, roughness: 0.9, envMapIntensity: 0.55 }),
-    footway: new THREE.MeshStandardMaterial({ map: getRoadTexture('footway'), bumpMap: footBump, roughnessMap: neutralRough, bumpScale: 0.04, roughness: 0.9, envMapIntensity: 0.55 }),
-    junction: new THREE.MeshStandardMaterial({ map: getRoadTexture('junction'), bumpMap: asphaltBump, roughnessMap: neutralRough, bumpScale: 0.045, roughness: 0.9, envMapIntensity: 0.55 }),
-    city_junction: new THREE.MeshStandardMaterial({ map: getRoadTexture('city_junction'), bumpMap: asphaltBump, roughnessMap: neutralRough, bumpScale: 0.045, roughness: 0.9, envMapIntensity: 0.55 }),
+    city: makeRoadMat('city', asphaltBump),
+    main: makeRoadMat('main', asphaltBump),
+    secondary: makeRoadMat('secondary', asphaltBump),
+    footway: makeRoadMat('footway', footBump),
+    junction: makeRoadMat('junction', asphaltBump),
+    city_junction: makeRoadMat('city_junction', asphaltBump),
   };
   if (wettableList) {
     for (const [k, mat] of Object.entries(roadMats)) {
@@ -1123,7 +1207,7 @@ function addRoads(group, data, wettableList = null) {
   if (curbBlocks.length > 0) {
     // 估算：0.22m 宽 × 0.22m 总高花岗岩路缘石，下端自然嵌地、上端高出沥青路面约 9.5cm
     const curbGeo = new THREE.BoxGeometry(0.22, 0.22, 1.0);
-    const curbMat = new THREE.MeshStandardMaterial({ color: '#ffffff', roughness: 0.78, metalness: 0.04 });
+    const curbMat = getSharedEnvMat('road_curb', () => new THREE.MeshStandardMaterial({ color: '#ffffff', roughness: 0.78, metalness: 0.04 }));
     const curbInst = new THREE.InstancedMesh(curbGeo, curbMat, curbBlocks.length);
     curbInst.castShadow = true;
     curbInst.receiveShadow = true;
@@ -1378,50 +1462,50 @@ function addRoadWaterBridges(roadGroup, data, builtRoads, roadMats, wettableList
   const stoneTex = getStoneTexture();
   const stoneBump = getStoneBumpMap();
   const bridgeNeutralRough = getNeutralRoughnessMap();
-  const sidewalkMat = new THREE.MeshStandardMaterial({
+  const sidewalkMat = getSharedEnvMat('bridge_sidewalk', () => new THREE.MeshStandardMaterial({
     color: '#e2dcd0',
-    map: stoneTex,
-    bumpMap: stoneBump,
-    roughnessMap: bridgeNeutralRough,
+    map: getStoneTexture('#b4aea4'),
+    bumpMap: getStoneBumpMap(),
+    roughnessMap: getNeutralRoughnessMap(),
     bumpScale: 0.025,
     roughness: 0.82,
     envMapIntensity: 0.55,
-  });
-  const archBodyMat = new THREE.MeshStandardMaterial({
+  }));
+  const archBodyMat = getSharedEnvMat('bridge_arch_body', () => new THREE.MeshStandardMaterial({
     color: '#cbc4b6',
-    map: stoneTex,
-    bumpMap: stoneBump,
+    map: getStoneTexture('#b4aea4'),
+    bumpMap: getStoneBumpMap(),
     bumpScale: 0.03,
     roughness: 0.86,
-  });
-  const abutmentMat = new THREE.MeshStandardMaterial({
+  }));
+  const abutmentMat = getSharedEnvMat('bridge_abutment', () => new THREE.MeshStandardMaterial({
     color: '#9c968a',
-    map: stoneTex,
-    bumpMap: stoneBump,
+    map: getStoneTexture('#b4aea4'),
+    bumpMap: getStoneBumpMap(),
     bumpScale: 0.035,
     roughness: 0.9,
-  });
-  const railStoneMat = new THREE.MeshStandardMaterial({
+  }));
+  const railStoneMat = getSharedEnvMat('bridge_rail_stone', () => new THREE.MeshStandardMaterial({
     color: '#ece7dc',
     roughness: 0.76,
     metalness: 0.02,
-  });
-  const railCapMat = new THREE.MeshStandardMaterial({
+  }));
+  const railCapMat = getSharedEnvMat('bridge_rail_cap', () => new THREE.MeshStandardMaterial({
     color: '#f5f1e7',
     roughness: 0.68,
     metalness: 0.03,
-  });
-  const bronzeMat = new THREE.MeshStandardMaterial({
+  }));
+  const bronzeMat = getSharedEnvMat('bridge_bronze', () => new THREE.MeshStandardMaterial({
     color: '#2d3338',
     roughness: 0.44,
     metalness: 0.55,
-  });
-  const lampGlowMat = new THREE.MeshStandardMaterial({
+  }));
+  const lampGlowMat = getSharedEnvMat('bridge_lamp_glow', () => new THREE.MeshStandardMaterial({
     color: '#fff7e6',
     emissive: '#ffbd66',
     emissiveIntensity: 0.06,
     roughness: 0.25,
-  });
+  }));
   bridgeLampMats.push(lampGlowMat);
   if (wettableList) {
     wettableList.push({
@@ -1731,10 +1815,10 @@ function createWaterRippleBumpMap() {
 
 // 4. 水系 + 原生 PBR 镜面清澈碧水（承接 PMREM 天空倒影、动态微浪与建筑真阴影）+ 荷花荷叶与滨水芦苇 + 江南飞檐亭
 function addWatersAndPavilion(group, data, pickables, waterUniforms, foliageWindUniform, bridges = []) {
-  const rimMat = new THREE.MeshStandardMaterial({ color: '#bfb7a4', roughness: 0.86 });
-  const outerBrickMat = new THREE.MeshStandardMaterial({ color: '#5c6268', roughness: 0.9 });
-  const outerCopingMat = new THREE.MeshStandardMaterial({ color: '#c2b294', roughness: 0.82 });
-  const bedMat = new THREE.MeshStandardMaterial({ color: '#1b4e60', roughness: 0.96 });
+  const rimMat = getSharedEnvMat('water_rim', () => new THREE.MeshStandardMaterial({ color: '#bfb7a4', roughness: 0.86 }));
+  const outerBrickMat = getSharedEnvMat('water_outer_brick', () => new THREE.MeshStandardMaterial({ color: '#5c6268', roughness: 0.9 }));
+  const outerCopingMat = getSharedEnvMat('water_outer_coping', () => new THREE.MeshStandardMaterial({ color: '#c2b294', roughness: 0.82 }));
+  const bedMat = getSharedEnvMat('water_bed', () => new THREE.MeshStandardMaterial({ color: '#1b4e60', roughness: 0.96 }));
   const rippleBump = createWaterRippleBumpMap();
   const lakeMaterials = [];
 
@@ -1745,7 +1829,8 @@ function addWatersAndPavilion(group, data, pickables, waterUniforms, foliageWind
   let reedInst = null;
   const lotusPadInsts = [];
   const lotusFlowerInsts = [];
-  // 全校区全部水体（内湖、荷塘、连通水系与外护校河）合并为单一 Water.js 实时平面倒影网格（每帧仅 1 次反射 Pass）
+  // 高画质平面倒影：仅内湖、荷塘、连通水系合并为单一 Water.js 实时倒影网格；
+  // 外护校河（outer_river）不参与平面倒影，单独使用普通水面材质（省填充率且避免大范围平面倒影失真）
   const allWaters = (data.水系 || []).filter((w) => w.轮廓 && w.轮廓.length >= 3);
   const hasInnerWater = allWaters.some((w) => w.类型 !== 'outer_river');
   const planarBaseY = hasInnerWater ? 0.425 : 0.295;
@@ -1911,13 +1996,14 @@ function addWatersAndPavilion(group, data, pickables, waterUniforms, foliageWind
     pickables.push(surfaceMesh);
     group.add(surfaceMesh);
 
+    surfaceMesh.userData.isOuterRiver = isOuter;
     if (water.轮廓 && water.轮廓.length >= 3) {
       fallbackMeshes.push(surfaceMesh);
-      const planarPart = new THREE.ShapeGeometry(smoothShape, 18);
-      if (hasInnerWater && isOuter) {
-        planarPart.translate(0, 0, -0.13);
+      // 外护校河不并入平面倒影网格；只有内湖水系（无 outer_river）时才创建 Water 反射对象
+      if (!isOuter) {
+        const planarPart = new THREE.ShapeGeometry(smoothShape, 18);
+        planarGeos.push(planarPart);
       }
-      planarGeos.push(planarPart);
     }
 
     // 沿水岸按每 ~14m 细分采集滨水芦苇与菖蒲点位（大湖长边同样呈现丰盈岸畔水草层次）
@@ -1967,6 +2053,8 @@ function addWatersAndPavilion(group, data, pickables, waterUniforms, foliageWind
       if (heroWater.material?.uniforms?.size) heroWater.material.uniforms.size.value = 1.6;
       heroWater.rotation.x = -Math.PI / 2;
       heroWater.position.y = planarBaseY;
+      // 高画质水面平面倒影隔帧更新（每 2 帧重绘 1 次反射 Pass），反射纹理与矩阵保持一致，避免每帧整场景倒影填充
+      heroWater.userData.reflectionInterval = 2;
       group.add(heroWater);
       heroWaterCtrl = { heroWater, fallbackMeshes };
       for (const fm of fallbackMeshes) fm.visible = false;
@@ -1986,23 +2074,26 @@ function addWatersAndPavilion(group, data, pickables, waterUniforms, foliageWind
       bladeGeos.push(g);
     }
     const reedGeo = mergeSimpleGeometries(bladeGeos);
-    const reedMat = new THREE.MeshStandardMaterial({ color: '#5c8a3e', roughness: 0.88 });
-    if (foliageWindUniform) {
-      reedMat.onBeforeCompile = (shader) => {
-        shader.uniforms.uWindTime = foliageWindUniform;
-        shader.vertexShader = shader.vertexShader
-          .replace('#include <common>', '#include <common>\nuniform float uWindTime;')
-          .replace(
-            '#include <begin_vertex>',
-            `#include <begin_vertex>
-            vec4 instPosR = instanceMatrix * vec4(0.0, 0.0, 0.0, 1.0);
-            float rSway = sin(uWindTime * 1.9 + instPosR.x * 0.21 + instPosR.z * 0.17) * max(0.0, position.y) * 0.11;
-            transformed.x += rSway;
-            transformed.z += rSway * 0.55;`
-          );
-      };
-      reedMat.customProgramCacheKey = () => 'reed_wind_v1';
-    }
+    const reedMat = getSharedEnvMat('water_reed', () => {
+      const m = new THREE.MeshStandardMaterial({ color: '#5c8a3e', roughness: 0.88 });
+      if (foliageWindUniform) {
+        m.onBeforeCompile = (shader) => {
+          shader.uniforms.uWindTime = foliageWindUniform;
+          shader.vertexShader = shader.vertexShader
+            .replace('#include <common>', '#include <common>\nuniform float uWindTime;')
+            .replace(
+              '#include <begin_vertex>',
+              `#include <begin_vertex>
+              vec4 instPosR = instanceMatrix * vec4(0.0, 0.0, 0.0, 1.0);
+              float rSway = sin(uWindTime * 1.9 + instPosR.x * 0.21 + instPosR.z * 0.17) * max(0.0, position.y) * 0.11;
+              transformed.x += rSway;
+              transformed.z += rSway * 0.55;`
+            );
+        };
+        m.customProgramCacheKey = () => 'reed_wind_v1';
+      }
+      return m;
+    });
     reedInst = new THREE.InstancedMesh(reedGeo, reedMat, reedSpots.length);
     const rDummy = new THREE.Object3D();
     const rCol = new THREE.Color();
@@ -2061,7 +2152,7 @@ function addWatersAndPavilion(group, data, pickables, waterUniforms, foliageWind
       }
     }
     if (pads.length > 0) {
-      const padMat = new THREE.MeshStandardMaterial({ roughness: 0.72 });
+      const padMat = getSharedEnvMat('lotus_pad', () => new THREE.MeshStandardMaterial({ roughness: 0.72 }));
       const padInst = new THREE.InstancedMesh(sharedPadGeo, padMat, pads.length);
       const flowerPositions = pads.filter((p) => p.flower);
       const dummy = new THREE.Object3D();
@@ -2081,7 +2172,7 @@ function addWatersAndPavilion(group, data, pickables, waterUniforms, foliageWind
       lotusPadInsts.push({ inst: padInst, count: pads.length });
       group.add(padInst);
       if (flowerPositions.length > 0) {
-        const flowerMat = new THREE.MeshStandardMaterial({ color: '#f7b2c6', roughness: 0.52 });
+        const flowerMat = getSharedEnvMat('lotus_flower', () => new THREE.MeshStandardMaterial({ color: '#f7b2c6', roughness: 0.52 }));
         const flowerInst = new THREE.InstancedMesh(sharedFlowerGeo, flowerMat, flowerPositions.length);
         flowerPositions.forEach((p, idx) => {
           dummy.position.set(p.x, 0.48, p.z);
@@ -2099,28 +2190,28 @@ function addWatersAndPavilion(group, data, pickables, waterUniforms, foliageWind
   }
 
   const roofPbr = getRoofPBRMaps();
-  const marbleMat = new THREE.MeshStandardMaterial({ color: '#ecebe6', roughness: 0.65 });
-  const darkWoodMat = new THREE.MeshStandardMaterial({ color: '#422c24', roughness: 0.72 });
-  const mahoganyWoodMat = new THREE.MeshStandardMaterial({ color: '#4d261e', roughness: 0.70 });
-  const gableWhiteMat = new THREE.MeshStandardMaterial({ color: '#eceae3', roughness: 0.84 });
-  const taihuStoneMat = new THREE.MeshStandardMaterial({ color: '#c8c3b6', roughness: 0.9 });
-  const greyBrickBaseMat = new THREE.MeshStandardMaterial({ color: '#7e8487', roughness: 0.88 });
-  const darkLacquerWoodMat = new THREE.MeshStandardMaterial({ color: '#2b201b', roughness: 0.72 });
-  const ridgeGrayMat = new THREE.MeshStandardMaterial({ color: '#a5aaa8', roughness: 0.78 });
-  const squareTileDarkMat = applyRoofSnow(new THREE.MeshStandardMaterial({
+  const marbleMat = getSharedEnvMat('pavilion_marble', () => new THREE.MeshStandardMaterial({ color: '#ecebe6', roughness: 0.65 }));
+  const darkWoodMat = getSharedEnvMat('pavilion_dark_wood', () => new THREE.MeshStandardMaterial({ color: '#422c24', roughness: 0.72 }));
+  const mahoganyWoodMat = getSharedEnvMat('pavilion_mahogany', () => new THREE.MeshStandardMaterial({ color: '#4d261e', roughness: 0.70 }));
+  const gableWhiteMat = getSharedEnvMat('pavilion_gable', () => new THREE.MeshStandardMaterial({ color: '#eceae3', roughness: 0.84 }));
+  const taihuStoneMat = getSharedEnvMat('pavilion_taihu_stone', () => new THREE.MeshStandardMaterial({ color: '#c8c3b6', roughness: 0.9 }));
+  const greyBrickBaseMat = getSharedEnvMat('pavilion_grey_brick', () => new THREE.MeshStandardMaterial({ color: '#7e8487', roughness: 0.88 }));
+  const darkLacquerWoodMat = getSharedEnvMat('pavilion_lacquer_wood', () => new THREE.MeshStandardMaterial({ color: '#2b201b', roughness: 0.72 }));
+  const ridgeGrayMat = getSharedEnvMat('pavilion_ridge', () => new THREE.MeshStandardMaterial({ color: '#a5aaa8', roughness: 0.78 }));
+  const squareTileDarkMat = getSharedEnvMat('pavilion_tile_dark', () => applyRoofSnow(new THREE.MeshStandardMaterial({
     map: getRoofTexture('#2f353b'),
-    bumpMap: roofPbr.bumpMap,
+    bumpMap: getRoofPBRMaps().bumpMap,
     bumpScale: 0.08,
-    roughnessMap: roofPbr.roughnessMap,
+    roughnessMap: getRoofPBRMaps().roughnessMap,
     roughness: 0.82,
-  }), { minUp: 0.40, maxUp: 0.78, strength: 0.92 });
-  const squareTileWarmMat = applyRoofSnow(new THREE.MeshStandardMaterial({
+  }), { minUp: 0.40, maxUp: 0.78, strength: 0.92 }));
+  const squareTileWarmMat = getSharedEnvMat('pavilion_tile_warm', () => applyRoofSnow(new THREE.MeshStandardMaterial({
     map: getRoofTexture('#5c534c'),
-    bumpMap: roofPbr.bumpMap,
+    bumpMap: getRoofPBRMaps().bumpMap,
     bumpScale: 0.08,
-    roughnessMap: roofPbr.roughnessMap,
+    roughnessMap: getRoofPBRMaps().roughnessMap,
     roughness: 0.84,
-  }), { minUp: 0.40, maxUp: 0.78, strength: 0.92 });
+  }), { minUp: 0.40, maxUp: 0.78, strength: 0.92 }));
   const addPart = (list, geo, x, y, z, rx = 0, ry = 0, rz = 0) => {
     if (rx) geo.rotateX(rx);
     if (ry) geo.rotateY(ry);
@@ -2128,14 +2219,14 @@ function addWatersAndPavilion(group, data, pickables, waterUniforms, foliageWind
     geo.translate(x, y, z);
     list.push(geo);
   };
-  const slateRoofMat = applyRoofSnow(new THREE.MeshStandardMaterial({
+  const slateRoofMat = getSharedEnvMat('pavilion_tile_slate', () => applyRoofSnow(new THREE.MeshStandardMaterial({
     map: getRoofTexture('#2f373f'),
-    bumpMap: roofPbr.bumpMap,
+    bumpMap: getRoofPBRMaps().bumpMap,
     bumpScale: 0.08,
-    roughnessMap: roofPbr.roughnessMap,
+    roughnessMap: getRoofPBRMaps().roughnessMap,
     roughness: 0.84,
-  }), { minUp: 0.40, maxUp: 0.78, strength: 0.92 });
-  const goldMat = new THREE.MeshStandardMaterial({ color: '#e2ba58', roughness: 0.3, metalness: 0.72, envMapIntensity: 1.25 });
+  }), { minUp: 0.40, maxUp: 0.78, strength: 0.92 }));
+  const goldMat = getSharedEnvMat('pavilion_gold', () => new THREE.MeshStandardMaterial({ color: '#e2ba58', roughness: 0.3, metalness: 0.72, envMapIntensity: 1.25 }));
 
   function createRectPyramidRoof(radius, height, sx, sz, material) {
     const geo = new THREE.ConeGeometry(radius, height, 4);
@@ -3098,29 +3189,29 @@ function solveCourtGrid(minorSpan, majorSpan, targetAspect) {
 function addSportsFacilities(group, data, pickables) {
   const campusName = data.元信息?.校区名称 || '';
   const campusId = data.元信息?.校区id || '';
-  const trackMat = new THREE.MeshStandardMaterial({ map: getTrackTexture(), roughness: 0.88 });
-  const trackInnerMat = new THREE.MeshStandardMaterial({ color: '#d4745d', roughness: 0.9 });
-  const tennisBaseMat = new THREE.MeshStandardMaterial({ color: '#3b7b5e', roughness: 0.88 });
-  const poleMat = new THREE.MeshStandardMaterial({ color: '#f2f5f7', roughness: 0.4, metalness: 0.3 });
-  const goalNetMat = new THREE.MeshStandardMaterial({
+  const trackMat = getSharedEnvMat('sports_track', () => new THREE.MeshStandardMaterial({ map: getTrackTexture(), roughness: 0.88 }));
+  const trackInnerMat = getSharedEnvMat('sports_track_inner', () => new THREE.MeshStandardMaterial({ color: '#d4745d', roughness: 0.9 }));
+  const tennisBaseMat = getSharedEnvMat('sports_tennis_base', () => new THREE.MeshStandardMaterial({ color: '#3b7b5e', roughness: 0.88 }));
+  const poleMat = getSharedEnvMat('sports_pole', () => new THREE.MeshStandardMaterial({ color: '#f2f5f7', roughness: 0.4, metalness: 0.3 }));
+  const goalNetMat = getSharedEnvMat('sports_goal_net', () => new THREE.MeshStandardMaterial({
     color: '#f2f6f8',
     transparent: true,
     opacity: 0.44,
     roughness: 0.85,
     side: THREE.DoubleSide,
     depthWrite: false,
-  });
-  const towerSteelMat = new THREE.MeshStandardMaterial({ color: '#bcc5ce', roughness: 0.38, metalness: 0.65 });
-  const towerHeadMat = new THREE.MeshStandardMaterial({ color: '#2b333c', roughness: 0.52, metalness: 0.48 });
-  const fencePostMat = new THREE.MeshStandardMaterial({ color: '#1f5e42', roughness: 0.55, metalness: 0.42 });
+  }));
+  const towerSteelMat = getSharedEnvMat('sports_tower_steel', () => new THREE.MeshStandardMaterial({ color: '#bcc5ce', roughness: 0.38, metalness: 0.65 }));
+  const towerHeadMat = getSharedEnvMat('sports_tower_head', () => new THREE.MeshStandardMaterial({ color: '#2b333c', roughness: 0.52, metalness: 0.48 }));
+  const fencePostMat = getSharedEnvMat('sports_fence_post', () => new THREE.MeshStandardMaterial({ color: '#1f5e42', roughness: 0.55, metalness: 0.42 }));
   const fenceTexBase = getChainLinkFenceTexture();
-  const standConcreteMat = new THREE.MeshStandardMaterial({ color: '#e2e4e6', roughness: 0.80 });
-  const standStepMat = new THREE.MeshStandardMaterial({ color: '#c8cdd2', roughness: 0.84 });
-  const standCanopyMat = new THREE.MeshStandardMaterial({
+  const standConcreteMat = getSharedEnvMat('sports_stand_concrete', () => new THREE.MeshStandardMaterial({ color: '#e2e4e6', roughness: 0.80 }));
+  const standStepMat = getSharedEnvMat('sports_stand_step', () => new THREE.MeshStandardMaterial({ color: '#c8cdd2', roughness: 0.84 }));
+  const standCanopyMat = getSharedEnvMat(`sports_stand_canopy|${campusId === 'yangzijin' ? 'blue' : 'slate'}`, () => new THREE.MeshStandardMaterial({
     color: campusId === 'yangzijin' ? '#2f6fd2' : '#436c96',
     roughness: 0.38,
     metalness: 0.35,
-  });
+  }));
   const floodlightMats = [];
 
   // 严格几何净空校验：确保田径场看台绝不压入任何建筑、道路、水体或其他运动场
@@ -3313,12 +3404,12 @@ function addSportsFacilities(group, data, pickables) {
       }
 
       // 四隅 19.5m 高杆球场夜间照明灯塔（内倾灯排，霞光/午夜/凌晨自动亮灯）
-      const floodLampMat = new THREE.MeshStandardMaterial({
+      const floodLampMat = getSharedEnvMat('sports_flood_lamp', () => new THREE.MeshStandardMaterial({
         color: '#f5f8fc',
         emissive: '#fff1cc',
         emissiveIntensity: 0.14,
         roughness: 0.22,
-      });
+      }));
       floodlightMats.push(floodLampMat);
       const flOffX = obb.minorLen * 0.455;
       const flOffZ = obb.majorLen * 0.435;
@@ -3412,18 +3503,18 @@ function addSportsFacilities(group, data, pickables) {
       mesh.position.y = 0.125;
     } else if (item.类型 === 'soccer_field') {
       const planeGeo = new THREE.PlaneGeometry(obb.minorLen * 0.88, obb.majorLen * 0.88).rotateX(-Math.PI / 2);
-      mesh = new THREE.Mesh(planeGeo, new THREE.MeshStandardMaterial({ map: getSoccerTexture(), roughness: 0.9 }));
+      mesh = new THREE.Mesh(planeGeo, getSharedEnvMat('sports_soccer', () => new THREE.MeshStandardMaterial({ map: getSoccerTexture(), roughness: 0.9 })));
       mesh.position.set(obb.cx, 0.16, obb.cz);
       mesh.rotation.y = obb.rotY;
     } else if (item.类型 === 'basketball') {
-      mesh = new THREE.Mesh(geo, new THREE.MeshStandardMaterial({ color: '#538a62', roughness: 0.88 }));
+      mesh = new THREE.Mesh(geo, getSharedEnvMat('sports_basketball_base', () => new THREE.MeshStandardMaterial({ color: '#538a62', roughness: 0.88 })));
       mesh.position.y = 0.12;
       const isShouxiL = data.元信息?.校区id === 'shouxi' && item.轮廓.length === 6;
       if (isShouxiL) {
         const courtTex = getBasketballTexture();
         const mainOverlay = new THREE.Mesh(
           new THREE.PlaneGeometry(68, 56).rotateX(-Math.PI / 2),
-          new THREE.MeshStandardMaterial({ map: courtTex, roughness: 0.85 })
+          getSharedEnvMat('sports_basketball_court', () => new THREE.MeshStandardMaterial({ map: getBasketballTexture(), roughness: 0.85 }))
         );
         mainOverlay.position.set(-94, 0.16, 26);
         mainOverlay.rotation.y = 0.09;
@@ -3432,7 +3523,7 @@ function addSportsFacilities(group, data, pickables) {
 
         const southOverlay = new THREE.Mesh(
           new THREE.PlaneGeometry(38, 34).rotateX(-Math.PI / 2),
-          new THREE.MeshStandardMaterial({ map: courtTex, roughness: 0.85 })
+          getSharedEnvMat('sports_basketball_court', () => new THREE.MeshStandardMaterial({ map: getBasketballTexture(), roughness: 0.85 }))
         );
         southOverlay.position.set(-74, 0.16, 76);
         southOverlay.rotation.y = 0.09;
@@ -3456,7 +3547,7 @@ function addSportsFacilities(group, data, pickables) {
         group.add(hoopGroup);
       } else {
         const singleTex = getSingleBasketballTexture();
-        const courtMat = new THREE.MeshStandardMaterial({ map: singleTex, roughness: 0.85 });
+        const courtMat = getSharedEnvMat('sports_basketball_single', () => new THREE.MeshStandardMaterial({ map: getSingleBasketballTexture(), roughness: 0.85 }));
         const minorSpan = obb.minorLen * 0.90;
         const majorSpan = obb.majorLen * 0.90;
         const grid = solveCourtGrid(minorSpan, majorSpan, 1.85);
@@ -3499,7 +3590,7 @@ function addSportsFacilities(group, data, pickables) {
       mesh = new THREE.Mesh(geo, tennisBaseMat);
       mesh.position.y = 0.13;
       const tennisTex = getTennisTexture();
-      const courtMat = new THREE.MeshStandardMaterial({ map: tennisTex, roughness: 0.85 });
+      const courtMat = getSharedEnvMat('sports_tennis_court', () => new THREE.MeshStandardMaterial({ map: getTennisTexture(), roughness: 0.85 }));
       const minorSpan = obb.minorLen * 0.90;
       const majorSpan = obb.majorLen * 0.90;
       const grid = solveCourtGrid(minorSpan, majorSpan, 2.05);
@@ -3521,7 +3612,7 @@ function addSportsFacilities(group, data, pickables) {
 
           const net = new THREE.Mesh(
             new THREE.BoxGeometry(pW * 0.78, 1.0, 0.14),
-            new THREE.MeshStandardMaterial({ color: '#eef4f5', roughness: 0.8 })
+            getSharedEnvMat('sports_net_tape', () => new THREE.MeshStandardMaterial({ color: '#eef4f5', roughness: 0.8 }))
           );
           net.position.set(cx, 0.55, cz);
           if (grid.rotQuarter) net.rotation.y = Math.PI / 2;
@@ -3557,18 +3648,18 @@ function addSportsFacilities(group, data, pickables) {
 function addGates(group, data, pickables) {
   const stoneBump = getStoneBumpMap();
   const roofPbr = getRoofPBRMaps();
-  const graniteMat = new THREE.MeshStandardMaterial({ map: getStoneTexture('#d5d6d2'), bumpMap: stoneBump, bumpScale: 0.055, roughness: 0.78 });
-  const graniteTrimMat = new THREE.MeshStandardMaterial({ color: '#adb1b0', roughness: 0.76 });
-  const darkGlassMat = new THREE.MeshStandardMaterial({ color: '#22303c', roughness: 0.14, metalness: 0.35, envMapIntensity: 1.65 });
-  const whiteWallMat = new THREE.MeshStandardMaterial({ color: '#f2f0ea', roughness: 0.82 });
-  const blackTileMat = applyRoofSnow(new THREE.MeshStandardMaterial({
+  const graniteMat = getSharedEnvMat('gate_granite', () => new THREE.MeshStandardMaterial({ map: getStoneTexture('#d5d6d2'), bumpMap: getStoneBumpMap(), bumpScale: 0.055, roughness: 0.78 }));
+  const graniteTrimMat = getSharedEnvMat('gate_granite_trim', () => new THREE.MeshStandardMaterial({ color: '#adb1b0', roughness: 0.76 }));
+  const darkGlassMat = getSharedEnvMat('gate_dark_glass', () => new THREE.MeshStandardMaterial({ color: '#22303c', roughness: 0.14, metalness: 0.35, envMapIntensity: 1.65 }));
+  const whiteWallMat = getSharedEnvMat('gate_white_wall', () => new THREE.MeshStandardMaterial({ color: '#f2f0ea', roughness: 0.82 }));
+  const blackTileMat = getSharedEnvMat('gate_black_tile', () => applyRoofSnow(new THREE.MeshStandardMaterial({
     map: getRoofTexture('#2c333a'),
-    bumpMap: roofPbr.bumpMap,
+    bumpMap: getRoofPBRMaps().bumpMap,
     bumpScale: 0.08,
-    roughnessMap: roofPbr.roughnessMap,
+    roughnessMap: getRoofPBRMaps().roughnessMap,
     roughness: 0.82,
-  }), { minUp: 0.40, maxUp: 0.78, strength: 0.92 });
-  const darkWoodMat = new THREE.MeshStandardMaterial({ color: '#3b2b25', roughness: 0.75 });
+  }), { minUp: 0.40, maxUp: 0.78, strength: 0.92 }));
+  const darkWoodMat = getSharedEnvMat('gate_dark_wood', () => new THREE.MeshStandardMaterial({ color: '#3b2b25', roughness: 0.75 }));
 
   for (const gate of data.校门 || []) {
     const [gx, gz] = gate.位置;
@@ -3587,26 +3678,26 @@ function addGates(group, data, pickables) {
       const pierW = 5.4;
       const pierD = 3.2;
       const pierH = 9.6;
-      const ironMat = new THREE.MeshStandardMaterial({ color: '#2b3238', roughness: 0.45, metalness: 0.65 });
-      const boothRoofMat = new THREE.MeshStandardMaterial({ color: '#7e3a32', roughness: 0.72 });
-      const bronzeFrameMat = new THREE.MeshStandardMaterial({ color: '#4c3f34', roughness: 0.48, metalness: 0.35 });
-      const brassPlaqueMat = new THREE.MeshStandardMaterial({
+      const ironMat = getSharedEnvMat('gate_iron', () => new THREE.MeshStandardMaterial({ color: '#2b3238', roughness: 0.45, metalness: 0.65 }));
+      const boothRoofMat = getSharedEnvMat('gate_booth_roof', () => new THREE.MeshStandardMaterial({ color: '#7e3a32', roughness: 0.72 }));
+      const bronzeFrameMat = getSharedEnvMat('gate_bronze_frame', () => new THREE.MeshStandardMaterial({ color: '#4c3f34', roughness: 0.48, metalness: 0.35 }));
+      const brassPlaqueMat = getSharedEnvMat('gate_brass_plaque', () => new THREE.MeshStandardMaterial({
         color: '#d4a843',
         roughness: 0.34,
         metalness: 0.45,
         emissive: '#332408',
         emissiveIntensity: 0.18,
-      });
-      const whiteRailMat = new THREE.MeshStandardMaterial({ color: '#eef1f2', roughness: 0.52, metalness: 0.15 });
-      const cofferBackMat = new THREE.MeshStandardMaterial({ color: '#6f726e', roughness: 0.88 });
-      const downlightMat = new THREE.MeshStandardMaterial({
+      }));
+      const whiteRailMat = getSharedEnvMat('gate_white_rail', () => new THREE.MeshStandardMaterial({ color: '#eef1f2', roughness: 0.52, metalness: 0.15 }));
+      const cofferBackMat = getSharedEnvMat('gate_coffer_back', () => new THREE.MeshStandardMaterial({ color: '#6f726e', roughness: 0.88 }));
+      const downlightMat = getSharedEnvMat('gate_downlight', () => new THREE.MeshStandardMaterial({
         color: '#fff4d6',
         emissive: '#ffdf9e',
         emissiveIntensity: 0.45,
         roughness: 0.25,
-      });
-      const redBoardMat = new THREE.MeshStandardMaterial({ color: '#b8322c', roughness: 0.68 });
-      const barrierWhiteMat = new THREE.MeshStandardMaterial({ color: '#f2f2ef', roughness: 0.42 });
+      }));
+      const redBoardMat = getSharedEnvMat('gate_red_board', () => new THREE.MeshStandardMaterial({ color: '#b8322c', roughness: 0.68 }));
+      const barrierWhiteMat = getSharedEnvMat('gate_barrier_white', () => new THREE.MeshStandardMaterial({ color: '#f2f2ef', roughness: 0.42 }));
 
       const pushGatePart = (list, geo, x, y, z, rx = 0, ry = 0, rz = 0) => {
         if (rx) geo.rotateX(rx);
@@ -4919,6 +5010,8 @@ function buildFluffyClusterGeo(lobes, centerY, { detail = 2, swayBottom = 1.6, a
 
 // 风格化微风树冠材质（保留原生 Three.js 阴影/IBL/雾效，叠加微风摇曳、日照顶亮与柔和冷蓝背阴）
 function createFluffyFoliageMaterial(envUniforms, { windAmp = 0.16, windMinY = 2.0, roughness = 0.86 } = {}) {
+  const cacheKey = `fluffy_foliage|${windAmp}|${windMinY}|${roughness}`;
+  return getSharedEnvMat(cacheKey, () => {
   const mat = new THREE.MeshStandardMaterial({
     vertexColors: true,
     roughness,
@@ -4991,8 +5084,10 @@ function createFluffyFoliageMaterial(envUniforms, { windAmp = 0.16, windMinY = 2
         #include <dithering_fragment>`
       );
   };
-  mat.customProgramCacheKey = () => `fluffy_foliage_${windAmp.toFixed(2)}_${windMinY.toFixed(1)}`;
+  // 风幅/起摇高度已经是 uniform，key 不再带参数，全部树冠灌木共用同一程序
+  mat.customProgramCacheKey = () => 'fluffy_foliage_v2';
   return mat;
+  });
 }
 
 // 四层扬大特色植被系统：1.2m 涂白法桐/香樟、高耸水杉、层状雪松、滨水垂柳 + 三色修剪灌木群 + 墙根麦冬草带
@@ -6073,6 +6168,23 @@ function addStreetFurniture(group, data, bounds, junctions = [], bridges = [], t
   const signBoardMat = new THREE.MeshStandardMaterial({ color: '#1f644c', roughness: 0.45 });
   const zebraMat = new THREE.MeshBasicMaterial({ color: '#eef0ec', transparent: true, opacity: 0.72, depthWrite: false });
   const scalable = [];
+  // 仅路灯成对实例：深夜自动时钟下按比例减少点亮/保留的路灯数量（树干、石球、长凳、导视牌不受影响）
+  const lampScalables = [];
+  let lampQualityTier = 'high';
+  let lampPresetKey = 'afternoon';
+  let lampNightRatio = 1;
+  let lampNightAuto = false;
+  function applyStreetCounts() {
+    const qRatio = lampQualityTier === 'low' ? 0.35 : lampQualityTier === 'medium' ? 0.70 : 1.0;
+    const timeRatio = (lampNightAuto && lampPresetKey === 'dusk') ? lampNightRatio : 1;
+    for (const item of scalable) {
+      item.mesh.count = Math.max(1, Math.round(item.full * qRatio));
+    }
+    for (const item of lampScalables) {
+      item.mesh.count = Math.max(1, Math.round(item.full * qRatio * timeRatio));
+    }
+    syncStreetCollisions();
+  }
 
   // 1) 五头玉兰球形灯（瘦西湖 & 荷花池中轴经典造型）
   if (magnoliaLamps.length > 0) {
@@ -6105,6 +6217,7 @@ function addStreetFurniture(group, data, bounds, junctions = [], bridges = [], t
     globeInst.instanceMatrix.needsUpdate = true;
     streetGroup.add(poleInst, globeInst);
     scalable.push({ mesh: poleInst, full: n }, { mesh: globeInst, full: n });
+    lampScalables.push({ mesh: poleInst, full: n }, { mesh: globeInst, full: n });
   }
 
   // 2) 江南黑铁仿古方形宫灯（瘦西湖东门与半塘沿湖带）
@@ -6131,6 +6244,7 @@ function addStreetFurniture(group, data, bounds, junctions = [], bridges = [], t
     glassInst.instanceMatrix.needsUpdate = true;
     streetGroup.add(frameInst, glassInst);
     scalable.push({ mesh: frameInst, full: n }, { mesh: glassInst, full: n });
+    lampScalables.push({ mesh: frameInst, full: n }, { mesh: glassInst, full: n });
   }
 
   // 3) 现代校园纤细路灯
@@ -6157,6 +6271,7 @@ function addStreetFurniture(group, data, bounds, junctions = [], bridges = [], t
     mHeadInst.instanceMatrix.needsUpdate = true;
     streetGroup.add(mPoleInst, mHeadInst);
     scalable.push({ mesh: mPoleInst, full: n }, { mesh: mHeadInst, full: n });
+    lampScalables.push({ mesh: mPoleInst, full: n }, { mesh: mHeadInst, full: n });
   }
 
   // 4) 扬大实景标志性花岗岩石球阵列（直径 0.50m）
@@ -6257,19 +6372,72 @@ function addStreetFurniture(group, data, bounds, junctions = [], bridges = [], t
   // 8) 真实地标多向校园导视牌、发光玻璃宣传橱窗、校门/广场立体花箱与滨水休闲木廊架
   const microCtrl = addCampusMicroLandscape(streetGroup, data, junctions, isStreetPropClear, treePositions);
 
+  // 行人碰撞：只登记当前实际渲染出来的路灯/石球/条石凳（实例数量随画质与自动夜间亮灯递减），
+  // 加上宣传栏与廊架两类较大微景观；树木、导视牌、花箱与绿篱不登记。
+  // 估算：五头玉兰灯/宫灯/庭院灯基座半径 0.22/0.14/0.15m，石球 0.26m，条石凳用 2 个 r=0.32 圆近似
+  let solidCircleSink = null;
+  function collectVisibleStreetCircles() {
+    const qRatio = lampQualityTier === 'low' ? 0.35 : lampQualityTier === 'medium' ? 0.70 : 1.0;
+    const timeRatio = (lampNightAuto && lampPresetKey === 'dusk') ? lampNightRatio : 1;
+    const circles = [];
+    const addLamps = (list, radius) => {
+      if (list.length === 0) return;
+      const n = Math.max(1, Math.min(list.length, Math.round(list.length * qRatio * timeRatio)));
+      for (let i = 0; i < n; i += 1) circles.push([list[i].x, list[i].z, radius]);
+    };
+    addLamps(magnoliaLamps, 0.22);
+    addLamps(palaceLamps, 0.14);
+    addLamps(modernLamps, 0.15);
+    if (bollards.length > 0) {
+      const n = Math.max(1, Math.min(bollards.length, Math.round(bollards.length * qRatio)));
+      for (let i = 0; i < n; i += 1) circles.push([bollards[i].x, bollards[i].z, 0.26]);
+    }
+    if (benches.length > 0) {
+      const n = Math.max(1, Math.min(benches.length, Math.round(benches.length * qRatio)));
+      for (let i = 0; i < n; i += 1) {
+        const b = benches[i];
+        const dx = Math.cos(b.yaw) * 0.45;
+        const dz = -Math.sin(b.yaw) * 0.45;
+        circles.push([b.x + dx, b.z + dz, 0.32], [b.x - dx, b.z - dz, 0.32]);
+      }
+    }
+    const microCircles = microCtrl.getSolidCircles?.() || [];
+    for (const c of microCircles) circles.push(c);
+    return circles;
+  }
+  function syncStreetCollisions() {
+    if (solidCircleSink) solidCircleSink(collectVisibleStreetCircles());
+  }
+
   return {
+    getSolidCircles() {
+      return collectVisibleStreetCircles();
+    },
+    setSolidCircleSink(sink) {
+      solidCircleSink = typeof sink === 'function' ? sink : null;
+      if (solidCircleSink) solidCircleSink(collectVisibleStreetCircles());
+    },
     setLightingPreset(presetKey) {
+      lampPresetKey = presetKey || 'afternoon';
       const nightGlow = presetKey === 'dawn' ? 2.9 : presetKey === 'dusk' ? 2.4 : presetKey === 'apocalypse' ? 2.2 : 0.06;
       lampGlobeMat.emissiveIntensity = nightGlow;
       lanternGlassMat.emissiveIntensity = nightGlow * 1.15;
+      applyStreetCounts();
       microCtrl.setLightingPreset?.(presetKey);
     },
+    setNightLightRatio(ratio = 1, auto = false) {
+      lampNightRatio = Math.max(0.05, Math.min(1, Number(ratio) || 1));
+      lampNightAuto = Boolean(auto);
+      applyStreetCounts();
+      microCtrl.setNightLightRatio?.(lampNightRatio, lampNightAuto);
+    },
     setQuality(tier) {
-      const ratio = tier === 'low' ? 0.35 : tier === 'medium' ? 0.70 : 1.0;
-      for (const item of scalable) {
-        item.mesh.count = Math.max(1, Math.round(item.full * ratio));
-      }
+      lampQualityTier = tier;
+      applyStreetCounts();
       microCtrl.setQuality?.(tier);
+    },
+    getLampCounts() {
+      return lampScalables.map((item) => ({ count: item.mesh.count, full: item.full }));
     },
   };
 }
@@ -6435,6 +6603,7 @@ function createNightLightPools(group, data, junctions = []) {
   const poolGroup = new THREE.Group();
   poolGroup.name = '夜间氛围灯池';
   poolGroup.visible = false;
+  poolGroup.userData.noMerge = true;
   group.add(poolGroup);
 
   const anchors = [];
@@ -6527,6 +6696,8 @@ function createNightLightPools(group, data, junctions = []) {
   let baseLightIntensity = 0;
   let lastFocusX = Infinity;
   let lastFocusZ = Infinity;
+  let poolNightRatio = 1;
+  let poolNightAuto = false;
 
   function syncVisibility() {
     const activeNight = modeKey === 'dawn' || modeKey === 'apocalypse' || modeKey === 'dusk';
@@ -6575,7 +6746,9 @@ function createNightLightPools(group, data, junctions = []) {
 
   function updateLights(focusPos) {
     if (!poolGroup.visible) return;
-    const activeCount = quality === 'low' ? 0 : quality === 'medium' ? 2 : MAX_POOL_LIGHTS;
+    const baseCount = quality === 'low' ? 0 : quality === 'medium' ? 2 : MAX_POOL_LIGHTS;
+    const nightRatio = (poolNightAuto && modeKey === 'dusk') ? poolNightRatio : 1;
+    const activeCount = baseCount === 0 ? 0 : Math.max(1, Math.min(baseCount, Math.round(baseCount * nightRatio)));
     if (activeCount === 0 || anchors.length === 0) {
       for (const pl of pointLights) {
         pl.intensity = 0;
@@ -6601,7 +6774,7 @@ function createNightLightPools(group, data, junctions = []) {
           ? (pick.tone === 'cool' ? '#e8683a' : '#ff8c4a')
           : (pick.tone === 'cool' ? '#56cef5' : '#ffad58');
         pl.color.set(colHex);
-        pl.intensity = baseLightIntensity;
+        pl.intensity = baseLightIntensity * (modeKey === 'dusk' ? (0.55 + 0.45 * nightRatio) : 1);
       } else {
         pl.intensity = 0;
       }
@@ -6611,7 +6784,13 @@ function createNightLightPools(group, data, junctions = []) {
   return {
     setLightingPreset(nextKey) {
       modeKey = nextKey || 'afternoon';
+      lastFocusX = Infinity;
       syncVisibility();
+    },
+    setNightLightRatio(ratio = 1, auto = false) {
+      poolNightRatio = Math.max(0.05, Math.min(1, Number(ratio) || 1));
+      poolNightAuto = Boolean(auto);
+      lastFocusX = Infinity;
     },
     setQuality(tier) {
       quality = tier;
@@ -6628,6 +6807,7 @@ function createNightRainSystem(group) {
   const rainGroup = new THREE.Group();
   rainGroup.name = '凌晨雨丝与地面涟漪';
   rainGroup.visible = false;
+  rainGroup.userData.noMerge = true;
   group.add(rainGroup);
 
   const MAX_DROPS = 960;
@@ -6907,7 +7087,7 @@ function createNightRainSystem(group) {
   };
 }
 
-export function buildEnvironment(parentGroup, data, bounds, pickables) {
+export async function buildEnvironment(parentGroup, data, bounds, pickables) {
   const envGroup = new THREE.Group();
   envGroup.name = '校园环境与景观';
   parentGroup.add(envGroup);
@@ -6915,55 +7095,62 @@ export function buildEnvironment(parentGroup, data, bounds, pickables) {
   const wettableSurfaces = [];
   const wetPuddles = getWetPuddleMaps();
 
-  // 全局共享大气/微风/水体 Shader Uniforms
-  const envUniforms = {
-    uTime: { value: 0 },
-    uSunDir: { value: new THREE.Vector3(290, 295, 210).normalize() },
-    uBacklightColor: { value: new THREE.Color('#24300d') },
-    uCloudShadow: { value: 0.11 },
-    uHorizonBlend: { value: new THREE.Color('#dce9ee') },
-    uSnowBlend: { value: 0.0 },
-  };
-  const waterUniforms = {
-    uTime: envUniforms.uTime,
-    uShallowColor: { value: new THREE.Color('#58866c') },
-    uDeepColor: { value: new THREE.Color('#244b48') },
-    uSkyTop: { value: new THREE.Color('#2e72bd') },
-    uSkyMid: { value: new THREE.Color('#86bee6') },
-    uSkyHorizon: { value: new THREE.Color('#eef2ea') },
-    uSunDir: envUniforms.uSunDir,
-    uSunColor: { value: new THREE.Color('#fff0d0') },
-    uRain: { value: 0.0 },
-  };
+  // 跨校区共享的大气/微风/水体 Shader Uniforms（模块级单例，复用共享材质的着色器 uniform 绑定）
+  const envUniforms = SHARED_ENV_UNIFORMS;
+  const waterUniforms = SHARED_WATER_UNIFORMS;
+  resetSharedEnvUniforms();
 
+  // 各景观子系统之间让出一帧：把原先 700ms 级的一次性同步搭建摊成多帧，加载小猫动画保持推进
   const terrainCtrl = addTerrainAndBoundary(envGroup, data, bounds, envUniforms);
+  await yieldFrame();
   const plazaCtrl = addPlazasAndGreens(envGroup, data, wettableSurfaces, envUniforms);
+  await yieldFrame();
   addUndergroundGarages(envGroup, data, pickables);
+  await yieldFrame();
   const { junctions, bridges, bridgeLampMats } = addRoads(envGroup, data, wettableSurfaces);
+  await yieldFrame();
   const { lakeMaterials, rippleBump, heroWaterCtrl, lotusControls } = addWatersAndPavilion(envGroup, data, pickables, waterUniforms, envUniforms.uTime, bridges);
+  await yieldFrame();
   const { floodlightMats } = addSportsFacilities(envGroup, data, pickables);
+  await yieldFrame();
   addGates(envGroup, data, pickables);
+  await yieldFrame();
   const { animatedMarkers, ancientTreeMats } = addSpecialLandmarks(envGroup, data, pickables);
+  await yieldFrame();
   const foliageCtrl = addInstancedFoliageAndLamps(envGroup, data, bounds, envUniforms, bridges);
+  await yieldFrame();
   const streetCtrl = addStreetFurniture(envGroup, data, bounds, junctions, bridges, foliageCtrl.treePositions);
+  await yieldFrame();
   const particles = createAmbientParticles(envGroup, data, bounds);
+  await yieldFrame();
   const lightPools = createNightLightPools(envGroup, data, junctions);
+  await yieldFrame();
   const rainSystem = createNightRainSystem(envGroup);
+  const snowSystem = createSnowfallSystem(envGroup);
+  await yieldFrame();
   const atmosphere = createCampusAtmosphere(envGroup, data, bounds, envUniforms);
+  await yieldFrame();
   let lastPresetKey = 'afternoon';
   let lastPreset = null;
+  // 深夜自动熄灯配置（仅自动光照的 dusk 生效；null 表示全亮）
+  let nightSchedule = null;
   let currentSeasonKey = 'summer';
   let currentWeatherKey = 'clear';
   let currentQualityTier = 'high';
 
   function refreshHeroWater() {
+    // 仅外护校河校区（如江阳路北）不创建 Water，普通水面材质保持默认可见，无反射 Pass
     if (!heroWaterCtrl) return;
     const usePlanar = currentQualityTier === 'high' && currentWeatherKey !== 'rain' && lastPresetKey !== 'dawn';
     heroWaterCtrl.heroWater.visible = usePlanar;
     for (const fm of heroWaterCtrl.fallbackMeshes) {
-      fm.visible = !usePlanar;
+      // 高画质下只有外护校河继续使用普通水面材质，其余内湖水面由平面倒影 Water 接管
+      fm.visible = !usePlanar || Boolean(fm.userData.isOuterRiver);
     }
     if (usePlanar && heroWaterCtrl.heroWater.material?.uniforms) {
+      // 重新进入高画质倒影时下一帧立即刷新，避免首帧沿用旧纹理
+      heroWaterCtrl.heroWater.userData._reflectionCounter = 0;
+      heroWaterCtrl.heroWater.userData._reflectionEverDone = false;
       const u = heroWaterCtrl.heroWater.material.uniforms;
       u.sunDirection.value.copy(envUniforms.uSunDir.value).normalize();
       u.sunColor.value.set(lastPresetKey === 'dusk' ? '#ffbe7a' : lastPresetKey === 'apocalypse' ? '#c86a42' : '#fff0d0');
@@ -6979,6 +7166,9 @@ export function buildEnvironment(parentGroup, data, bounds, pickables) {
     const isRainNow = isRainNight || isDayRain;
     const isDampNight = presetKey === 'apocalypse';
     const isDusk = presetKey === 'dusk';
+    const isOvercast = !isRainNow && currentWeatherKey === 'overcast';
+    const isSnowing = !isRainNow && climateState.snowing;
+    const isDryMuted = isOvercast || isSnowing;
 
     for (const item of wettableSurfaces) {
       const m = item.mat;
@@ -7016,13 +7206,18 @@ export function buildEnvironment(parentGroup, data, bounds, pickables) {
         m.envMapIntensity = 0.92;
         m.color.set(item.dryColor || '#f5ede6');
       } else {
+        // 阴天保持干燥路面，仅略降反光与色温；其余晴天/四季沿用原参数
         m.roughnessMap = item.dryRough;
         m.bumpMap = item.dryBump;
         m.bumpScale = item.dryBumpScale;
-        m.roughness = item.dryRoughness;
+        m.roughness = isDryMuted ? Math.min(1, (item.dryRoughness ?? 0.9) * 1.04) : item.dryRoughness;
         m.metalness = 0.0;
-        m.envMapIntensity = 0.55;
-        if (currentSeasonKey === 'winter') {
+        m.envMapIntensity = isDryMuted ? 0.42 : 0.55;
+        if (isSnowing) {
+          m.color.set(item.kind === 'road' ? '#e6ecf1' : '#f3f6f8');
+        } else if (isOvercast) {
+          m.color.set(item.kind === 'road' ? '#e4e9ed' : '#f0f2f3');
+        } else if (currentSeasonKey === 'winter') {
           m.color.set(item.kind === 'road' ? '#ced6de' : '#edf2f6');
         } else {
           m.color.set(item.dryColor || '#ffffff');
@@ -7053,8 +7248,12 @@ export function buildEnvironment(parentGroup, data, bounds, pickables) {
         ? '#584e4c'
         : isDusk
           ? (currentSeasonKey === 'winter' ? '#9cb2c8' : '#8ba2bd')
-          : (currentSeasonKey === 'winter' ? '#c8dceb' : '#ffffff');
-    const lakeEnv = isDusk ? 2.65 : (isRainNight || isDampNight) ? 2.2 : (currentSeasonKey === 'winter' ? 2.35 : 2.05);
+          : isSnowing
+            ? (currentSeasonKey === 'winter' ? '#dbe5ee' : '#e2eaf0')
+            : isOvercast
+              ? (currentSeasonKey === 'winter' ? '#b8c8d4' : '#d3dde4')
+              : (currentSeasonKey === 'winter' ? '#c8dceb' : '#ffffff');
+    const lakeEnv = isDusk ? 2.65 : (isRainNight || isDampNight) ? 2.2 : (isDryMuted ? 1.75 : (currentSeasonKey === 'winter' ? 2.35 : 2.05));
     for (const lm of lakeMaterials || []) {
       lm.color.set(lakeTint);
       lm.envMapIntensity = lakeEnv;
@@ -7062,9 +7261,46 @@ export function buildEnvironment(parentGroup, data, bounds, pickables) {
     refreshHeroWater();
   }
 
+  // ===== 统一环境状态：季节(物候) × 天气(降水/大气) 的唯一派生入口 =====
+  // 规则（积雪固定强度，暂不分档）：
+  // 1) 降雪天气：全程覆雪（地面 0.86 / 屋顶 0.92）；非冬季的物候视觉按冬季霜化呈现（树冠/垂柳/草地/隐藏荷花/收落花落叶）；
+  // 2) 冬季：默认全量积雪；冬季下雨关闭地面积雪、屋顶仅保留薄雪 0.35；
+  // 3) 其他：无积雪；降雨湿面由 applySurfaceWetness 控制，人物/音效读取 season+weather。
+  const CLIMATE_SNOW_GROUND = 0.86;
+  const CLIMATE_SNOW_ROOF = 0.92;
+  const CLIMATE_SNOW_ROOF_RAIN = 0.35;
+  let climateState = { season: 'summer', weather: 'clear', snowing: false, raining: false, groundSnow: 0, roofSnow: 0, visualSeason: 'summer' };
+
+  function deriveClimate(seasonKey = 'summer', weatherKey = 'clear') {
+    const season = (seasonKey === 'spring' || seasonKey === 'summer' || seasonKey === 'autumn' || seasonKey === 'winter') ? seasonKey : 'summer';
+    const weather = (weatherKey === 'rain' || weatherKey === 'fog' || weatherKey === 'overcast' || weatherKey === 'snow') ? weatherKey : 'clear';
+    const snowing = weather === 'snow';
+    const raining = weather === 'rain';
+    const winter = season === 'winter';
+    return {
+      season,
+      weather,
+      snowing,
+      raining,
+      groundSnow: snowing || (winter && !raining) ? CLIMATE_SNOW_GROUND : 0,
+      roofSnow: snowing ? CLIMATE_SNOW_ROOF : winter ? (raining ? CLIMATE_SNOW_ROOF_RAIN : CLIMATE_SNOW_ROOF) : 0,
+      visualSeason: snowing ? 'winter' : season,
+    };
+  }
+
+  function applyClimate() {
+    climateState = deriveClimate(currentSeasonKey, currentWeatherKey);
+    envUniforms.uSnowBlend.value = climateState.groundSnow;
+    GLOBAL_SNOW_UNIFORM.value = climateState.roofSnow;
+    return climateState;
+  }
+
   function applySeason(seasonKey = 'summer') {
-    const sk = seasonKey === 'spring' || seasonKey === 'autumn' || seasonKey === 'winter' ? seasonKey : 'summer';
-    currentSeasonKey = sk;
+    const actualSeason = seasonKey === 'spring' || seasonKey === 'autumn' || seasonKey === 'winter' ? seasonKey : 'summer';
+    currentSeasonKey = actualSeason;
+    applyClimate();
+    // 物候视觉季节：降雪期间按冬季霜化呈现（不改实际季节选择与 UI）
+    const sk = climateState.visualSeason;
     const tPal = sk === 'spring'
       ? { outer: '#b2ca9b', campus: '#cfe2b4', lawn: '#b2d692', forest: '#96c27c', axisLawn: '#d6ecb8', axisSide: '#68a454', vine: '#5ca056', wisteria: '#9e70c4', hedge: '#569450', hill: '#9db8be', groves: ['#6da658', '#7eb464', '#94c46e', '#eab8c6'], back: '#2d3b14' }
       : sk === 'autumn'
@@ -7090,8 +7326,6 @@ export function buildEnvironment(parentGroup, data, bounds, pickables) {
     if (plazaCtrl?.vineLeafMat) plazaCtrl.vineLeafMat.color.set(tPal.vine);
     if (plazaCtrl?.wisteriaMat) plazaCtrl.wisteriaMat.color.set(tPal.wisteria);
     envUniforms.uBacklightColor.value.set(tPal.back);
-    envUniforms.uSnowBlend.value = sk === 'winter' ? 0.86 : 0.0;
-    GLOBAL_SNOW_UNIFORM.value = sk === 'winter' ? 0.92 : 0.0;
 
     if (lotusControls) {
       const pCol = new THREE.Color();
@@ -7147,24 +7381,52 @@ export function buildEnvironment(parentGroup, data, bounds, pickables) {
   return {
     envGroup,
     bridges,
+    getSolidCircles: () => streetCtrl.getSolidCircles?.() || [],
+    setSolidCircleSink: (sink) => streetCtrl.setSolidCircleSink?.(sink),
     setSeason: applySeason,
     setWeather(weatherKey = 'clear') {
-      currentWeatherKey = weatherKey === 'rain' || weatherKey === 'fog' ? weatherKey : 'clear';
+      const next = (weatherKey === 'rain' || weatherKey === 'fog' || weatherKey === 'overcast' || weatherKey === 'snow') ? weatherKey : 'clear';
+      const snowVisualChanged = (next === 'snow') !== (currentWeatherKey === 'snow');
+      currentWeatherKey = next;
+      applyClimate();
       rainSystem.setWeather?.(currentWeatherKey);
+      snowSystem.setWeather?.(currentWeatherKey);
       atmosphere.setWeather?.(currentWeatherKey);
-      applySurfaceWetness(lastPresetKey, lastPreset);
+      if (snowVisualChanged) {
+        // 降雪进出时重新套用物候视觉季节（冬季霜化 <-> 实际季节）
+        applySeason(currentSeasonKey);
+      } else {
+        applySurfaceWetness(lastPresetKey, lastPreset);
+      }
+    },
+    setNightSchedule(schedule = null) {
+      nightSchedule = schedule && Number(schedule.ratio) > 0 ? schedule : null;
+    },
+    getNightStats() {
+      return {
+        nightActive: Boolean(nightSchedule) && lastPresetKey === 'dusk',
+        bridgeLampEm: bridgeLampMats[0]?.emissiveIntensity ?? null,
+        floodEm: floodlightMats[0]?.emissiveIntensity ?? null,
+        lamps: streetCtrl.getLampCounts?.() || [],
+      };
     },
     setLightingPreset(presetKey, preset = null) {
       lastPresetKey = presetKey;
       lastPreset = preset;
+      const nightActive = Boolean(nightSchedule) && presetKey === 'dusk';
+      const lampRatio = nightActive ? nightSchedule.ratio : 1;
+      streetCtrl.setNightLightRatio?.(lampRatio, nightActive);
       streetCtrl.setLightingPreset?.(presetKey);
-      const bridgeLampEm = presetKey === 'dusk' ? 3.0 : (presetKey === 'dawn' || presetKey === 'apocalypse') ? 2.6 : 0.06;
+      const lampFactor = nightActive ? (0.35 + 0.65 * lampRatio) : 1;
+      const bridgeLampEm = (presetKey === 'dusk' ? 3.0 : (presetKey === 'dawn' || presetKey === 'apocalypse') ? 2.6 : 0.06) * lampFactor;
       for (const m of bridgeLampMats) m.emissiveIntensity = bridgeLampEm;
-      const floodEm = presetKey === 'dusk' ? 3.4 : (presetKey === 'dawn' || presetKey === 'apocalypse') ? 3.2 : 0.14;
+      const floodEm = (presetKey === 'dusk' ? 3.4 : (presetKey === 'dawn' || presetKey === 'apocalypse') ? 3.2 : 0.14) * (nightActive ? (0.45 + 0.55 * lampRatio) : 1);
       for (const m of floodlightMats) m.emissiveIntensity = floodEm;
       particles.setLightingPreset(presetKey);
+      lightPools.setNightLightRatio?.(nightActive ? nightSchedule.pointRatio : 1, nightActive);
       lightPools.setLightingPreset(presetKey);
       rainSystem.setLightingPreset(presetKey);
+      snowSystem.setLightingPreset(presetKey);
       atmosphere.setLightingPreset?.(presetKey);
       applySurfaceWetness(presetKey, preset);
     },
@@ -7175,16 +7437,19 @@ export function buildEnvironment(parentGroup, data, bounds, pickables) {
       particles.setQuality(tier);
       lightPools.setQuality(tier);
       rainSystem.setQuality(tier);
+      snowSystem.setQuality(tier);
       atmosphere.setQuality?.(tier);
       refreshHeroWater();
     },
     setWarmUpVisibility(active) {
       if (active) {
-        if (heroWaterCtrl) heroWaterCtrl.heroWater.visible = true;
+        if (heroWaterCtrl?.heroWater) heroWaterCtrl.heroWater.visible = true;
         rainSystem.setWarmUpVisibility?.(true);
+        snowSystem.setWarmUpVisibility?.(true);
       } else {
         refreshHeroWater();
         rainSystem.setWarmUpVisibility?.(false);
+        snowSystem.setWarmUpVisibility?.(false);
       }
     },
     update(elapsed, focusPos = null, dt = 0.016) {
@@ -7202,6 +7467,7 @@ export function buildEnvironment(parentGroup, data, bounds, pickables) {
       particles.update(elapsed, focusPos);
       lightPools.update(focusPos);
       rainSystem.update(elapsed, focusPos);
+      snowSystem.update(elapsed, focusPos);
       atmosphere.update(elapsed, dt, focusPos);
     },
   };

@@ -12,7 +12,7 @@ import {
   resolveSeasonPref,
   resolveWeatherPref,
 } from './config.js';
-import { DAWN_ARMORY_ITEMS, DAWN_CHAPTERS, loadDawnStash, saveDawnStash } from './raid.js';
+import { DAWN_ARMORY_ITEMS, DAWN_CHAPTERS, loadDawnStash, saveDawnStash } from './dawn-data.js';
 import { getSharedSfxAudioContext } from './audio.js';
 import { getPetDiaryEntries } from './pet_companionship.js';
 import {
@@ -21,15 +21,13 @@ import {
   findCollegeGameForBuilding,
   getCollegeGamesForCampus,
 } from './college_games_data.js';
-import { createCollegeGameModal } from './college_games.js';
-import { exploreScore, fpsScore, getBoard, isRankAvailable, submitIfHigher } from './rank.js';
+import { exploreScore, getBoard, isRankAvailable, submitIfHigher } from './rank.js';
+import { commitBestScore, getBestScore, getTier, settleScore, tierFromScore } from './fps-progress.js';
 
 const PASSPORT_STORAGE_KEY = 'yzu_roam_passport_v1';
-const FPS_RECORDS_STORAGE_KEY = 'yzu_fps_records_v1';
 const QUALITY_STORAGE_KEY = 'yzu_quality_v1';
 const QUALITY_LABELS = { high: '画质 高', medium: '画质 中', low: '画质 低' };
 const ALL_YOGURT_FLAVORS = ['扬大原味酸奶', '扬大茉莉花酸奶', '扬大黄桃酸奶', '扬大研发限定酸奶', '扬大爆珠酸奶'];
-const GRADE_RANK = { S: 4, A: 3, B: 2, C: 1 };
 let pianoMelodyCursor = 0;
 
 const FORTUNE_QUOTES = [
@@ -102,23 +100,6 @@ function loadPassport() {
 function savePassport(p) {
   try {
     window.localStorage.setItem(PASSPORT_STORAGE_KEY, JSON.stringify(p));
-  } catch {
-    // 忽略无痕模式写入异常
-  }
-}
-
-function loadFpsRecords() {
-  try {
-    const raw = window.localStorage.getItem(FPS_RECORDS_STORAGE_KEY);
-    return raw ? JSON.parse(raw) : {};
-  } catch {
-    return {};
-  }
-}
-
-function saveFpsRecords(records) {
-  try {
-    window.localStorage.setItem(FPS_RECORDS_STORAGE_KEY, JSON.stringify(records));
   } catch {
     // 忽略无痕模式写入异常
   }
@@ -261,14 +242,17 @@ export function setupUI({
   const fpsRedCurtain = document.getElementById('受击红幕');
   const fpsFloatLayer = document.getElementById('FPS飘字层');
   const fpsWaveEl = document.getElementById('FPS波次');
+  const fpsScoreEl = document.getElementById('FPS战功');
+  const fpsScoreCellEl = document.getElementById('FPS战功格');
   const fpsKillsEl = document.getElementById('FPS击杀');
   const fpsHeadshotsEl = document.getElementById('FPS爆头');
   const fpsStreakEl = document.getElementById('FPS连杀');
   const fpsAliveEl = document.getElementById('FPS存活');
   const syncStatusBarLabels = (isRaid) => {
-    if (fpsWaveEl?.previousSibling) fpsWaveEl.previousSibling.textContent = isRaid ? '行动 ' : '波次 ';
+    if (fpsWaveEl?.previousSibling) fpsWaveEl.previousSibling.textContent = isRaid ? '行动 ' : '档位 ';
     if (fpsHeadshotsEl?.previousSibling) fpsHeadshotsEl.previousSibling.textContent = isRaid ? '估值 ' : '爆头 ';
     if (fpsStreakEl?.previousSibling) fpsStreakEl.previousSibling.textContent = isRaid ? '背包 ' : '连杀 ';
+    if (fpsScoreCellEl) fpsScoreCellEl.hidden = isRaid;
   };
   const fpsMissionTitleEl = document.getElementById('FPS任务标题');
   const fpsMissionValEl = document.getElementById('FPS任务数值');
@@ -455,7 +439,6 @@ export function setupUI({
 
   // --- 猫粮 / 扬大酸奶补给、六校区漫游护照、图鉴手账与彩蛋联动 ---
   const passport = loadPassport();
-  const fpsRecords = loadFpsRecords();
   if (!passport.campuses[campusId]) {
     passport.campuses[campusId] = { visited: [], fed: [], quests: [] };
     savePassport(passport);
@@ -479,31 +462,22 @@ export function setupUI({
   }
 
   function recordFpsResult(rec) {
-    if (!rec || !rec.campusId) return;
-    const cid = rec.campusId;
-    const prev = fpsRecords[cid] || {
-      bestClearSec: null,
-      bestKills: 0,
-      bestWave: 1,
-      bestStreak: 0,
-      bestGrade: 'C',
-      clears: 0,
-    };
-    prev.bestKills = Math.max(prev.bestKills, rec.kills || 0);
-    prev.bestWave = Math.max(prev.bestWave, rec.wave || 1);
-    prev.bestStreak = Math.max(prev.bestStreak, rec.maxStreak || 0);
-    if ((GRADE_RANK[rec.grade] || 0) >= (GRADE_RANK[prev.bestGrade] || 0)) {
-      prev.bestGrade = rec.grade;
+    if (!rec) return;
+    const before = getBestScore();
+    const settledScore = Math.max(0, Math.floor(Number(rec.settledScore) || 0));
+    if (settledScore > before) commitBestScore(settledScore);
+    const after = getBestScore();
+    const promoted = tierFromScore(after) > tierFromScore(before);
+    // 本地最高分始终入账（离线也能累积档位/晋级）；仅排行榜提交要求在线且 toy 可用
+    const rankReady = isRankAvailable() && (typeof navigator === 'undefined' || navigator.onLine !== false);
+    if (rankReady) {
+      submitIfHigher(3, after);
+      if (promoted) showToast(`晋级：下一局进入第 ${tierFromScore(after)} 档`, 3600);
+    } else if (promoted) {
+      showToast(`离线状态，本局成绩仅记录本地 · 晋级：下一局进入第 ${tierFromScore(after)} 档`, 3800);
+    } else {
+      showToast('离线状态，本局成绩仅记录本地，未提交排行榜', 3200);
     }
-    if (rec.victory) {
-      prev.clears = (prev.clears || 0) + 1;
-      if (prev.bestClearSec === null || rec.elapsedRunSec < prev.bestClearSec) {
-        prev.bestClearSec = rec.elapsedRunSec;
-      }
-    }
-    fpsRecords[cid] = prev;
-    saveFpsRecords(fpsRecords);
-    submitIfHigher(1, fpsScore(prev));
   }
 
   let catFoodCount = passport.catFood;
@@ -650,6 +624,15 @@ export function setupUI({
     return null;
   }
 
+  // 统一拾取元数据：静态代理读取 pickMeta；动态 InstancedMesh（如湖塘淡水鱼）按命中实例现取
+  function resolvePickMeta(hit) {
+    const ud = hit?.object?.userData;
+    if (!ud) return null;
+    if (ud.pickMeta) return ud.pickMeta;
+    if (typeof ud.getPickMeta === 'function') return ud.getPickMeta(hit);
+    return null;
+  }
+
   function canonicalDishName(rawName) {
     if (rawName === '东方米其林摇篮' || rawName === '金裹银扬州炒饭（烹饪秘方）') return '东方米其林';
     return rawName;
@@ -729,12 +712,12 @@ export function setupUI({
 
   async function renderRankBoards(container) {
     const seq = ++rankRenderSeq;
-    for (const board of [1, 2]) {
+    for (const board of [3, 2]) {
       const result = await getBoard(board);
       if (seq !== rankRenderSeq || signal?.aborted || activeJournalTab !== 'rank' || journalPanel?.hidden) return;
       const header = document.createElement('div');
       header.className = '手账分组头';
-      header.textContent = board === 1 ? '末日生存榜' : '探索完成榜';
+      header.textContent = board === 3 ? '末日生存榜' : '探索完成榜';
       container.appendChild(header);
       if (!result) {
         const empty = document.createElement('div');
@@ -890,7 +873,7 @@ export function setupUI({
         playBtn.addEventListener('click', () => {
           const anchor = cg.matchBuildings.map((m) => findMetaByName(m)).find(Boolean) || null;
           closeAllPanels();
-          collegeGameModal?.open(cg, anchor);
+          openCollegeGame(cg, anchor);
         });
         btnBar.appendChild(playBtn);
         const targetMeta = cg.matchBuildings.map((m) => findMetaByName(m)).find(Boolean) || null;
@@ -943,15 +926,12 @@ export function setupUI({
       summary.innerHTML = `
         <div class="手账条目标题行"><strong>「散装扬大」六校区漫游护照</strong><span class="手账状态标签 完成">已点亮 ${visitedCount}/${cList.length} 校</span></div>
         <div class="手账条目描述">学院打卡：${totalCollegesDone}/${COLLEGE_GAMES.length} ｜ 贴纸：${stickerTotal} 枚 ｜ 酸奶：${passport.yogurtDrinks || 0} 瓶 ｜ 萌宠贴贴/合影：${totalBondActs}/${passport.petPhotos || 0} ｜ 签文：${(passport.fortunes || []).length}/${FORTUNE_QUOTES.length}</div>
+        <div class="手账条目描述">末日生存：第 ${getTier()} 档 · 最高战功 ${getBestScore()}</div>
         <div class="护照徽章带">${badges.map((b) => `<span class="护照徽章${b.got ? ' 已得' : ''}">${b.label}</span>`).join('')}</div>
       `;
       journalContentEl.appendChild(summary);
       for (const c of cList) {
         const rec = passport.campuses[c.id] || { visited: [], fed: [], quests: [] };
-        const recFps = fpsRecords[c.id];
-        const fpsDesc = recFps
-          ? `｜ 末日 ${recFps.bestGrade}级（${recFps.bestClearSec ? `最快 ${recFps.bestClearSec}s · ` : ''}最高第 ${recFps.bestWave} 波 · ${recFps.bestKills}杀）`
-          : '';
         const cGames = getCollegeGamesForCampus(c.id);
         const cGamesDone = cGames.filter((g) => (passport.collegeGames?.[g.id]?.clears || 0) > 0).length;
         const cGameStr = cGames.length > 0 ? ` · 学院 ${cGamesDone}/${cGames.length}` : '';
@@ -962,7 +942,7 @@ export function setupUI({
             <strong>${c.name}${c.id === campusId ? '（当前）' : ''}</strong>
             <span class="手账状态标签 ${(rec.visited?.length || 0) > 0 ? '完成' : ''}">${c.status === 'ready' ? (c.themeTag || c.subtitle) : '待建设'}</span>
           </div>
-          <div class="手账条目描述">风物 ${rec.visited?.length || 0} 处 · 校宠 ${rec.fed?.length || 0} 只 · 委托 ${rec.quests?.length || 0} 项${cGameStr}${fpsDesc}</div>
+          <div class="手账条目描述">风物 ${rec.visited?.length || 0} 处 · 校宠 ${rec.fed?.length || 0} 只 · 委托 ${rec.quests?.length || 0} 项${cGameStr}</div>
         `;
         if (c.status === 'ready' && c.id !== campusId && switchCampus) {
           const goCampusBtn = document.createElement('button');
@@ -1338,7 +1318,7 @@ export function setupUI({
           ? `打开琴房交互钢琴${clears > 0 ? '（已通关）' : ''}`
           : `${collegeGame.collegeName} · ${collegeGame.title}${clears > 0 ? ' ✓' : ''}`;
         gameBtn.addEventListener('click', () => {
-          collegeGameModal?.open(collegeGame, meta);
+          openCollegeGame(collegeGame, meta);
         });
         interactActions.appendChild(gameBtn);
       }
@@ -1405,6 +1385,18 @@ export function setupUI({
         interactActions.appendChild(actBtn);
       });
       interactActions.hidden = false;
+    } else if (meta.kind === 'facility' && meta.facilityAction) {
+      const actBtn = document.createElement('button');
+      actBtn.type = 'button';
+      actBtn.className = '互动主钮';
+      actBtn.textContent = meta.facilityAction.label;
+      actBtn.addEventListener('click', () => {
+        interactFeedback.textContent = meta.facilityAction.feedback;
+        interactFeedback.hidden = false;
+        showToast(meta.facilityAction.feedback, 2600);
+      });
+      interactActions.appendChild(actBtn);
+      interactActions.hidden = false;
     } else {
       interactActions.hidden = true;
     }
@@ -1462,7 +1454,8 @@ export function setupUI({
     if (meta.kind !== 'cat' && meta.kind !== 'pedestrian') {
       unlockJournalTarget(meta);
       triggerQuestEvent({ type: 'visit', name: meta.name, kind: meta.kind });
-      checkEggTrigger(meta.name, meta.center);
+      // 街景设施/游鱼仅为装饰与简介交互，不参与彩蛋触发，避免点击长椅/垃圾桶误解锁附近彩蛋
+      if (meta.kind !== 'facility') checkEggTrigger(meta.name, meta.center);
       renderJournal();
     }
 
@@ -1601,7 +1594,8 @@ export function setupUI({
   const rawSeasonPref = initialSeasonPref ?? initialSeasonKey ?? 'auto';
   let currentSeasonPref = (rawSeasonPref && SEASON_PRESETS[rawSeasonPref]) ? rawSeasonPref : 'auto';
   let currentSeasonKey = resolveSeasonPref(currentSeasonPref);
-  let currentWeatherKey = resolveWeatherPref(initialWeatherPref);
+  let currentWeatherPref = initialWeatherPref === 'live' ? 'live' : resolveWeatherPref(initialWeatherPref);
+  let currentWeatherKey = resolveWeatherPref(initialWeatherPref === 'live' ? 'clear' : initialWeatherPref);
   let modeBeforeFps = 'orbit';
   let navCollapsedBeforeFps = false;
 
@@ -2095,10 +2089,18 @@ export function setupUI({
     });
   }
   if (weatherSelect) {
-    weatherSelect.value = currentWeatherKey;
+    weatherSelect.value = currentWeatherPref;
     on(weatherSelect, 'change', () => {
       const val = weatherSelect.value;
+      if (val === 'live') {
+        currentWeatherPref = 'live';
+        onWeatherPrefChange?.('live');
+        const liveLabel = weatherSelect.querySelector('option[value="live"]')?.textContent || '自动·实时';
+        showToast(`天气已设为跟随扬州实时天气（${liveLabel.replace(/^自动·实时\s*/, '') || '正在同步'}）`, 2400);
+        return;
+      }
       if (!WEATHER_PRESETS[val]) return;
+      currentWeatherPref = val;
       currentWeatherKey = val;
       onWeatherPrefChange?.(val);
       sceneApi.setWeather?.(val);
@@ -2154,105 +2156,132 @@ export function setupUI({
     closeAllPanels();
     if (willOpen) setMoreMenuOpen(true);
   });
-  collegeGameModal = createCollegeGameModal({
-    modalEl: collegeGameBackdropEl,
-    closeBtn: collegeGameCloseBtn,
-    badgeEl: collegeGameBadgeEl,
-    titleEl: collegeGameTitleEl,
-    subtitleEl: collegeGameSubEl,
-    stageEl: collegeGameStageEl,
-    resultEl: collegeGameResultEl,
-    signal,
-    onOpenChange: (isOpen) => {
-      if (isOpen || !isCombat()) {
-        controls.setWalkPaused?.(isOpen);
-      }
-    },
-    onCustomSticker: (game, stk) => {
-      const entry = {
-        id: `cst_${Date.now().toString(36)}`,
-        title: stk.title || `${game.collegeName}画作`,
-        dataUrl: stk.dataUrl,
-      };
-      passport.customStickers = [entry, ...(passport.customStickers || [])].slice(0, 8);
-      if (!activePostcardStickers.includes(entry.id)) {
-        activePostcardStickers.unshift(entry.id);
-        if (activePostcardStickers.length > 3) activePostcardStickers.length = 3;
-      }
-      savePassport(passport);
-      showToast(`贴纸「${entry.title}」已保存到明信片贴纸库！`, 3600);
-    },
-    onComplete: (game, outcome) => {
-      const prev = passport.collegeGames?.[game.id] || { clears: 0, bestScore: 0 };
-      const firstClear = prev.clears === 0;
-      passport.collegeGames[game.id] = {
-        clears: prev.clears + 1,
-        bestScore: Math.max(prev.bestScore || 0, outcome.score || 100),
-      };
-      const parts = [];
-      const rw = game.reward || {};
-      if (firstClear) {
-        if (rw.catFood) {
-          catFoodCount += rw.catFood;
-          parts.push(`猫粮 +${rw.catFood}`);
-        }
-        if (rw.yogurt) {
-          yogurtCount += rw.yogurt;
-          parts.push(`扬大酸奶 +${rw.yogurt}`);
-        }
-        if (rw.boostPets && campus.life?.boostCatsHealthCheckup) {
-          const boosted = campus.life.boostCatsHealthCheckup(0.45);
-          if (boosted > 0) {
-            persistLifeAffinity();
-            parts.push(`全校 ${boosted} 只猫咪亲密度上升`);
+  let collegeGameModalLoading = null;
+  // 学院小游戏弹窗按需加载：college_games.js 不再静态进入首屏，首次打开时才动态 import
+  function ensureCollegeGameModal() {
+    if (collegeGameModal) return Promise.resolve(collegeGameModal);
+    if (!collegeGameModalLoading) {
+      collegeGameModalLoading = import('./college_games.js')
+        .then(({ createCollegeGameModal }) => {
+          collegeGameModal = createCollegeGameModal({
+        modalEl: collegeGameBackdropEl,
+        closeBtn: collegeGameCloseBtn,
+        badgeEl: collegeGameBadgeEl,
+        titleEl: collegeGameTitleEl,
+        subtitleEl: collegeGameSubEl,
+        stageEl: collegeGameStageEl,
+        resultEl: collegeGameResultEl,
+        signal,
+        onOpenChange: (isOpen) => {
+          if (isOpen || !isCombat()) {
+            controls.setWalkPaused?.(isOpen);
           }
-        }
-      }
-      if (outcome.extraFlavor) {
-        const hadFlavor = Boolean(passport.yogurtFlavors?.[outcome.extraFlavor]);
-        passport.yogurtFlavors[outcome.extraFlavor] = (passport.yogurtFlavors[outcome.extraFlavor] || 0) + 1;
-        yogurtCount += 1;
-        parts.push(hadFlavor ? `${outcome.extraFlavor} +1` : `解锁「${outcome.extraFlavor}」+1`);
-      }
-      if (rw.dishName) {
-        const dSet = new Set((passport.dishes || []).map(canonicalDishName));
-        const dishKey = canonicalDishName(rw.dishName);
-        if (!dSet.has(dishKey)) {
-          dSet.add(dishKey);
-          parts.push(`美食图鉴「${dishKey}」`);
-        }
-        passport.dishes = [...dSet];
-      }
-      if (rw.unlockEgg && !triggeredEggs.has(rw.unlockEgg)) {
-        triggeredEggs.add(rw.unlockEgg);
-        if (rw.unlockEgg === 'egg_yzj_michelin') {
-          const michelinEgg = eggDefs.find((e) => e.id === 'egg_yzj_michelin');
-          const dSet = new Set((passport.dishes || []).map(canonicalDishName));
-          dSet.add(canonicalDishName(michelinEgg?.徽章 || '东方米其林'));
-          passport.dishes = [...dSet];
-        }
-        parts.push('点亮校区专属彩蛋');
-      }
-      if (rw.sticker) {
-        const existed = (passport.stickers || []).some((s) => s.id === rw.sticker.id);
-        if (!existed) {
-          passport.stickers = [...(passport.stickers || []), rw.sticker];
-          parts.push(`解锁贴纸「${rw.sticker.title}」`);
-        }
-      }
-      syncInventory();
-      updateCatFoodUI();
-      syncPassportProgress();
-      renderJournal();
-      if (selectedMeta) {
-        renderMetaSpecs(selectedMeta);
-        renderDetailInteractActions(selectedMeta);
-      }
-      const rewardText = parts.length > 0 ? parts.join(' · ') : '学院打卡次数 +1';
-      showToast(`${game.collegeName}「${game.title}」完成：${rewardText}`, 4200);
-      return { rewardText };
-    },
-  });
+        },
+        onCustomSticker: (game, stk) => {
+          const entry = {
+            id: `cst_${Date.now().toString(36)}`,
+            title: stk.title || `${game.collegeName}画作`,
+            dataUrl: stk.dataUrl,
+          };
+          passport.customStickers = [entry, ...(passport.customStickers || [])].slice(0, 8);
+          if (!activePostcardStickers.includes(entry.id)) {
+            activePostcardStickers.unshift(entry.id);
+            if (activePostcardStickers.length > 3) activePostcardStickers.length = 3;
+          }
+          savePassport(passport);
+          showToast(`贴纸「${entry.title}」已保存到明信片贴纸库！`, 3600);
+        },
+        onComplete: (game, outcome) => {
+          const prev = passport.collegeGames?.[game.id] || { clears: 0, bestScore: 0 };
+          const firstClear = prev.clears === 0;
+          passport.collegeGames[game.id] = {
+            clears: prev.clears + 1,
+            bestScore: Math.max(prev.bestScore || 0, outcome.score || 100),
+          };
+          const parts = [];
+          const rw = game.reward || {};
+          if (firstClear) {
+            if (rw.catFood) {
+              catFoodCount += rw.catFood;
+              parts.push(`猫粮 +${rw.catFood}`);
+            }
+            if (rw.yogurt) {
+              yogurtCount += rw.yogurt;
+              parts.push(`扬大酸奶 +${rw.yogurt}`);
+            }
+            if (rw.boostPets && campus.life?.boostCatsHealthCheckup) {
+              const boosted = campus.life.boostCatsHealthCheckup(0.45);
+              if (boosted > 0) {
+                persistLifeAffinity();
+                parts.push(`全校 ${boosted} 只猫咪亲密度上升`);
+              }
+            }
+          }
+          if (outcome.extraFlavor) {
+            const hadFlavor = Boolean(passport.yogurtFlavors?.[outcome.extraFlavor]);
+            passport.yogurtFlavors[outcome.extraFlavor] = (passport.yogurtFlavors[outcome.extraFlavor] || 0) + 1;
+            yogurtCount += 1;
+            parts.push(hadFlavor ? `${outcome.extraFlavor} +1` : `解锁「${outcome.extraFlavor}」+1`);
+          }
+          if (rw.dishName) {
+            const dSet = new Set((passport.dishes || []).map(canonicalDishName));
+            const dishKey = canonicalDishName(rw.dishName);
+            if (!dSet.has(dishKey)) {
+              dSet.add(dishKey);
+              parts.push(`美食图鉴「${dishKey}」`);
+            }
+            passport.dishes = [...dSet];
+          }
+          if (rw.unlockEgg && !triggeredEggs.has(rw.unlockEgg)) {
+            triggeredEggs.add(rw.unlockEgg);
+            if (rw.unlockEgg === 'egg_yzj_michelin') {
+              const michelinEgg = eggDefs.find((e) => e.id === 'egg_yzj_michelin');
+              const dSet = new Set((passport.dishes || []).map(canonicalDishName));
+              dSet.add(canonicalDishName(michelinEgg?.徽章 || '东方米其林'));
+              passport.dishes = [...dSet];
+            }
+            parts.push('点亮校区专属彩蛋');
+          }
+          if (rw.sticker) {
+            const existed = (passport.stickers || []).some((s) => s.id === rw.sticker.id);
+            if (!existed) {
+              passport.stickers = [...(passport.stickers || []), rw.sticker];
+              parts.push(`解锁贴纸「${rw.sticker.title}」`);
+            }
+          }
+          syncInventory();
+          updateCatFoodUI();
+          syncPassportProgress();
+          renderJournal();
+          if (selectedMeta) {
+            renderMetaSpecs(selectedMeta);
+            renderDetailInteractActions(selectedMeta);
+          }
+          const rewardText = parts.length > 0 ? parts.join(' · ') : '学院打卡次数 +1';
+          showToast(`${game.collegeName}「${game.title}」完成：${rewardText}`, 4200);
+          return { rewardText };
+        },
+          });
+          return collegeGameModal;
+        })
+        .catch(() => {
+          collegeGameModalLoading = null;
+          showToast('学院小游戏加载失败，请重试', 2400);
+          return null;
+        });
+    }
+    return collegeGameModalLoading;
+  }
+  function openCollegeGame(game, anchor) {
+    if (!game) return;
+    if (collegeGameModal) {
+      collegeGameModal.open(game, anchor);
+      return;
+    }
+    ensureCollegeGameModal().then((modal) => {
+      modal?.open(game, anchor);
+    });
+  }
   closeAllPanels();
   selectMeta(null);
 
@@ -2630,7 +2659,20 @@ export function setupUI({
   on(ebikeDismountBtn, 'click', () => dismountActiveBike(false));
   if (!isRankAvailable()) {
     const rankTab = journalTabsEl.querySelector('button[data-tab="rank"]');
-    if (rankTab) rankTab.hidden = true;
+    if (rankTab) {
+      rankTab.hidden = true;
+      // toy-sdk 为异步加载，可能晚于场景装配完成：若稍后加载成功则恢复排行榜页签
+      let rankProbe = 0;
+      const rankWaitTimer = window.setInterval(() => {
+        rankProbe += 1;
+        if (isRankAvailable()) {
+          rankTab.hidden = false;
+          window.clearInterval(rankWaitTimer);
+        } else if (rankProbe >= 20) {
+          window.clearInterval(rankWaitTimer);
+        }
+      }, 500);
+    }
   }
   on(journalTabsEl, 'click', (e) => {
     const btn = e.target.closest('button[data-tab]');
@@ -2735,12 +2777,12 @@ export function setupUI({
     pointer.y = -((e.clientY - rect.top) / rect.height) * 2 + 1;
     raycaster.setFromCamera(pointer, sceneApi.camera);
     const hits = raycaster.intersectObjects(campus.pickables, false);
-    if (hits.length > 0 && hits[0].object.userData.pickMeta) {
-      const meta = hits[0].object.userData.pickMeta;
-      campus.setHover(meta.kind === 'building' ? meta.id : null);
-      campus.setLandmarkHover?.(meta);
+    const hoverMeta = hits.length > 0 ? resolvePickMeta(hits[0]) : null;
+    if (hoverMeta) {
+      campus.setHover(hoverMeta.kind === 'building' ? hoverMeta.id : null);
+      campus.setLandmarkHover?.(hoverMeta);
       dom.style.cursor = 'pointer';
-      hoverTip.textContent = meta.name;
+      hoverTip.textContent = hoverMeta.name;
       hoverTip.style.left = `${e.clientX}px`;
       hoverTip.style.top = `${e.clientY}px`;
       hoverTip.hidden = false;
@@ -2921,10 +2963,11 @@ export function setupUI({
     pointer.y = -((e.clientY - rect.top) / rect.height) * 2 + 1;
     raycaster.setFromCamera(pointer, sceneApi.camera);
     const hits = raycaster.intersectObjects(campus.pickables, false);
-    if (hits.length > 0 && hits[0].object.userData.pickMeta) {
+    const clickMeta = hits.length > 0 ? resolvePickMeta(hits[0]) : null;
+    if (clickMeta) {
       const keepWalk = controls.getMode() === 'walk';
       const ridingNow = Boolean(ebikes?.isRiding?.());
-      selectMeta(hits[0].object.userData.pickMeta, !ridingNow, keepWalk);
+      selectMeta(clickMeta, !ridingNow, keepWalk);
     }
   });
 
@@ -3410,8 +3453,8 @@ export function setupUI({
     }
     if (tgt.kind === 'music') {
       const musicGame = findCollegeGameForBuilding(campusId, tgt.meta?.name || '音乐学院');
-      if (musicGame && collegeGameModal) {
-        collegeGameModal.open(musicGame, tgt.meta);
+      if (musicGame) {
+        openCollegeGame(musicGame, tgt.meta);
         return true;
       }
       const song = playPianoEggMelody();
@@ -3422,7 +3465,7 @@ export function setupUI({
       return true;
     }
     if (tgt.kind === 'college_game' && tgt.game) {
-      collegeGameModal?.open(tgt.game, tgt.meta);
+      openCollegeGame(tgt.game, tgt.meta);
       return true;
     }
     if (tgt.meta) {
@@ -3489,6 +3532,7 @@ export function setupUI({
       const totalVal = inv.bagValue + inv.safeValue;
 
       if (fpsWaveEl) fpsWaveEl.textContent = st.chapterLabel.split(' ')[0];
+      if (fpsScoreEl) fpsScoreEl.textContent = '—';
       if (fpsKillsEl) fpsKillsEl.textContent = String(st.kills);
       if (fpsHeadshotsEl) fpsHeadshotsEl.textContent = `${totalVal}`;
       if (fpsStreakEl) fpsStreakEl.textContent = `${inv.backpack.length}/${inv.maxBagSlots}`;
@@ -3601,7 +3645,8 @@ export function setupUI({
       const wInfo = fps.getWeaponInfo();
       const m = st.mission;
 
-      if (fpsWaveEl) fpsWaveEl.textContent = `第 ${st.wave} 波`;
+      if (fpsWaveEl) fpsWaveEl.textContent = `第 ${st.tier} 档`;
+      if (fpsScoreEl) fpsScoreEl.textContent = Number.isFinite(st.scoreCap) ? `${st.score} / ${st.scoreCap}` : String(st.score);
       if (fpsKillsEl) fpsKillsEl.textContent = String(st.kills);
       if (fpsHeadshotsEl) fpsHeadshotsEl.textContent = String(st.headshots);
       if (fpsStreakEl) fpsStreakEl.textContent = st.killStreak > 1 ? `x${st.killStreak}` : String(st.killStreak);
@@ -3719,17 +3764,14 @@ export function setupUI({
       if (fpsGameOverEl) {
         fpsGameOverEl.hidden = !st.gameOver;
         if (st.gameOver && fpsOverStats) {
-          const recF = fpsRecords[campusId];
-          const bestLine = recF ? ` · 历史最佳第 ${recF.bestWave} 波` : '';
-          fpsOverStats.textContent = `评级 ${st.lastGrade}｜坚持至第 ${st.wave} 波，消灭 ${st.kills} 只丧尸（爆头 ${st.headshots}，最高连杀 x${st.maxStreak}${bestLine}）`;
+          const settled = settleScore(st.score, false);
+          fpsOverStats.textContent = `评级 ${st.lastGrade}｜第 ${st.tier} 档 · 本局战功 ${st.score}（阵亡结算 ${settled}）· 消灭 ${st.kills} 只（爆头 ${st.headshots}，最高连杀 x${st.maxStreak}）· 历史最高 ${getBestScore()}`;
         }
       }
       if (fpsVictoryEl) {
         fpsVictoryEl.hidden = !st.victory;
         if (st.victory && fpsVictoryStats) {
-          const recF = fpsRecords[campusId];
-          const bestLine = recF?.bestClearSec ? ` · 最快通关 ${recF.bestClearSec}s` : '';
-          fpsVictoryStats.textContent = `评级 ${st.lastGrade} 级｜用时 ${Math.round(st.elapsedRunSec)} 秒撤离！消灭 ${st.kills} 只丧尸 · 爆头 ${st.headshots} · 连杀 x${st.maxStreak}${bestLine}`;
+          fpsVictoryStats.textContent = `评级 ${st.lastGrade} 级｜第 ${st.tier} 档 · 本局战功 ${st.score} · 用时 ${Math.round(st.elapsedRunSec)} 秒撤离！消灭 ${st.kills} 只丧尸 · 爆头 ${st.headshots} · 连杀 x${st.maxStreak} · 历史最高 ${getBestScore()}`;
         }
       }
       return;
@@ -3823,5 +3865,15 @@ export function setupUI({
     }
   }
 
-  return { updateHUD, updateFPSFrame, selectMeta, recordFpsResult, showToast, syncSystemTime };
+  return {
+    updateHUD,
+    updateFPSFrame,
+    selectMeta,
+    recordFpsResult,
+    showToast,
+    syncSystemTime,
+    preloadDeferred: () => {
+      ensureCollegeGameModal();
+    },
+  };
 }

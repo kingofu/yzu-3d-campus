@@ -1,0 +1,153 @@
+// 降雪粒子：GPU 点精灵雪幕，围绕镜头在包围盒内取模环绕（零 CPU 每帧顶点循环）。
+// 仅负责粒子与开关；积雪覆地/屋顶由 environment.js 复用冬季 uniform 实现。
+import * as THREE from 'three';
+
+export function createSnowfallSystem(group) {
+  const snowGroup = new THREE.Group();
+  snowGroup.name = '降雪粒子';
+  snowGroup.visible = false;
+  snowGroup.userData.noMerge = true;
+  group.add(snowGroup);
+
+  const MAX_FLAKES = 1400;
+  // 估算：雪幕包围盒 46m × 24m × 46m，随镜头无缝取模环绕
+  const BOX_W = 46;
+  const BOX_H = 24;
+  const BOX_D = 46;
+
+  const positions = new Float32Array(MAX_FLAKES * 3);
+  const offsets = new Float32Array(MAX_FLAKES * 3);
+  // aMeta: x 视觉直径(m) / y 下落倍速 / z 横向飘摆(m) / w 相位
+  const meta = new Float32Array(MAX_FLAKES * 4);
+  let s = 48271;
+  const rnd = () => {
+    s = (s * 1664525 + 1013904223) >>> 0;
+    return s / 4294967296;
+  };
+  for (let i = 0; i < MAX_FLAKES; i += 1) {
+    offsets[i * 3] = (rnd() - 0.5) * BOX_W;
+    offsets[i * 3 + 1] = rnd() * BOX_H;
+    offsets[i * 3 + 2] = (rnd() - 0.5) * BOX_D;
+    meta[i * 4] = 0.045 + rnd() * 0.055; // 估算：雪花视觉直径 4.5-10cm
+    meta[i * 4 + 1] = 0.95 + rnd() * 0.7;
+    meta[i * 4 + 2] = 0.25 + rnd() * 0.5;
+    meta[i * 4 + 3] = rnd() * 6.283;
+  }
+
+  const geo = new THREE.BufferGeometry();
+  geo.setAttribute('position', new THREE.BufferAttribute(positions, 3));
+  geo.setAttribute('aOffset', new THREE.BufferAttribute(offsets, 3));
+  geo.setAttribute('aMeta', new THREE.BufferAttribute(meta, 4));
+  geo.setDrawRange(0, MAX_FLAKES);
+
+  const dpr = typeof window !== 'undefined' ? Math.min(window.devicePixelRatio || 1, 2) : 1;
+
+  const mat = new THREE.ShaderMaterial({
+    transparent: true,
+    depthWrite: false,
+    depthTest: true,
+    blending: THREE.NormalBlending,
+    uniforms: {
+      uTime: { value: 0 },
+      uFocusPos: { value: new THREE.Vector3() },
+      uBoxSize: { value: new THREE.Vector3(BOX_W, BOX_H, BOX_D) },
+      uWind: { value: new THREE.Vector3(1.1, 0, -0.45) },
+      uOpacity: { value: 0.82 },
+      uDpr: { value: dpr },
+      uFallSpeed: { value: 2.6 },
+    },
+    vertexShader: [
+      '#include <common>',
+      '#include <logdepthbuf_pars_vertex>',
+      'attribute vec3 aOffset;',
+      'attribute vec4 aMeta;',
+      'uniform float uTime;',
+      'uniform vec3 uFocusPos;',
+      'uniform vec3 uBoxSize;',
+      'uniform vec3 uWind;',
+      'uniform float uDpr;',
+      'uniform float uFallSpeed;',
+      'varying float vSoft;',
+      'void main() {',
+      '  float speed = aMeta.y;',
+      '  float fall = uFallSpeed * speed * uTime;',
+      '  vec3 drift = vec3(',
+      '    sin(uTime * 0.9 * speed + aMeta.w) * aMeta.z,',
+      '    0.0,',
+      '    cos(uTime * 0.7 * speed + aMeta.w * 1.37) * aMeta.z',
+      '  );',
+      '  vec3 moved = aOffset + uWind * (uTime * speed) + drift;',
+      '  vec2 relXZ = mod(moved.xz - uFocusPos.xz + uBoxSize.xz * 0.5, uBoxSize.xz) - uBoxSize.xz * 0.5;',
+      '  float relY = mod(aOffset.y - fall, uBoxSize.y) + 0.3;',
+      '  vec3 worldPos = vec3(uFocusPos.x + relXZ.x, relY, uFocusPos.z + relXZ.y);',
+      '  vec4 mvPosition = viewMatrix * vec4(worldPos, 1.0);',
+      '  gl_Position = projectionMatrix * mvPosition;',
+      '  float dist = max(1.0, -mvPosition.z);',
+      '  gl_PointSize = clamp(aMeta.x * 780.0 * uDpr / dist, 1.4, 26.0);',
+      '  vSoft = (1.0 - smoothstep(20.0, 30.0, dist)) * smoothstep(1.0, 2.4, dist);',
+      '  #include <logdepthbuf_vertex>',
+      '}',
+    ].join('\n'),
+    fragmentShader: [
+      '#include <common>',
+      '#include <logdepthbuf_pars_fragment>',
+      'uniform float uOpacity;',
+      'varying float vSoft;',
+      'void main() {',
+      '  vec2 c = gl_PointCoord - 0.5;',
+      '  float d = length(c) * 2.0;',
+      '  float alpha = (1.0 - smoothstep(0.32, 1.0, d)) * uOpacity * vSoft;',
+      '  if (alpha < 0.008) discard;',
+      '  gl_FragColor = vec4(0.97, 0.985, 1.0, alpha);',
+      '  #include <logdepthbuf_fragment>',
+      '}',
+    ].join('\n'),
+  });
+
+  const points = new THREE.Points(geo, mat);
+  points.frustumCulled = false;
+  points.renderOrder = 215;
+  snowGroup.add(points);
+
+  let modeKey = 'afternoon';
+  let weatherKey = 'clear';
+  let quality = 'high';
+
+  function refreshState() {
+    const active = weatherKey === 'snow';
+    snowGroup.visible = active;
+    if (!active) return;
+    const count = quality === 'low' ? 320 : quality === 'medium' ? 760 : MAX_FLAKES;
+    geo.setDrawRange(0, count);
+    const isDusk = modeKey === 'dusk';
+    const isNight = modeKey === 'apocalypse' || modeKey === 'dawn';
+    mat.uniforms.uOpacity.value = isDusk ? 0.72 : isNight ? 0.5 : 0.82;
+    mat.uniforms.uWind.value.set(isDusk ? 1.6 : 1.1, 0, isDusk ? 0.6 : -0.45);
+  }
+
+  return {
+    setLightingPreset(nextKey) {
+      modeKey = nextKey || 'afternoon';
+      refreshState();
+    },
+    setWeather(nextWeather) {
+      weatherKey = nextWeather || 'clear';
+      refreshState();
+    },
+    setQuality(tier) {
+      quality = tier || 'high';
+      refreshState();
+    },
+    setWarmUpVisibility(flag) {
+      snowGroup.visible = Boolean(flag);
+      if (!flag) refreshState();
+    },
+    update(elapsed, focusPos) {
+      if (!snowGroup.visible) return;
+      mat.uniforms.uTime.value = elapsed;
+      if (focusPos) {
+        mat.uniforms.uFocusPos.value.set(focusPos.x, focusPos.y || 1.6, focusPos.z);
+      }
+    },
+  };
+}

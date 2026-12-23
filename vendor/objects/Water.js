@@ -235,6 +235,12 @@ class Water extends Mesh {
 
 		scope.material = material;
 
+		// 可选倒影降频（本地补丁，升级 Three.js 时须保留）：userData.reflectionInterval = 2 时仅在隔帧重绘倒影目标，其余帧沿用上一帧纹理
+		// （纹理矩阵仍每帧按当前相机更新，保证投影片坐标正确；首次显示/切换时立即重绘）
+		scope.userData.reflectionInterval = 1;
+		scope.userData._reflectionCounter = 0;
+		scope.userData._reflectionEverDone = false;
+
 		scope.onBeforeRender = function ( renderer, scene, camera ) {
 
 			mirrorWorldPosition.setFromMatrixPosition( scope.matrixWorld );
@@ -309,6 +315,16 @@ class Water extends Mesh {
 			projectionMatrix.elements[ 14 ] = clipPlane.w;
 
 			eye.setFromMatrixPosition( camera.matrixWorld );
+
+			// 倒影降频：隔帧跳过反射 Pass（仅重绘倒影目标，材质仍每帧正常绘制）
+			const reflectionInterval = Math.max( 1, scope.userData.reflectionInterval | 0 );
+			if ( reflectionInterval > 1 && scope.userData._reflectionEverDone ) {
+				scope.userData._reflectionCounter += 1;
+				if ( scope.userData._reflectionCounter % reflectionInterval !== 0 ) return;
+			} else {
+				scope.userData._reflectionCounter = 0;
+			}
+			scope.userData._reflectionEverDone = true;
 
 			// Render
 

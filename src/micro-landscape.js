@@ -86,6 +86,8 @@ export function addCampusMicroLandscape(parentGroup, data, junctions, isStreetPr
   const roads = data.道路 || [];
   const targets = collectWayfindingTargets(data);
   const placed = [];
+  // 较大的微景观（宣传栏、廊架）登记行人碰撞；导视牌、花箱、石球阻车墩与绿篱不登记
+  const largeSolidCircles = [];
   const nearPlaced = (x, z, d = 14) => placed.some((p) => Math.hypot(p[0] - x, p[1] - z) < d);
   const nearTree = (x, z, d = 4.5) => treePositions.some((p) => Math.hypot(p[0] - x, p[1] - z) < d);
 
@@ -229,6 +231,10 @@ export function addCampusMicroLandscape(parentGroup, data, junctions, isStreetPr
 
       bb.add(plinth, boxBody, roof, posterF, posterB);
       microGroup.add(bb);
+      // 宣传栏 3.45m 宽 × 0.62m 深：沿牌面宽度布 3 个估算圆（r=0.35）
+      const bbCos = Math.cos(yaw);
+      const bbSin = Math.sin(yaw);
+      for (const ox of [-1.1, 0, 1.1]) largeSolidCircles.push([bx + bbCos * ox, bz - bbSin * ox, 0.35]);
       placed.push([bx, bz]);
       bulletinCount += 1;
     }
@@ -440,6 +446,14 @@ export function addCampusMicroLandscape(parentGroup, data, junctions, isStreetPr
       }
 
       microGroup.add(pGrp);
+      // 廊架 8.6m × 3.6m：按 3×2 网格布 6 个估算圆（r=0.95）覆盖整个休憩廊架占地
+      const pCos = Math.cos(yaw);
+      const pSin = Math.sin(yaw);
+      for (const lx of [-2.8, 0, 2.8]) {
+        for (const lz of [-0.85, 0.85]) {
+          largeSolidCircles.push([px + pCos * lx + pSin * lz, pz - pSin * lx + pCos * lz, 0.95]);
+        }
+      }
       placed.push([px, pz]);
       pergolaCount += 1;
     }
@@ -574,9 +588,27 @@ export function addCampusMicroLandscape(parentGroup, data, junctions, isStreetPr
     }
   }
 
+  let nightRatio = 1;
+  let nightAuto = false;
+  let presetNow = 'afternoon';
+  function applyBulletinEmissive() {
+    const base = (presetNow === 'dusk' || presetNow === 'dawn' || presetNow === 'apocalypse') ? 0.62 : 0.06;
+    const factor = presetNow === 'dusk' && nightAuto ? (0.35 + 0.65 * nightRatio) : 1;
+    bulletinMat.emissiveIntensity = base * factor;
+  }
+
   return {
+    getSolidCircles() {
+      return largeSolidCircles.slice();
+    },
     setLightingPreset(presetKey) {
-      bulletinMat.emissiveIntensity = (presetKey === 'dusk' || presetKey === 'dawn' || presetKey === 'apocalypse') ? 0.62 : 0.06;
+      presetNow = presetKey;
+      applyBulletinEmissive();
+    },
+    setNightLightRatio(ratio = 1, auto = false) {
+      nightRatio = Math.max(0.05, Math.min(1, Number(ratio) || 1));
+      nightAuto = Boolean(auto);
+      applyBulletinEmissive();
     },
     setQuality(tier) {
       const ratio = tier === 'low' ? 0.40 : tier === 'medium' ? 0.72 : 1.0;

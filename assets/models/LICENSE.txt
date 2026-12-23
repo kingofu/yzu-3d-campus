@@ -1,5 +1,4 @@
 Animal rigged GLB models sourced from Polyfork (https://polyfork.dev/licensing):
 - cat.glb: cat-option-b-base.glb (CC BY 4.0 / free personal & commercial use)
-- pigeon.glb: pigeon-base.glb (CC BY 4.0 / free personal & commercial use)
 - waterfowl.glb: duck-base.glb (CC BY 4.0 / free personal & commercial use)
 Credit: Polyfork (https://polyfork.dev)
