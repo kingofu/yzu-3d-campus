@@ -784,8 +784,8 @@ export async function buildBuildings(parentGroup, data, heroBuilders = {}) {
         heroRes = heroBuilders.buildShouxiExpertVilla(bGroup, ring, obb, mats, darkPortalMat, roofPbr, { is059: bName.includes('059') });
         heroTopY = 9.8;
       } else if (bName.includes('005原总务楼')) {
-        heroRes = heroBuilders.buildShouxiAdmin005(bGroup, ring, obb, mats, darkPortalMat);
-        heroTopY = 8.0;
+        heroRes = heroBuilders.buildShouxiAdmin005(bGroup, ring, obb, mats, darkPortalMat, stoneBump);
+        heroTopY = 9.6;
       } else if (!bName.startsWith('念泗') && bName.includes('学生公寓')) {
         heroRes = heroBuilders.buildShouxiStudentDorm(bGroup, ring, obb, building, mats, darkPortalMat, roofPbr);
         heroTopY = (building.层数 || 4) * 3.1 + 3.0;

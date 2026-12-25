@@ -499,28 +499,347 @@ export function buildShouxiExpertVilla(bGroup, ring, obb, mats, darkPortalMat, r
   return { bodyMesh: part.bodyMesh, highlightMeshes: [part.bodyMesh], extraWallMat: wallMat };
 }
 
-// 7. 005原总务楼（2F 深灰现代平挑檐楼 + 横向深色带窗）
-export function buildShouxiAdmin005(bGroup, ring, obb, mats, darkPortalMat) {
-  const plinthH = 0.55;
-  const height = 7.0; // 2F 现代楼
-  const topY = plinthH + height;
-  const darkGreyWall = getCachedSolidMat('#585e64', 0.80);
-  const darkEave = getCachedSolidMat('#454b52', 0.78);
-  const ribbonGlass = new THREE.MeshStandardMaterial({
-    map: getReflectiveWindowTexture('#3c5264'), color: '#9ab4c6', roughness: 0.14, metalness: 0.48,
-  });
-
-  const part = createExtrudedPart(ring, null, plinthH, height, {
-    ...mats, wallMat: darkGreyWall, plinthMat: darkEave, roofCapMat: darkEave,
-  });
-  bGroup.add(part.plinthMesh, part.bodyMesh);
-  bGroup.add(createPerimeterBand(ring, topY - 0.16, 0.44, 1.35, darkEave));
-  for (const wy of [2.15, 5.35]) {
-    bGroup.add(createPerimeterBand(ring, wy, 1.35, 0.14, ribbonGlass));
+let _admin005CurtainTex = null;
+function getAdmin005CurtainTex() {
+  if (_admin005CurtainTex) return _admin005CurtainTex;
+  const c = document.createElement('canvas');
+  c.width = 128;
+  c.height = 128;
+  const ctx = c.getContext('2d');
+  for (let x = 0; x < 128; x += 1) {
+    const wave = Math.sin((x / 128) * Math.PI * 2 * 7) * 0.5 + 0.5;
+    const wave2 = Math.sin((x / 128) * Math.PI * 2 * 14 + 0.8) * 0.12;
+    const t = Math.max(0, Math.min(1, wave * 0.88 + wave2));
+    const r = Math.round(16 + t * 24);
+    const g = Math.round(55 + t * 45);
+    const b = Math.round(150 + t * 74);
+    ctx.fillStyle = `rgb(${r},${g},${b})`;
+    ctx.fillRect(x, 0, 1, 128);
   }
-  addBlueNumberPlate(bGroup, '005', obb.cx - obb.length * 0.42, 2.2, obb.cz + obb.width * 0.52, 0);
+  const grad = ctx.createLinearGradient(0, 0, 0, 128);
+  grad.addColorStop(0, 'rgba(6, 20, 68, 0.34)');
+  grad.addColorStop(0.25, 'rgba(0, 0, 0, 0)');
+  grad.addColorStop(1, 'rgba(8, 26, 80, 0.24)');
+  ctx.fillStyle = grad;
+  ctx.fillRect(0, 0, 128, 128);
+  const tex = new THREE.CanvasTexture(c);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.wrapS = THREE.RepeatWrapping;
+  tex.wrapT = THREE.ClampToEdgeWrapping;
+  _admin005CurtainTex = tex;
+  return tex;
+}
 
-  return { bodyMesh: part.bodyMesh, highlightMeshes: [part.bodyMesh] };
+let _admin005PlasterTex = null;
+function getAdmin005PlasterTex() {
+  if (_admin005PlasterTex) return _admin005PlasterTex;
+  const c = document.createElement('canvas');
+  c.width = 256;
+  c.height = 256;
+  const ctx = c.getContext('2d');
+  ctx.fillStyle = '#c8c3ba';
+  ctx.fillRect(0, 0, 256, 256);
+  const img = ctx.getImageData(0, 0, 256, 256);
+  const d = img.data;
+  let seed = 1337;
+  const rand = () => {
+    seed = (seed * 16807) % 2147483647;
+    return (seed - 1) / 2147483646;
+  };
+  for (let i = 0; i < d.length; i += 4) {
+    const g = (rand() - 0.5) * 18;
+    d[i] = Math.max(0, Math.min(255, d[i] + g));
+    d[i + 1] = Math.max(0, Math.min(255, d[i + 1] + g - 1));
+    d[i + 2] = Math.max(0, Math.min(255, d[i + 2] + g - 2));
+  }
+  ctx.putImageData(img, 0, 0);
+  const tex = new THREE.CanvasTexture(c);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.wrapS = THREE.RepeatWrapping;
+  tex.wrapT = THREE.RepeatWrapping;
+  _admin005PlasterTex = tex;
+  return tex;
+}
+
+// 7. 005原总务楼（对照实景图：浅暖灰水刷石楼梯间高塔+地球浮雕+005蓝白楼牌+挑檐平顶+2F白框宝蓝窗帘阳台+1F内凹回纹花格门厅）
+export function buildShouxiAdmin005(bGroup, ring, obb, mats, darkPortalMat, stoneBump) {
+  const plasterMat = new THREE.MeshStandardMaterial({
+    map: getAdmin005PlasterTex(),
+    bumpMap: stoneBump || null,
+    bumpScale: 0.025,
+    roughness: 0.90,
+    metalness: 0.02,
+  });
+  const plasterLightMat = getCachedSolidMat('#d4cfc6', 0.88);
+  const plasterTrimMat = getCachedSolidMat('#b8b3aa', 0.86);
+  const plinthMat = getCachedSolidMat('#8e8982', 0.88);
+  const grooveMat = getCachedSolidMat('#68645e', 0.90);
+  const whiteSoffitMat = getCachedSolidMat('#f2f1eb', 0.84);
+  const porchBrownMat = getCachedSolidMat('#b88458', 0.84);
+  const whiteMullionMat = getCachedSolidMat('#f6f7fa', 0.36, 0.16);
+  const huiwenMat = getCachedSolidMat('#e2dfd8', 0.86);
+  const roofDeckMat = getCachedSolidMat('#6e7276', 0.92);
+  const apronMat = getCachedSolidMat('#c4c1ba', 0.90);
+  const stepMat = getCachedSolidMat('#b0ada6', 0.88);
+  const curtainMat = new THREE.MeshStandardMaterial({
+    map: getAdmin005CurtainTex(),
+    roughness: 0.35,
+    metalness: 0.12,
+    side: THREE.DoubleSide,
+  });
+  const glassPaneMat = new THREE.MeshStandardMaterial({
+    color: '#d8e9f8',
+    roughness: 0.08,
+    metalness: 0.35,
+    transparent: true,
+    opacity: 0.28,
+    depthWrite: false,
+  });
+
+  // A. 西北角突出高耸楼梯间（x: 126.32..133.20, z: 188.04..194.05）
+  const towerBodyMesh = new THREE.Mesh(new THREE.BoxGeometry(6.88, 8.77, 6.01), plasterMat);
+  towerBodyMesh.position.set(129.76, 4.765, 191.045);
+  towerBodyMesh.castShadow = true;
+  towerBodyMesh.receiveShadow = true;
+  bGroup.add(towerBodyMesh);
+
+  // B. 中东侧 2F 主体（x: 132.80..152.65, z: 188.35..201.85）
+  const mainBodyMesh = new THREE.Mesh(new THREE.BoxGeometry(19.85, 6.87, 13.50), plasterMat);
+  mainBodyMesh.position.set(142.725, 3.815, 195.10);
+  mainBodyMesh.castShadow = true;
+  mainBodyMesh.receiveShadow = true;
+  bGroup.add(mainBodyMesh);
+
+  const plinthGeos = [];
+  const plasterGeos = [];
+  const trimGeos = [];
+  const lightGeos = [];
+  const grooveGeos = [];
+  const mullionGeos = [];
+  const glassGeos = [];
+  const curtainGeos = [];
+  const porchGeos = [];
+  const darkGeos = [];
+  const huiwenGeos = [];
+
+  // 台基
+  pushBox(plinthGeos, 6.96, 0.38, 6.09, 129.76, 0.19, 191.045);
+  pushBox(plinthGeos, 19.95, 0.38, 13.60, 142.725, 0.19, 195.10);
+
+  // 塔楼压顶与四道水平分格缝
+  pushBox(plasterGeos, 7.06, 0.18, 6.19, 129.76, 9.24, 191.045);
+  for (const gy of [2.05, 4.15, 6.25, 8.20]) {
+    pushBox(grooveGeos, 0.06, 0.055, 6.04, 126.30, gy, 191.045);
+    pushBox(grooveGeos, 6.90, 0.055, 0.06, 129.76, gy, 188.02);
+    if (gy > 7.6) {
+      pushBox(grooveGeos, 6.88, 0.055, 0.06, 129.76, gy, 194.07);
+    } else {
+      pushBox(grooveGeos, 2.03, 0.055, 0.06, 127.335, gy, 194.07);
+    }
+  }
+
+  // 主体腰线与三面水平分格缝
+  pushBox(lightGeos, 20.21, 0.21, 13.86, 142.725, 3.655, 195.10);
+  for (const gy of [2.05, 5.45]) {
+    pushBox(grooveGeos, 19.89, 0.055, 0.06, 142.725, gy, 201.87);
+    pushBox(grooveGeos, 19.89, 0.055, 0.06, 142.725, gy, 188.33);
+    pushBox(grooveGeos, 0.06, 0.055, 13.54, 152.67, gy, 195.10);
+  }
+
+  // 悬挑混凝土平顶檐板（北出塔楼 1.39m 使西视角左上探出薄檐，西退塔楼面 0.43m，西出二层阳台 1.40m）
+  pushBox(plasterGeos, 26.90, 0.27, 16.30, 140.20, 7.385, 194.80);
+  pushBox(lightGeos, 26.82, 0.05, 16.22, 140.20, 7.225, 194.80);
+  // 屋顶低女儿墙压边
+  pushBox(plasterGeos, 25.70, 0.26, 0.24, 140.20, 7.65, 202.28);
+  pushBox(plasterGeos, 25.70, 0.26, 0.24, 140.20, 7.65, 187.30);
+  pushBox(plasterGeos, 0.24, 0.26, 15.20, 152.98, 7.65, 194.80);
+  pushBox(plasterGeos, 0.24, 0.26, 15.20, 127.45, 7.65, 194.80);
+
+  // C. 西南内凹一层门厅 + 二层白框宝蓝窗帘封闭阳台
+  pushBox(lightGeos, 5.15, 0.21, 8.10, 130.525, 3.655, 198.10);
+  // 阳台实心浅暖灰水泥石漆栏板（与塔楼同材质）+ 中段水平凹槽 + 压顶
+  pushBox(plasterGeos, 0.22, 0.99, 7.90, 128.15, 4.255, 198.00);
+  pushBox(plasterGeos, 4.95, 0.99, 0.22, 130.625, 4.255, 201.88);
+  pushBox(grooveGeos, 0.04, 0.045, 7.92, 128.03, 4.26, 198.00);
+  pushBox(grooveGeos, 4.97, 0.045, 0.04, 130.625, 4.26, 202.00);
+  pushBox(lightGeos, 0.28, 0.08, 8.00, 128.15, 4.79, 198.00);
+  pushBox(lightGeos, 5.05, 0.08, 0.28, 130.625, 4.79, 201.88);
+
+  // 二层封闭阳光房白框 + 玻璃 + 宝蓝褶皱窗帘（西面 5 跨、南面 3 跨）
+  const svY0 = 4.83;
+  const svY1 = 7.22;
+  const svH = svY1 - svY0;
+  const svMidY = (svY0 + svY1) * 0.5;
+  const svTransomY = 6.32;
+  // 西面（x = 128.26, z = 194.15..201.80）
+  pushBox(glassGeos, 0.03, svH - 0.08, 7.58, 128.30, svMidY, 197.975);
+  pushBox(mullionGeos, 0.08, 0.08, 7.65, 128.26, svY0 + 0.04, 197.975);
+  pushBox(mullionGeos, 0.08, 0.08, 7.65, 128.26, svY1 - 0.04, 197.975);
+  pushBox(mullionGeos, 0.08, 0.07, 7.65, 128.26, svTransomY, 197.975);
+  for (let i = 0; i <= 5; i += 1) {
+    const mz = 194.19 + (i / 5) * 7.57;
+    pushBox(mullionGeos, 0.08, svH, 0.07, 128.26, svMidY, mz);
+  }
+  const westCurtainTex = getAdmin005CurtainTex().clone();
+  westCurtainTex.needsUpdate = true;
+  westCurtainTex.repeat.set(3.2, 1);
+  const westCurtain = new THREE.Mesh(
+    new THREE.PlaneGeometry(7.58, svH - 0.06),
+    new THREE.MeshStandardMaterial({ map: westCurtainTex, roughness: 0.35, metalness: 0.12, side: THREE.DoubleSide }),
+  );
+  westCurtain.rotation.y = -Math.PI / 2;
+  westCurtain.position.set(128.44, svMidY, 197.975);
+  bGroup.add(westCurtain);
+
+  // 南面（z = 201.76, x = 128.26..132.95）
+  pushBox(glassGeos, 4.62, svH - 0.08, 0.03, 130.605, svMidY, 201.72);
+  pushBox(mullionGeos, 4.69, 0.08, 0.08, 130.605, svY0 + 0.04, 201.76);
+  pushBox(mullionGeos, 4.69, 0.08, 0.08, 130.605, svY1 - 0.04, 201.76);
+  pushBox(mullionGeos, 4.69, 0.07, 0.08, 130.605, svTransomY, 201.76);
+  for (let i = 0; i <= 3; i += 1) {
+    const mx = 128.30 + (i / 3) * 4.61;
+    pushBox(mullionGeos, 0.07, svH, 0.08, mx, svMidY, 201.76);
+  }
+  const southCurtainTex = getAdmin005CurtainTex().clone();
+  southCurtainTex.needsUpdate = true;
+  southCurtainTex.repeat.set(2.0, 1);
+  const southCurtain = new THREE.Mesh(
+    new THREE.PlaneGeometry(4.62, svH - 0.06),
+    new THREE.MeshStandardMaterial({ map: southCurtainTex, roughness: 0.35, metalness: 0.12, side: THREE.DoubleSide }),
+  );
+  southCurtain.position.set(130.605, svMidY, 201.58);
+  bGroup.add(southCurtain);
+
+  // 一层内凹门厅：暖棕内墙、白色平顶、深框玻璃门、两级台阶、西南方柱、中式回纹花格窗
+  const apron = new THREE.Mesh(new THREE.BoxGeometry(7.4, 0.14, 8.3), apronMat);
+  apron.position.set(129.5, 0.09, 198.15);
+  apron.receiveShadow = true;
+  bGroup.add(apron);
+
+  const porchCeiling = new THREE.Mesh(new THREE.BoxGeometry(4.70, 0.08, 7.90), whiteSoffitMat);
+  porchCeiling.position.set(130.50, 3.51, 198.00);
+  bGroup.add(porchCeiling);
+
+  pushBox(porchGeos, 0.30, 3.34, 7.75, 132.45, 1.83, 197.925);
+  pushBox(porchGeos, 4.10, 3.34, 0.24, 130.45, 1.83, 194.14);
+  // 门厅入口门与两级台阶
+  pushBox(darkGeos, 0.12, 2.40, 2.40, 132.28, 1.55, 199.0);
+  pushBox(mullionGeos, 0.14, 2.44, 0.08, 132.26, 1.55, 197.80);
+  pushBox(mullionGeos, 0.14, 2.44, 0.08, 132.26, 1.55, 200.20);
+  pushBox(mullionGeos, 0.14, 2.44, 0.07, 132.26, 1.55, 199.0);
+  pushBox(mullionGeos, 0.14, 0.08, 2.48, 132.26, 2.75, 199.0);
+  const stepGeos = [];
+  pushBox(stepGeos, 0.65, 0.18, 2.80, 131.975, 0.25, 199.0);
+  pushBox(stepGeos, 0.35, 0.18, 2.80, 132.125, 0.43, 199.0);
+  addMerged(bGroup, stepGeos, stepMat, { castShadow: false });
+
+  // 中式镂空回纹水泥花格屏（x = 128.95, z = 194.40..196.25, y = 0.85..3.35，无实心黑背板）
+  pushBox(huiwenGeos, 0.14, 2.54, 0.10, 128.95, 2.10, 194.40);
+  pushBox(huiwenGeos, 0.14, 2.54, 0.10, 128.95, 2.10, 196.25);
+  pushBox(huiwenGeos, 0.14, 0.10, 1.95, 128.95, 0.85, 195.325);
+  pushBox(huiwenGeos, 0.14, 0.10, 1.95, 128.95, 3.35, 195.325);
+  for (let row = 0; row < 4; row += 1) {
+    for (let col = 0; col < 3; col += 1) {
+      const cy = 1.18 + row * 0.61;
+      const cz = 194.71 + col * 0.61;
+      // 外环回纹
+      pushBox(huiwenGeos, 0.12, 0.055, 0.48, 128.95, cy + 0.22, cz);
+      pushBox(huiwenGeos, 0.12, 0.055, 0.48, 128.95, cy - 0.22, cz);
+      pushBox(huiwenGeos, 0.12, 0.48, 0.055, 128.95, cy, cz - 0.22);
+      pushBox(huiwenGeos, 0.12, 0.48, 0.055, 128.95, cy, cz + 0.22);
+      // 内环回纹
+      pushBox(huiwenGeos, 0.12, 0.05, 0.24, 128.95, cy + 0.09, cz);
+      pushBox(huiwenGeos, 0.12, 0.05, 0.24, 128.95, cy - 0.09, cz);
+      pushBox(huiwenGeos, 0.12, 0.22, 0.05, 128.95, cy, cz - 0.09);
+      pushBox(huiwenGeos, 0.12, 0.22, 0.05, 128.95, cy, cz + 0.09);
+    }
+  }
+
+  // 西南角方柱
+  const swPillar = new THREE.Mesh(new THREE.BoxGeometry(0.76, 3.40, 0.76), plasterMat);
+  swPillar.position.set(128.48, 1.86, 201.55);
+  swPillar.castShadow = true;
+  swPillar.receiveShadow = true;
+  bGroup.add(swPillar);
+
+  // 三面（南/北/东）统一白框宝蓝窗帘外窗
+  const addWindowBay = (wx, wz, w, y0, y1, face) => {
+    const h = y1 - y0;
+    const my = (y0 + y1) * 0.5;
+    const transomY = y1 - 0.52;
+    if (face === 'S' || face === 'N') {
+      const s = face === 'S' ? 1 : -1;
+      pushBox(curtainGeos, w - 0.08, h - 0.08, 0.02, wx, my, wz + s * 0.02);
+      pushBox(glassGeos, w - 0.06, h - 0.06, 0.02, wx, my, wz + s * 0.05);
+      pushBox(mullionGeos, w, 0.08, 0.08, wx, y0 + 0.04, wz + s * 0.08);
+      pushBox(mullionGeos, w, 0.08, 0.08, wx, y1 - 0.04, wz + s * 0.08);
+      pushBox(mullionGeos, w, 0.06, 0.08, wx, transomY, wz + s * 0.08);
+      for (let i = 0; i <= 3; i += 1) {
+        pushBox(mullionGeos, 0.07, h, 0.08, wx - w * 0.5 + (i / 3) * w, my, wz + s * 0.08);
+      }
+      pushBox(trimGeos, w + 0.20, 0.09, 0.16, wx, y0 - 0.03, wz + s * 0.08);
+    } else {
+      pushBox(curtainGeos, 0.02, h - 0.08, w - 0.08, wx + 0.02, my, wz);
+      pushBox(glassGeos, 0.02, h - 0.06, w - 0.06, wx + 0.05, my, wz);
+      pushBox(mullionGeos, 0.08, 0.08, w, wx + 0.08, y0 + 0.04, wz);
+      pushBox(mullionGeos, 0.08, 0.08, w, wx + 0.08, y1 - 0.04, wz);
+      pushBox(mullionGeos, 0.08, 0.06, w, wx + 0.08, transomY, wz);
+      for (let i = 0; i <= 3; i += 1) {
+        pushBox(mullionGeos, 0.08, h, 0.07, wx + 0.08, my, wz - w * 0.5 + (i / 3) * w);
+      }
+      pushBox(trimGeos, 0.16, 0.09, w + 0.20, wx + 0.08, y0 - 0.03, wz);
+    }
+  };
+  for (const [y0, y1] of [[1.25, 2.95], [4.65, 6.45]]) {
+    for (const bx of [135.2, 138.8, 142.4, 146.0, 149.6]) {
+      addWindowBay(bx, 201.85, 2.4, y0, y1, 'S');
+      addWindowBay(bx, 188.35, 2.4, y0, y1, 'N');
+    }
+    for (const bz of [191.2, 195.1, 199.0]) {
+      addWindowBay(152.65, bz, 2.4, y0, y1, 'E');
+    }
+  }
+
+  // 屋顶防水面层
+  const deckGeos = [];
+  pushBox(deckGeos, 19.3, 0.06, 13.4, 142.85, 7.55, 195.10);
+  pushBox(deckGeos, 5.35, 0.06, 8.1, 130.525, 7.55, 198.10);
+  addMerged(bGroup, deckGeos, roofDeckMat, { castShadow: false });
+
+  addMerged(bGroup, plinthGeos, plinthMat);
+  addMerged(bGroup, plasterGeos, plasterMat);
+  addMerged(bGroup, trimGeos, plasterTrimMat);
+  addMerged(bGroup, lightGeos, plasterLightMat);
+  addMerged(bGroup, grooveGeos, grooveMat, { castShadow: false });
+  addMerged(bGroup, porchGeos, porchBrownMat);
+  addMerged(bGroup, darkGeos, darkPortalMat, { castShadow: false });
+  addMerged(bGroup, huiwenGeos, huiwenMat, { castShadow: false });
+  addMerged(bGroup, curtainGeos, curtainMat, { castShadow: false });
+  addMerged(bGroup, glassGeos, glassPaneMat, { castShadow: false, receiveShadow: false });
+  addMerged(bGroup, mullionGeos, whiteMullionMat, { castShadow: false });
+
+  // 标牌与浮雕：塔楼西面居中地球托举浮雕 + 右下 005 蓝白楼牌 + 西南方柱小蓝牌与金色铜牌
+  const globeRelief = createSignMesh('admin005', 'admin005_globe_relief', 1.65, 1.65, { transparent: true });
+  globeRelief.rotation.y = -Math.PI / 2;
+  globeRelief.position.set(126.27, 6.95, 191.05);
+  bGroup.add(globeRelief);
+
+  const plate005 = createSignMesh('005', 'yzu_plate_005', 0.98, 0.58, { transparent: false });
+  plate005.rotation.y = -Math.PI / 2;
+  plate005.position.set(126.26, 2.75, 193.02);
+  bGroup.add(plate005);
+
+  const entryTag = createSignMesh('005|入口', 'street_plate_blue', 0.48, 0.24, { transparent: false });
+  entryTag.rotation.y = -Math.PI / 2;
+  entryTag.position.set(128.08, 3.16, 201.55);
+  bGroup.add(entryTag);
+
+  const brassPlaque = createSignMesh('后勤保障', 'admin005_brass_plaque', 0.76, 0.42, { transparent: false });
+  brassPlaque.rotation.y = -Math.PI / 2;
+  brassPlaque.position.set(128.08, 1.98, 201.55);
+  bGroup.add(brassPlaque);
+
+  return { bodyMesh: mainBodyMesh, highlightMeshes: [mainBodyMesh, towerBodyMesh] };
 }
 
 // 8. 西区学生公寓 S1–S5（078–093）

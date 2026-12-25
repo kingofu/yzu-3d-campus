@@ -1048,11 +1048,11 @@ export function getSignTexture(text = '扬州大学', style = 'granite_gold') {
   if (textureCache.has(key)) return textureCache.get(key);
   const canvas = document.createElement('canvas');
   const isVert = style === 'vertical_gold' || style === 'vertical_black_gold' || style === 'vertical_stone_black' || style === 'transparent_gold_vert' || style === 'transparent_dark_vert' || style === 'vertical_yzu_canteen' || style === 'sfa_motto_vert';
-  const isSquare = style === 'yzu_emblem' || style === 'square_green_gold' || style === 'sfa_emblem' || style === 'sfa_donor_arch' || style === 'sfa_intro_plaque' || style === 'taihu_seal_red' || style === 'scholar_portrait';
+  const isSquare = style === 'yzu_emblem' || style === 'square_green_gold' || style === 'sfa_emblem' || style === 'sfa_donor_arch' || style === 'sfa_intro_plaque' || style === 'taihu_seal_red' || style === 'scholar_portrait' || style === 'admin005_globe_relief';
   const isGateRelief = style === 'gate_gold_relief' || style === 'gate_gold_extrude';
   const isTallCanteen = style === 'vertical_yzu_canteen';
   const isRedAwning = style === 'red_canteen_awning';
-  const isStreetPlate = style === 'street_plate_blue' || style === 'tree_brass_plaque';
+  const isStreetPlate = style === 'street_plate_blue' || style === 'tree_brass_plaque' || style === 'yzu_plate_005' || style === 'admin005_brass_plaque';
   const isBookMonument = style === 'book_monument';
   const isAtmSign = style === 'gate_icbc_atm';
   const isLedScroll = style === 'gate_led_scroll';
@@ -1740,6 +1740,101 @@ export function getSignTexture(text = '扬州大学', style = 'granite_gold') {
     ctx.textBaseline = 'middle';
     ctx.font = 'bold 26px "KaiTi", "STKaiti", serif';
     ctx.fillText(text || '先贤纪念', 128, 222, 220);
+  } else if (style === 'admin005_globe_relief') {
+    // 005原总务楼西立面水泥灰地球与托举双翼浮雕（256×256 透明底）
+    ctx.clearRect(0, 0, 256, 256);
+    const drawRelief = (ox, oy, color, lw) => {
+      ctx.save();
+      ctx.translate(ox, oy);
+      ctx.strokeStyle = color;
+      ctx.lineWidth = lw;
+      ctx.lineCap = 'round';
+      ctx.lineJoin = 'round';
+      // 地球外圈与经纬线
+      ctx.beginPath();
+      ctx.arc(128, 102, 52, 0, Math.PI * 2);
+      ctx.stroke();
+      for (const rx of [16, 34]) {
+        ctx.beginPath();
+        ctx.ellipse(128, 102, rx, 52, 0, 0, Math.PI * 2);
+        ctx.stroke();
+      }
+      ctx.beginPath();
+      ctx.moveTo(76, 102);
+      ctx.lineTo(180, 102);
+      ctx.stroke();
+      for (const dy of [-24, 24]) {
+        ctx.beginPath();
+        ctx.ellipse(128, 102 + dy, 46, 10, 0, 0, Math.PI * 2);
+        ctx.stroke();
+      }
+      // 下方对称托举弧翼与立柱
+      ctx.beginPath();
+      ctx.moveTo(128, 158);
+      ctx.lineTo(128, 208);
+      ctx.stroke();
+      ctx.beginPath();
+      ctx.moveTo(118, 206);
+      ctx.quadraticCurveTo(106, 172, 62, 148);
+      ctx.quadraticCurveTo(96, 156, 120, 178);
+      ctx.stroke();
+      ctx.beginPath();
+      ctx.moveTo(138, 206);
+      ctx.quadraticCurveTo(150, 172, 194, 148);
+      ctx.quadraticCurveTo(160, 156, 136, 178);
+      ctx.stroke();
+      ctx.restore();
+    };
+    drawRelief(2, 2, 'rgba(232, 229, 222, 0.45)', 7);
+    drawRelief(-2, -2, 'rgba(72, 68, 62, 0.52)', 7);
+    drawRelief(0, 0, 'rgba(138, 133, 126, 0.40)', 5);
+  } else if (style === 'yzu_plate_005') {
+    // 扬州大学瘦西湖校区 005 蓝白楼牌（256×160）
+    ctx.fillStyle = '#e8edf5';
+    ctx.fillRect(0, 0, 256, 160);
+    ctx.fillStyle = '#1a458e';
+    ctx.fillRect(6, 6, 160, 148);
+    ctx.fillStyle = '#f3f4f6';
+    ctx.fillRect(166, 6, 84, 148);
+    ctx.strokeStyle = '#1a458e';
+    ctx.lineWidth = 3;
+    ctx.strokeRect(166, 6, 84, 148);
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillStyle = '#ffffff';
+    ctx.font = 'bold 31px "Microsoft YaHei", "PingFang SC", sans-serif';
+    ctx.fillText('扬州大学', 86, 56, 144);
+    ctx.font = 'bold 21px "Microsoft YaHei", "PingFang SC", sans-serif';
+    ctx.fillText('瘦西湖校区', 86, 108, 144);
+    ctx.fillStyle = '#1a458e';
+    ctx.font = 'bold 38px "Arial", sans-serif';
+    ctx.fillText('005', 208, 68, 76);
+    ctx.font = 'bold 17px "Microsoft YaHei", sans-serif';
+    ctx.fillText('总务楼', 208, 118, 74);
+  } else if (style === 'admin005_brass_plaque') {
+    // 005 原总务楼门厅西南柱金色铜牌（256×160）
+    const grad = ctx.createLinearGradient(0, 0, 256, 160);
+    grad.addColorStop(0, '#d4b668');
+    grad.addColorStop(0.5, '#c6a24e');
+    grad.addColorStop(1, '#b28d3d');
+    ctx.fillStyle = grad;
+    ctx.fillRect(0, 0, 256, 160);
+    ctx.strokeStyle = '#5e4618';
+    ctx.lineWidth = 5;
+    ctx.strokeRect(10, 10, 236, 140);
+    ctx.fillStyle = '#5e4618';
+    for (const [sx, sy] of [[22, 22], [234, 22], [22, 138], [234, 138]]) {
+      ctx.beginPath();
+      ctx.arc(sx, sy, 4, 0, Math.PI * 2);
+      ctx.fill();
+    }
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillStyle = '#47330f';
+    ctx.font = 'bold 30px "KaiTi", "STKaiti", serif';
+    ctx.fillText('扬州大学', 128, 60, 212);
+    ctx.font = 'bold 24px "KaiTi", "STKaiti", serif';
+    ctx.fillText('瘦西湖校区后勤保障', 128, 108, 214);
   } else {
     ctx.fillStyle = '#314954';
     ctx.fillRect(0, 0, 512, 128);
