@@ -372,12 +372,12 @@ export function buildScooterModel(lookOrVariant = 'mint', withRider = false) {
     steerPivot.add(grip, mirror);
   }
 
-  const beamGeo = new THREE.ConeGeometry(1.5, 6.2, 12, 1, true);
+  const beamGeo = new THREE.ConeGeometry(0.52, 3.4, 16, 1, true);
   beamGeo.rotateX(Math.PI * 0.5);
-  beamGeo.translate(0, 0, -3.1);
+  beamGeo.translate(0, 0, -1.7);
   const headlightBeam = new THREE.Mesh(
     beamGeo,
-    new THREE.MeshBasicMaterial({ color: '#fff4cf', transparent: true, opacity: 0.18, depthWrite: false, side: THREE.DoubleSide })
+    new THREE.MeshBasicMaterial({ color: '#fff4cf', transparent: true, opacity: 0.08, depthWrite: false, blending: THREE.AdditiveBlending, side: THREE.DoubleSide })
   );
   headlightBeam.position.set(0, 0.56, -0.15);
   headlightBeam.rotation.x = 0.14;

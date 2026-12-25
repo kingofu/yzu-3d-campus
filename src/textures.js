@@ -137,7 +137,7 @@ export function getFacadeTextures(styleKey = 'academic') {
     }
     ctx.strokeStyle = styleKey === 'crimson_historic' || styleKey === 'brick_modern'
       ? 'rgba(235, 224, 212, 0.24)'
-      : 'rgba(200, 208, 216, 0.18)';
+      : 'rgba(218, 224, 232, 0.34)';
     ctx.lineWidth = 2;
     bctx.strokeStyle = 'rgb(88,88,88)';
     bctx.lineWidth = 2.5;
@@ -501,8 +501,8 @@ export function getRoadTexture(kind = 'main') {
     for (let i = 0; i < 420; i += 1) {
       const x = (i * 37) % 128;
       const y = (i * 59) % 128;
-      ctx.fillStyle = i % 2 === 0 ? 'rgba(255,255,255,0.06)' : 'rgba(0,0,0,0.08)';
-      ctx.fillRect(x, y, 2, 2);
+      ctx.fillStyle = i % 2 === 0 ? 'rgba(255,255,255,0.025)' : 'rgba(0,0,0,0.03)';
+      ctx.fillRect(x, y, 1, 1);
     }
     if (!isJunction) {
       ctx.fillStyle = '#d8d3c8';
@@ -606,6 +606,38 @@ export function getSingleBasketballTexture() {
   tex.wrapS = THREE.ClampToEdgeWrapping;
   tex.wrapT = THREE.ClampToEdgeWrapping;
   textureCache.set('basketball_single', tex);
+  return tex;
+}
+
+// 单片标准篮球场纹理（256x512 纵向：长边沿 V 轴，瘦西湖实拍青绿主场+珊瑚砖红三秒区与围边）
+export function getShouxiSingleBasketballTexture() {
+  if (textureCache.has('basketball_single_shouxi')) return textureCache.get('basketball_single_shouxi');
+  const canvas = document.createElement('canvas');
+  canvas.width = 256;
+  canvas.height = 512;
+  const ctx = canvas.getContext('2d');
+  ctx.fillStyle = '#c95345';
+  ctx.fillRect(0, 0, 256, 512);
+  ctx.fillStyle = '#2f8a74';
+  ctx.fillRect(20, 24, 216, 464);
+  ctx.strokeStyle = 'rgba(255,255,255,0.94)';
+  ctx.lineWidth = 4;
+  ctx.strokeRect(20, 24, 216, 464);
+  ctx.beginPath(); ctx.moveTo(20, 256); ctx.lineTo(236, 256); ctx.stroke();
+  ctx.beginPath(); ctx.arc(128, 256, 28, 0, Math.PI * 2); ctx.stroke();
+  ctx.fillStyle = '#c95345';
+  ctx.fillRect(92, 24, 72, 68);
+  ctx.fillRect(92, 420, 72, 68);
+  ctx.strokeRect(92, 24, 72, 68);
+  ctx.strokeRect(92, 420, 72, 68);
+  ctx.beginPath(); ctx.arc(128, 92, 26, 0, Math.PI); ctx.stroke();
+  ctx.beginPath(); ctx.arc(128, 420, 26, Math.PI, Math.PI * 2); ctx.stroke();
+  ctx.beginPath(); ctx.arc(128, 44, 74, 0.14 * Math.PI, 0.86 * Math.PI); ctx.stroke();
+  ctx.beginPath(); ctx.arc(128, 468, 74, 1.14 * Math.PI, 1.86 * Math.PI); ctx.stroke();
+  const tex = configureTexture(canvas, { repeatX: 1, repeatY: 1, srgb: true });
+  tex.wrapS = THREE.ClampToEdgeWrapping;
+  tex.wrapT = THREE.ClampToEdgeWrapping;
+  textureCache.set('basketball_single_shouxi', tex);
   return tex;
 }
 
@@ -1015,13 +1047,17 @@ export function getSignTexture(text = '扬州大学', style = 'granite_gold') {
   const key = `sign:${text}:${style}`;
   if (textureCache.has(key)) return textureCache.get(key);
   const canvas = document.createElement('canvas');
-  const isVert = style === 'vertical_gold' || style === 'vertical_black_gold' || style === 'vertical_stone_black' || style === 'transparent_gold_vert' || style === 'transparent_dark_vert' || style === 'vertical_yzu_canteen';
-  const isSquare = style === 'yzu_emblem' || style === 'square_green_gold';
+  const isVert = style === 'vertical_gold' || style === 'vertical_black_gold' || style === 'vertical_stone_black' || style === 'transparent_gold_vert' || style === 'transparent_dark_vert' || style === 'vertical_yzu_canteen' || style === 'sfa_motto_vert';
+  const isSquare = style === 'yzu_emblem' || style === 'square_green_gold' || style === 'sfa_emblem' || style === 'sfa_donor_arch' || style === 'sfa_intro_plaque' || style === 'taihu_seal_red' || style === 'scholar_portrait';
   const isGateRelief = style === 'gate_gold_relief' || style === 'gate_gold_extrude';
   const isTallCanteen = style === 'vertical_yzu_canteen';
   const isRedAwning = style === 'red_canteen_awning';
-  canvas.width = isSquare ? 256 : isTallCanteen ? 256 : isVert ? 128 : isGateRelief ? 1024 : 512;
-  canvas.height = isSquare ? 256 : isTallCanteen ? 1024 : isVert ? 384 : isGateRelief ? 256 : isRedAwning ? 160 : 128;
+  const isStreetPlate = style === 'street_plate_blue' || style === 'tree_brass_plaque';
+  const isBookMonument = style === 'book_monument';
+  const isAtmSign = style === 'gate_icbc_atm';
+  const isLedScroll = style === 'gate_led_scroll';
+  canvas.width = isSquare ? 256 : isTallCanteen ? 256 : isStreetPlate ? 256 : isLedScroll ? 256 : isVert ? 128 : isGateRelief ? 1024 : 512;
+  canvas.height = isSquare ? 256 : isTallCanteen ? 1024 : isStreetPlate ? 160 : isBookMonument ? 256 : isLedScroll ? 64 : isAtmSign ? 112 : isVert ? 384 : isGateRelief ? 256 : isRedAwning ? 160 : 128;
   const ctx = canvas.getContext('2d');
 
   if (style === 'gate_gold_relief' || style === 'gate_gold_extrude') {
@@ -1040,17 +1076,17 @@ export function getSignTexture(text = '扬州大学', style = 'granite_gold') {
 
     if (isFront) {
       const goldGrad = ctx.createLinearGradient(0, 38, 0, 222);
-      goldGrad.addColorStop(0.0, '#fce386');
-      goldGrad.addColorStop(0.36, '#ecc048');
-      goldGrad.addColorStop(0.76, '#d29b28');
-      goldGrad.addColorStop(1.0, '#ad7714');
+      goldGrad.addColorStop(0.0, '#ffe896');
+      goldGrad.addColorStop(0.36, '#f2ca52');
+      goldGrad.addColorStop(0.76, '#d9a42e');
+      goldGrad.addColorStop(1.0, '#b9831a');
       ctx.fillStyle = goldGrad;
-      ctx.strokeStyle = '#68450c';
-      ctx.lineWidth = 10;
+      ctx.strokeStyle = '#9a7122';
+      ctx.lineWidth = 2.5;
     } else {
-      ctx.fillStyle = '#8b6018';
-      ctx.strokeStyle = '#4e3208';
-      ctx.lineWidth = 14;
+      ctx.fillStyle = '#9c7120';
+      ctx.strokeStyle = '#6d4b12';
+      ctx.lineWidth = 4;
     }
 
     chars.forEach((ch, idx) => {
@@ -1165,6 +1201,83 @@ export function getSignTexture(text = '扬州大学', style = 'granite_gold') {
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
     ctx.fillText(text, 256, 66, 464);
+  } else if (style === 'yifu_terracotta_gold') {
+    // 荷花池 002逸夫图书馆西立面暖陶红石板金字牌匾（对照 逸夫图书馆.webp 与 校园景观_铜鼎@图书馆_02.jpg）
+    ctx.fillStyle = '#b84a3b';
+    ctx.fillRect(0, 0, 512, 128);
+    ctx.strokeStyle = '#e6be8c';
+    ctx.lineWidth = 4;
+    ctx.strokeRect(8, 8, 496, 112);
+    ctx.font = 'bold 74px "KaiTi", "STKaiti", serif';
+    ctx.shadowColor = 'rgba(42, 12, 8, 0.45)';
+    ctx.shadowBlur = 4;
+    ctx.shadowOffsetY = 2;
+    ctx.fillStyle = '#ffe588';
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillText(text, 256, 66, 468);
+  } else if (style === 'street_plate_blue') {
+    // 市政蓝底白字门牌（如瘦西湖校区南门右墩“四望亭路|180”，对照 南大门.png）
+    const parts = String(text || '四望亭路|180').split('|');
+    const topLine = parts[0] || '';
+    const numLine = parts[1] || '';
+    ctx.fillStyle = '#174c96';
+    ctx.fillRect(0, 0, 256, 160);
+    ctx.strokeStyle = '#eef4fb';
+    ctx.lineWidth = 5;
+    ctx.strokeRect(8, 8, 240, 144);
+    ctx.fillStyle = '#ffffff';
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.font = 'bold 42px "Microsoft YaHei", "SimHei", sans-serif';
+    ctx.fillText(topLine, 128, 56, 214);
+    ctx.font = 'bold 64px "Microsoft YaHei", "SimHei", sans-serif';
+    ctx.fillText(numLine, 128, 114, 214);
+  } else if (style === 'gate_icbc_atm') {
+    // 瘦西湖校区南门东传达室工行 ATM 银白门楣招牌（对照 001南大门传达室.jpg）
+    ctx.fillStyle = '#edf0f2';
+    ctx.fillRect(0, 0, 512, 112);
+    ctx.fillStyle = '#c91f25';
+    ctx.fillRect(0, 0, 126, 112);
+    ctx.fillStyle = '#ffffff';
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.font = 'bold 46px "Arial", "Microsoft YaHei", sans-serif';
+    ctx.fillText('ATM', 63, 58, 108);
+    // 工商银行红色圆标简图
+    ctx.beginPath();
+    ctx.arc(174, 56, 26, 0, Math.PI * 2);
+    ctx.fillStyle = '#c91f25';
+    ctx.fill();
+    ctx.strokeStyle = '#ffffff';
+    ctx.lineWidth = 4;
+    ctx.strokeRect(160, 42, 28, 28);
+    ctx.fillStyle = '#24282d';
+    ctx.textAlign = 'left';
+    ctx.font = 'bold 34px "Arial", "Microsoft YaHei", sans-serif';
+    ctx.fillText('ICBC', 214, 42, 130);
+    ctx.font = 'bold 30px "Microsoft YaHei", "SimHei", sans-serif';
+    ctx.fillText(text || '中国工商银行', 214, 78, 276);
+  } else if (style === 'gate_led_scroll') {
+    // 南门中央保安岗亭红字 LED 滚动条屏（对照 01_南门_正立面全景.jpg）
+    ctx.fillStyle = '#181b1e';
+    ctx.fillRect(0, 0, 256, 64);
+    ctx.strokeStyle = '#33383e';
+    ctx.lineWidth = 4;
+    ctx.strokeRect(2, 2, 252, 60);
+    ctx.fillStyle = 'rgba(255, 48, 38, 0.14)';
+    for (let dx = 10; dx < 248; dx += 6) {
+      for (let dy = 10; dy < 56; dy += 6) {
+        ctx.fillRect(dx, dy, 2, 2);
+      }
+    }
+    ctx.fillStyle = '#ff3c2e';
+    ctx.shadowColor = 'rgba(255, 60, 46, 0.65)';
+    ctx.shadowBlur = 4;
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.font = 'bold 34px "SimHei", "Microsoft YaHei", sans-serif';
+    ctx.fillText(text || '扬州大学', 128, 33, 224);
   } else if (style === 'yzu_emblem') {
     // 荷花池 004行政楼标志性酒红正方+45°菱形立体校徽框（透明底）
     ctx.clearRect(0, 0, 256, 256);
@@ -1386,6 +1499,97 @@ export function getSignTexture(text = '扬州大学', style = 'granite_gold') {
       ctx.font = 'bold 64px "Microsoft YaHei", "SimHei", sans-serif';
       ctx.fillText(lines[0].trim(), W * 0.5, H * 0.52, W - 40);
     }
+  } else if (style === 'sfa_emblem') {
+    // 瘦西湖 044原历史楼（社会发展学院）圆形白底暗红院徽
+    ctx.clearRect(0, 0, 256, 256);
+    ctx.beginPath();
+    ctx.arc(128, 128, 114, 0, Math.PI * 2);
+    ctx.fillStyle = '#f6f3ee';
+    ctx.fill();
+    ctx.lineWidth = 10;
+    ctx.strokeStyle = '#8b2422';
+    ctx.stroke();
+    ctx.beginPath();
+    ctx.arc(128, 128, 84, 0, Math.PI * 2);
+    ctx.lineWidth = 3;
+    ctx.strokeStyle = '#8b2422';
+    ctx.stroke();
+    ctx.fillStyle = '#8b2422';
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.font = 'bold 42px "KaiTi", "STKaiti", serif';
+    ctx.fillText('社发', 128, 112);
+    ctx.font = 'bold 20px "Microsoft YaHei", sans-serif';
+    ctx.fillText('扬州大学', 128, 152);
+    ctx.font = 'bold 16px "Microsoft YaHei", sans-serif';
+    ctx.fillText('社会发展学院', 128, 66);
+  } else if (style === 'sfa_motto_vert') {
+    // 瘦西湖 044原历史楼青砖文化墙竖排立体题字（忠實不欺 / 積健為雄）
+    const chars = [...String(text || '忠實不欺').replace(/\s+/g, '')];
+    ctx.clearRect(0, 0, canvas.width, canvas.height);
+    ctx.font = 'bold 74px "KaiTi", "STKaiti", "BiauKai", serif';
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.shadowColor = 'rgba(20, 22, 26, 0.72)';
+    ctx.shadowBlur = 5;
+    ctx.shadowOffsetY = 3;
+    const step = (canvas.height - 32) / Math.max(1, chars.length);
+    chars.forEach((ch, idx) => {
+      const cy = 16 + step * (idx + 0.5);
+      ctx.strokeStyle = '#24272c';
+      ctx.lineWidth = 6;
+      ctx.strokeText(ch, canvas.width / 2, cy);
+      ctx.fillStyle = '#f2efe8';
+      ctx.fillText(ch, canvas.width / 2, cy);
+    });
+  } else if (style === 'sfa_donor_arch') {
+    // 瘦西湖 044原历史楼左下角暗红拱形捐建铭牌
+    ctx.clearRect(0, 0, 256, 256);
+    ctx.beginPath();
+    ctx.moveTo(24, 240);
+    ctx.lineTo(24, 116);
+    ctx.arc(128, 116, 104, Math.PI, 0, false);
+    ctx.lineTo(232, 240);
+    ctx.closePath();
+    ctx.fillStyle = '#732220';
+    ctx.fill();
+    ctx.lineWidth = 8;
+    ctx.strokeStyle = '#d9b566';
+    ctx.stroke();
+    ctx.fillStyle = '#fff3cf';
+    ctx.font = 'bold 22px "Microsoft YaHei", sans-serif';
+    ctx.fillText('原历史楼', 128, 152);
+    ctx.fillText('捐建铭牌', 128, 186);
+  } else if (style === 'sfa_intro_plaque') {
+    // 瘦西湖 044原历史楼右下角暗红金字多行院史简介牌
+    ctx.fillStyle = '#6c201e';
+    ctx.fillRect(0, 0, 256, 256);
+    ctx.strokeStyle = '#d9b566';
+    ctx.lineWidth = 8;
+    ctx.strokeRect(8, 8, 240, 240);
+    ctx.fillStyle = '#f2dca0';
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.font = 'bold 28px "KaiTi", "STKaiti", serif';
+    ctx.fillText('社会发展学院', 128, 48);
+    ctx.fillStyle = '#fff3cf';
+    ctx.font = 'bold 18px "Microsoft YaHei", sans-serif';
+    ctx.fillText('原历史楼青砖黛瓦合院', 128, 92);
+    ctx.fillText('承载百年人文史脉传承', 128, 126);
+    ctx.fillText('忠实不欺 · 积健为雄', 128, 162);
+    ctx.fillText('瘦西湖校区重点历史建筑', 128, 198);
+  } else if (style === 'brick_plaque_crisp') {
+    // 022文科楼 / 023理科楼 浅石白底深炭墨字高对比匾额
+    ctx.fillStyle = '#f2f0ea';
+    ctx.fillRect(0, 0, 512, 128);
+    ctx.strokeStyle = '#5c6268';
+    ctx.lineWidth = 6;
+    ctx.strokeRect(6, 6, 500, 116);
+    ctx.font = 'bold 68px "KaiTi", "STKaiti", "BiauKai", serif';
+    ctx.fillStyle = '#202428';
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillText(text, 256, 66, 468);
   } else if (style === 'vertical_gold') {
     const chars = [...String(text || '扬州大学')];
     ctx.fillStyle = '#b48a3e';
@@ -1401,6 +1605,141 @@ export function getSignTexture(text = '扬州大学', style = 'granite_gold') {
     chars.forEach((ch, idx) => {
       ctx.fillText(ch, canvas.width / 2, 22 + step * (idx + 0.5));
     });
+  } else if (style === 'taihu_seal_red') {
+    // 瘦西湖 056商经楼前草坪太湖石朱红篆印单字（透明底）
+    ctx.clearRect(0, 0, 256, 256);
+    ctx.fillStyle = '#b82c24';
+    ctx.font = 'bold 148px "KaiTi", "STKaiti", "FangSong", serif';
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.strokeStyle = 'rgba(255, 224, 210, 0.35)';
+    ctx.lineWidth = 4;
+    ctx.strokeText(text || '數', 128, 134);
+    ctx.fillText(text || '數', 128, 134);
+  } else if (style === 'transparent_dark_horiz') {
+    // 瘦西湖 057物理楼 1F 奶油黄左墙直接挂装透明底深炭黑书法横排（无外框底板）
+    ctx.clearRect(0, 0, 512, 128);
+    ctx.font = 'bold 50px "KaiTi", "STKaiti", "BiauKai", serif';
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.shadowColor = 'rgba(40, 32, 20, 0.25)';
+    ctx.shadowBlur = 3;
+    ctx.shadowOffsetY = 2;
+    ctx.fillStyle = '#22262a';
+    ctx.fillText(text, 256, 66, 488);
+  } else if (style === 'bath_sign') {
+    // 瘦西湖 094浴室（瘦西湖校区湖海浴室）：米白底 + 底部墨绿条 + 右上校名 + 居中黑字大标题
+    ctx.fillStyle = '#e6e8e4';
+    ctx.fillRect(0, 0, 512, 128);
+    ctx.fillStyle = '#1e5c3a';
+    ctx.fillRect(0, 102, 512, 26);
+    ctx.strokeStyle = '#9aa49e';
+    ctx.lineWidth = 4;
+    ctx.strokeRect(2, 2, 508, 124);
+    ctx.textAlign = 'right';
+    ctx.textBaseline = 'middle';
+    ctx.fillStyle = '#1e5c3a';
+    ctx.font = 'bold 16px "Microsoft YaHei", sans-serif';
+    ctx.fillText('扬州大学 YANGZHOU UNIVERSITY', 494, 22);
+    ctx.textAlign = 'center';
+    ctx.fillStyle = '#1c201e';
+    ctx.font = 'bold 46px "Microsoft YaHei", sans-serif';
+    ctx.fillText(text || '瘦西湖校区湖海浴室', 256, 68, 480);
+  } else if (style === 'green_3d_horiz') {
+    // 瘦西湖 065教育科学院（透明底墨绿立体大字“教 科 楼”）
+    ctx.clearRect(0, 0, 512, 128);
+    ctx.font = 'bold 74px "Microsoft YaHei", "SimHei", sans-serif';
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.shadowColor = 'rgba(10, 32, 18, 0.42)';
+    ctx.shadowBlur = 4;
+    ctx.shadowOffsetX = 2;
+    ctx.shadowOffsetY = 3;
+    ctx.fillStyle = '#1b6e3f';
+    ctx.fillText(text || '教  科  楼', 256, 66, 480);
+  } else if (style === 'sfa_gold_banner') {
+    // 瘦西湖 044社会发展学院：橙金底横匾 + 红棕边框 + 深朱红粗体字
+    ctx.fillStyle = '#d49a35';
+    ctx.fillRect(0, 0, 512, 128);
+    ctx.strokeStyle = '#7c1f1a';
+    ctx.lineWidth = 8;
+    ctx.strokeRect(4, 4, 504, 120);
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillStyle = '#7c1f1a';
+    ctx.font = 'bold 40px "KaiTi", "STKaiti", "Microsoft YaHei", serif';
+    ctx.fillText(text || '揚州大學 社會發展學院', 256, 66, 468);
+  } else if (style === 'tree_brass_plaque') {
+    // 古树名木黄铜挂牌（256×160，红头“古树名木”+树名/树龄/保护级别）
+    const parts = String(text || '古树|100年|二级').split('|');
+    ctx.fillStyle = '#cfa856';
+    ctx.fillRect(0, 0, 256, 160);
+    ctx.strokeStyle = '#6c4814';
+    ctx.lineWidth = 6;
+    ctx.strokeRect(4, 4, 248, 152);
+    ctx.strokeStyle = '#8b241c';
+    ctx.lineWidth = 2;
+    ctx.strokeRect(12, 12, 232, 136);
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillStyle = '#a6261d';
+    ctx.font = 'bold 28px "KaiTi", "STKaiti", serif';
+    ctx.fillText('古 树 名 木', 128, 36);
+    ctx.fillStyle = '#241a10';
+    ctx.font = 'bold 24px "Microsoft YaHei", sans-serif';
+    ctx.fillText(parts[0] || '古树', 128, 76, 210);
+    ctx.font = 'bold 18px "Microsoft YaHei", sans-serif';
+    ctx.fillText(`${parts[1] || '树龄约120年'}  ·  ${parts[2] || '二级保护'}`, 128, 114, 216);
+    ctx.font = '14px "Microsoft YaHei", sans-serif';
+    ctx.fillStyle = '#4a3820';
+    ctx.fillText('扬州市园林管理局', 128, 138);
+  } else if (style === 'book_monument') {
+    // 《仰师亭记》摊开深青石书本碑（512×256）
+    ctx.fillStyle = '#2a3036';
+    ctx.fillRect(0, 0, 512, 256);
+    const spineGrad = ctx.createLinearGradient(236, 0, 276, 0);
+    spineGrad.addColorStop(0, 'rgba(0,0,0,0)');
+    spineGrad.addColorStop(0.5, 'rgba(0,0,0,0.58)');
+    spineGrad.addColorStop(1, 'rgba(0,0,0,0)');
+    ctx.fillStyle = spineGrad;
+    ctx.fillRect(236, 0, 40, 256);
+    ctx.strokeStyle = '#c8a65a';
+    ctx.lineWidth = 4;
+    ctx.strokeRect(14, 14, 224, 228);
+    ctx.strokeRect(274, 14, 224, 228);
+    ctx.fillStyle = '#e2c278';
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.font = 'bold 34px "KaiTi", "STKaiti", serif';
+    const titleChars = [...'仰师亭记'];
+    titleChars.forEach((ch, idx) => ctx.fillText(ch, 462, 54 + idx * 46));
+    ctx.font = '17px "KaiTi", "STKaiti", serif';
+    const cols = ['根固木茂', '源浚流长', '师恩如海', '薪火相传', '敬文启慧', '泽被后学'];
+    cols.forEach((line, ci) => {
+      const lx = ci < 3 ? 412 - ci * 40 : 196 - (ci - 3) * 44;
+      [...line].forEach((ch, ri) => ctx.fillText(ch, lx, 62 + ri * 38));
+    });
+  } else if (style === 'scholar_portrait') {
+    // 040文学院门廊先贤黑白肖像纪念牌（256×256）
+    ctx.fillStyle = '#2a2d30';
+    ctx.fillRect(0, 0, 256, 256);
+    ctx.fillStyle = '#3a3d40';
+    ctx.fillRect(14, 14, 228, 178);
+    ctx.fillStyle = '#c8c8c4';
+    ctx.beginPath();
+    ctx.arc(128, 86, 40, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.beginPath();
+    ctx.ellipse(128, 176, 68, 48, 0, Math.PI, 0, false);
+    ctx.fill();
+    ctx.strokeStyle = '#9aa0a4';
+    ctx.lineWidth = 4;
+    ctx.strokeRect(8, 8, 240, 240);
+    ctx.fillStyle = '#e8e8e2';
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.font = 'bold 26px "KaiTi", "STKaiti", serif';
+    ctx.fillText(text || '先贤纪念', 128, 222, 220);
   } else {
     ctx.fillStyle = '#314954';
     ctx.fillRect(0, 0, 512, 128);
@@ -2539,6 +2878,331 @@ export function getSmoothCanteenGlassTexture(tintHex = '#6d9b8b') {
   ctx.moveTo(S * 0.5, 0); ctx.lineTo(S * 0.5, S);
   ctx.moveTo(0, S * 0.5); ctx.lineTo(S, S * 0.5);
   ctx.stroke();
+  const tex = configureTexture(canvas, { repeatX: 1, repeatY: 1, srgb: true });
+  tex.wrapS = THREE.ClampToEdgeWrapping;
+  tex.wrapT = THREE.ClampToEdgeWrapping;
+  textureCache.set(key, tex);
+  return tex;
+}
+
+// 平滑干挂石材/清水混凝土分格板贴图（零波点噪声，微弱板面色差 + 纤细板缝）
+export function getSmoothPanelTexture(baseHex = '#cfd4da', seamHex = '#a6acb4', { cols = 4, rows = 4, repeatX = 1, repeatY = 1 } = {}) {
+  const key = `panel:${baseHex}:${seamHex}:${cols}x${rows}:${repeatX}x${repeatY}`;
+  if (textureCache.has(key)) return textureCache.get(key);
+  const S = 256;
+  const canvas = document.createElement('canvas');
+  canvas.width = S;
+  canvas.height = S;
+  const ctx = canvas.getContext('2d');
+  ctx.fillStyle = baseHex;
+  ctx.fillRect(0, 0, S, S);
+  const cw = S / cols;
+  const ch = S / rows;
+  const rand = makeSeededRand(baseHex.length * 919 + cols * 37 + rows * 13);
+  for (let r = 0; r < rows; r += 1) {
+    for (let c = 0; c < cols; c += 1) {
+      const a = 0.015 + rand() * 0.025;
+      ctx.fillStyle = rand() > 0.5 ? `rgba(255,255,255,${a.toFixed(3)})` : `rgba(25,28,34,${a.toFixed(3)})`;
+      ctx.fillRect(c * cw, r * ch, cw, ch);
+    }
+  }
+  ctx.strokeStyle = seamHex;
+  ctx.globalAlpha = 0.42;
+  ctx.lineWidth = 1.5;
+  for (let c = 0; c <= cols; c += 1) {
+    ctx.beginPath(); ctx.moveTo(c * cw, 0); ctx.lineTo(c * cw, S); ctx.stroke();
+  }
+  for (let r = 0; r <= rows; r += 1) {
+    ctx.beginPath(); ctx.moveTo(0, r * ch); ctx.lineTo(S, r * ch); ctx.stroke();
+  }
+  ctx.globalAlpha = 1;
+  const tex = configureTexture(canvas, { repeatX, repeatY, srgb: true });
+  textureCache.set(key, tex);
+  return tex;
+}
+
+// 清晰立体中式小青瓦/陶土筒瓦贴图（256×256，强瓦楞明暗 + 搭接横缝）
+export function getCrispTileRoofTexture(baseColor = '#4e535b', { repeatX = 1, repeatY = 1 } = {}) {
+  const key = `crisptile:${baseColor}:${repeatX}x${repeatY}`;
+  if (textureCache.has(key)) return textureCache.get(key);
+  const S = 256;
+  const canvas = document.createElement('canvas');
+  canvas.width = S;
+  canvas.height = S;
+  const ctx = canvas.getContext('2d');
+  ctx.fillStyle = baseColor;
+  ctx.fillRect(0, 0, S, S);
+  const cols = 12;
+  const cw = S / cols;
+  for (let i = 0; i < cols; i += 1) {
+    const x = i * cw;
+    const g = ctx.createLinearGradient(x, 0, x + cw, 0);
+    g.addColorStop(0.0, 'rgba(0,0,0,0.28)');
+    g.addColorStop(0.28, 'rgba(255,255,255,0.16)');
+    g.addColorStop(0.62, 'rgba(255,255,255,0.03)');
+    g.addColorStop(1.0, 'rgba(0,0,0,0.32)');
+    ctx.fillStyle = g;
+    ctx.fillRect(x, 0, cw, S);
+  }
+  for (let y = 0; y < S; y += 32) {
+    ctx.fillStyle = 'rgba(0,0,0,0.26)';
+    ctx.fillRect(0, y, S, 3);
+    ctx.fillStyle = 'rgba(255,255,255,0.08)';
+    ctx.fillRect(0, y + 3, S, 2);
+  }
+  const tex = configureTexture(canvas, { repeatX, repeatY, srgb: true });
+  textureCache.set(key, tex);
+  return tex;
+}
+
+// 建筑窗户反光玻璃贴图（带天光斜反光、浅色室内窗帘影及“上横亮子 + 下双扇竖分”铝框）
+export function getReflectiveWindowTexture(tintHex = '#5d8299', frameHex = '#363c42') {
+  const key = `refwin:${tintHex}:${frameHex}`;
+  if (textureCache.has(key)) return textureCache.get(key);
+  const S = 128;
+  const canvas = document.createElement('canvas');
+  canvas.width = S;
+  canvas.height = S;
+  const ctx = canvas.getContext('2d');
+  const g = ctx.createLinearGradient(0, 0, S, S);
+  g.addColorStop(0.0, '#9db9c9');
+  g.addColorStop(0.35, tintHex);
+  g.addColorStop(0.75, '#4c6d82');
+  g.addColorStop(1.0, '#7a9fb4');
+  ctx.fillStyle = g;
+  ctx.fillRect(0, 0, S, S);
+  ctx.fillStyle = 'rgba(240, 236, 224, 0.22)';
+  ctx.fillRect(4, 34, 24, 88);
+  ctx.fillRect(S - 28, 34, 24, 88);
+  ctx.fillStyle = 'rgba(235, 246, 255, 0.26)';
+  ctx.beginPath();
+  ctx.moveTo(S * 0.12, 0); ctx.lineTo(S * 0.42, 0);
+  ctx.lineTo(0, S * 0.56); ctx.lineTo(0, S * 0.24);
+  ctx.closePath();
+  ctx.fill();
+  ctx.strokeStyle = frameHex;
+  ctx.lineWidth = frameHex === '#363c42' ? 4 : 6;
+  ctx.strokeRect(2, 2, S - 4, S - 4);
+  ctx.beginPath();
+  ctx.moveTo(0, 32); ctx.lineTo(S, 32);
+  ctx.moveTo(S * 0.5, 32); ctx.lineTo(S * 0.5, S);
+  ctx.stroke();
+  const tex = configureTexture(canvas, { repeatX: 1, repeatY: 1, srgb: true });
+  tex.wrapS = THREE.ClampToEdgeWrapping;
+  tex.wrapT = THREE.ClampToEdgeWrapping;
+  textureCache.set(key, tex);
+  return tex;
+}
+
+// 008教学楼黄昏/夜晚亮灯窗 emissiveMap
+export function getWindowNightEmissiveTexture() {
+  const key = 'refwin:night_emissive';
+  if (textureCache.has(key)) return textureCache.get(key);
+  const S = 128;
+  const canvas = document.createElement('canvas');
+  canvas.width = S;
+  canvas.height = S;
+  const ctx = canvas.getContext('2d');
+  ctx.fillStyle = '#000000';
+  ctx.fillRect(0, 0, S, S);
+  const g = ctx.createLinearGradient(0, 0, 0, S);
+  g.addColorStop(0.0, '#ffe8b8');
+  g.addColorStop(1.0, '#cfa05e');
+  ctx.fillStyle = g;
+  ctx.fillRect(8, 36, S * 0.5 - 12, S - 42);
+  ctx.fillRect(S * 0.5 + 4, 36, S * 0.5 - 12, S - 42);
+  ctx.fillRect(8, 8, S - 16, 20);
+  const tex = configureTexture(canvas, { repeatX: 1, repeatY: 1, srgb: true });
+  tex.wrapS = THREE.ClampToEdgeWrapping;
+  tex.wrapT = THREE.ClampToEdgeWrapping;
+  textureCache.set(key, tex);
+  return tex;
+}
+
+// 明亮青绿/翡翠蓝绿反光玻璃幕墙贴图（荷花池 005/002 专用，无中间暗死带）
+export function getReflectiveTealCurtainTexture(tintHex = '#2cbdb8') {
+  const key = `bright_teal:${tintHex}`;
+  if (textureCache.has(key)) return textureCache.get(key);
+  const S = 256;
+  const canvas = document.createElement('canvas');
+  canvas.width = S;
+  canvas.height = S;
+  const ctx = canvas.getContext('2d');
+  const g = ctx.createLinearGradient(0, 0, S, S);
+  g.addColorStop(0.0, '#6ed8d2');
+  g.addColorStop(0.35, tintHex);
+  g.addColorStop(0.68, '#1e8f92');
+  g.addColorStop(1.0, tintHex);
+  ctx.fillStyle = g;
+  ctx.fillRect(0, 0, S, S);
+  ctx.fillStyle = 'rgba(225, 252, 250, 0.24)';
+  ctx.beginPath();
+  ctx.moveTo(S * 0.14, 0); ctx.lineTo(S * 0.44, 0);
+  ctx.lineTo(0, S * 0.62); ctx.lineTo(0, S * 0.28);
+  ctx.closePath();
+  ctx.fill();
+  ctx.strokeStyle = 'rgba(232, 240, 240, 0.62)';
+  ctx.lineWidth = 3;
+  for (let i = 0; i <= 4; i += 1) {
+    const p = i * (S / 4);
+    ctx.beginPath(); ctx.moveTo(p, 0); ctx.lineTo(p, S); ctx.stroke();
+    ctx.beginPath(); ctx.moveTo(0, p); ctx.lineTo(S, p); ctx.stroke();
+  }
+  const tex = configureTexture(canvas, { repeatX: 1, repeatY: 1, srgb: true });
+  textureCache.set(key, tex);
+  return tex;
+}
+
+// 瘦西湖校区南门四联拉丝黄铜铭牌纹理
+export function getGoldBrassPlaqueTexture(idx = 0) {
+  const key = `brass_plaque:${idx}`;
+  if (textureCache.has(key)) return textureCache.get(key);
+  const canvas = document.createElement('canvas');
+  canvas.width = 256;
+  canvas.height = 144;
+  const ctx = canvas.getContext('2d');
+  const g = ctx.createLinearGradient(0, 0, 256, 144);
+  g.addColorStop(0.0, '#f2d982');
+  g.addColorStop(0.45, '#d5af4c');
+  g.addColorStop(1.0, '#b0862b');
+  ctx.fillStyle = g;
+  ctx.fillRect(0, 0, 256, 144);
+  ctx.strokeStyle = '#6c4f14';
+  ctx.lineWidth = 6;
+  ctx.strokeRect(8, 8, 240, 128);
+  const titles = ['扬州大学', '教育部共建', '文明校园', '重点高校'];
+  ctx.fillStyle = '#4e3408';
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  ctx.font = 'bold 34px "KaiTi", "STKaiti", serif';
+  ctx.fillText(titles[idx % titles.length], 128, 56);
+  ctx.fillStyle = '#6a4810';
+  ctx.fillRect(46, 94, 164, 5);
+  ctx.fillRect(68, 108, 120, 4);
+  const tex = configureTexture(canvas, { repeatX: 1, repeatY: 1, srgb: true });
+  tex.wrapS = THREE.ClampToEdgeWrapping;
+  tex.wrapT = THREE.ClampToEdgeWrapping;
+  textureCache.set(key, tex);
+  return tex;
+}
+
+// 008教学楼东广场蓝框校园宣传展板贴图（含蓝色标题头与三栏排版图文）
+export function getCampusBoardTexture(idx = 0) {
+  const key = `campus_board:${idx}`;
+  if (textureCache.has(key)) return textureCache.get(key);
+  const canvas = document.createElement('canvas');
+  canvas.width = 256;
+  canvas.height = 192;
+  const ctx = canvas.getContext('2d');
+  ctx.fillStyle = '#f2f5f8';
+  ctx.fillRect(0, 0, 256, 192);
+  ctx.fillStyle = '#2c6296';
+  ctx.fillRect(0, 0, 256, 30);
+  ctx.strokeStyle = '#d5dbe2';
+  ctx.lineWidth = 6;
+  ctx.strokeRect(3, 3, 250, 186);
+  ctx.fillStyle = '#ffffff';
+  ctx.font = 'bold 17px "Microsoft YaHei", sans-serif';
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  const heads = ['校园文化橱窗', '教学通知公告', '安全文明提示'];
+  ctx.fillText(heads[idx % heads.length], 128, 16);
+  const colors = ['#9bb0c4', '#8fb2a4', '#c9b38c'];
+  for (let c = 0; c < 3; c += 1) {
+    const bx = 18 + c * 76;
+    ctx.fillStyle = colors[(c + idx) % 3];
+    ctx.fillRect(bx, 50, 68, 48);
+    ctx.fillStyle = '#8b95a0';
+    for (let r = 0; r < 5; r += 1) {
+      ctx.fillRect(bx, 110 + r * 12, r === 4 ? 42 : 68, 5);
+    }
+  }
+  const tex = configureTexture(canvas, { repeatX: 1, repeatY: 1, srgb: true });
+  tex.wrapS = THREE.ClampToEdgeWrapping;
+  tex.wrapT = THREE.ClampToEdgeWrapping;
+  textureCache.set(key, tex);
+  return tex;
+}
+
+// 校门外侧蓝黄禁停提示牌贴图
+export function getGateTrafficSignTexture() {
+  const key = 'gate_traffic_sign';
+  if (textureCache.has(key)) return textureCache.get(key);
+  const canvas = document.createElement('canvas');
+  canvas.width = 192;
+  canvas.height = 240;
+  const ctx = canvas.getContext('2d');
+  ctx.fillStyle = '#174c96';
+  ctx.fillRect(0, 0, 192, 240);
+  ctx.strokeStyle = '#f2f5f8';
+  ctx.lineWidth = 6;
+  ctx.strokeRect(8, 8, 176, 224);
+  ctx.fillStyle = '#f2c829';
+  ctx.fillRect(14, 14, 164, 52);
+  ctx.fillStyle = '#1a2c4a';
+  ctx.font = 'bold 26px "Microsoft YaHei", sans-serif';
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  ctx.fillText('严禁停车', 96, 42);
+  ctx.fillStyle = '#ffffff';
+  ctx.font = 'bold 24px "Microsoft YaHei", sans-serif';
+  ctx.fillText('校门两侧', 96, 118);
+  ctx.fillText('50米以内', 96, 158);
+  ctx.font = 'bold 20px "Microsoft YaHei", sans-serif';
+  ctx.fillStyle = '#ffd966';
+  ctx.fillText('违者拖移', 96, 200);
+  const tex = configureTexture(canvas, { repeatX: 1, repeatY: 1, srgb: true });
+  tex.wrapS = THREE.ClampToEdgeWrapping;
+  tex.wrapT = THREE.ClampToEdgeWrapping;
+  textureCache.set(key, tex);
+  return tex;
+}
+
+// 荷花池 002逸夫图书馆西翼中式白花格菱形镂空窗贴图（对照 校园景观_铜鼎@图书馆_02.jpg）
+export function getChineseLatticeTexture() {
+  const key = 'hhc:yifu_lattice';
+  if (textureCache.has(key)) return textureCache.get(key);
+  const S = 256;
+  const canvas = document.createElement('canvas');
+  canvas.width = S;
+  canvas.height = S;
+  const ctx = canvas.getContext('2d');
+  // 内部深青蓝反射底窗
+  const bg = ctx.createLinearGradient(0, 0, S, S);
+  bg.addColorStop(0, '#2a565c');
+  bg.addColorStop(0.5, '#1d3c42');
+  bg.addColorStop(1, '#316268');
+  ctx.fillStyle = bg;
+  ctx.fillRect(0, 0, S, S);
+  // 细腻米白中式几何菱格+十字+回纹花窗棂
+  ctx.strokeStyle = '#f2efe9';
+  ctx.lineWidth = 14;
+  ctx.strokeRect(7, 7, S - 14, S - 14);
+  ctx.lineWidth = 9;
+  // 外菱形 + 内菱形
+  const drawDia = (r) => {
+    ctx.beginPath();
+    ctx.moveTo(S / 2, S / 2 - r);
+    ctx.lineTo(S / 2 + r, S / 2);
+    ctx.lineTo(S / 2, S / 2 + r);
+    ctx.lineTo(S / 2 - r, S / 2);
+    ctx.closePath();
+    ctx.stroke();
+  };
+  drawDia(112);
+  drawDia(68);
+  // 十字与对角交棂
+  ctx.beginPath();
+  ctx.moveTo(S / 2, 12); ctx.lineTo(S / 2, S - 12);
+  ctx.moveTo(12, S / 2); ctx.lineTo(S - 12, S / 2);
+  ctx.moveTo(16, 16); ctx.lineTo(S - 16, S - 16);
+  ctx.moveTo(S - 16, 16); ctx.lineTo(16, S - 16);
+  ctx.stroke();
+  // 四角回字方框
+  ctx.lineWidth = 7;
+  for (const [x, y] of [[24, 24], [190, 24], [24, 190], [190, 190]]) {
+    ctx.strokeRect(x, y, 42, 42);
+  }
   const tex = configureTexture(canvas, { repeatX: 1, repeatY: 1, srgb: true });
   tex.wrapS = THREE.ClampToEdgeWrapping;
   tex.wrapT = THREE.ClampToEdgeWrapping;

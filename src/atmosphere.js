@@ -7,6 +7,26 @@ import * as THREE from 'three';
 import { ringBounds, ringCenter } from './data.js';
 import { computeOrientedBox, findWallEdgeFacing } from './hero-helpers.js';
 import { getSoftGlowTexture } from './textures.js';
+import { isDormBuilding, isTeachingEntranceEligible } from './dormitories.js';
+
+// 估算：洗墙光贴片外推距离需越过立面最外凸构件（柱廊/雨棚/阶台）并留 ≥0.3m 余量，
+// 避免贴片与凸出立面的拱框/玻璃/雨棚共面或穿插产生 Z-fighting 闪烁。
+function calcUplightOutset(building) {
+  const extras = building.附属构件 || [];
+  let protrude = 0;
+  if (extras.includes('old_chem_arches')) {
+    // 015老化学馆：portD 1.2 + 拱框/竖梃外凸约 0.13，另计墙面与柱廊朝向差
+    protrude = Math.max(protrude, 1.4);
+  }
+  if (extras.includes('canteen_porch')) {
+    // 贴墙入口雨棚：depth 3.4 + 阶台前沿余量 0.3
+    protrude = Math.max(protrude, 3.7);
+  } else if (!isDormBuilding(building) && isTeachingEntranceEligible(building)) {
+    // 通用教学入口雨棚：porchD 2.6，阶台前沿 2.6×0.5+(2.6+0.65)/2≈2.93
+    protrude = Math.max(protrude, 2.95);
+  }
+  return Math.max(1.15, protrude + 0.3);
+}
 
 function polygonArea(ring) {
   let a = 0;
@@ -376,12 +396,13 @@ export function createCampusAtmosphere(parentGroup, data, bounds, envUniforms) {
     if (!edge) continue;
     const count = Math.max(3, Math.min(5, Math.round(edge.len / 10)));
     const h = Math.min(15.0, Math.max(8.5, (b.高度米 || 12) * 0.88));
+    const outset = calcUplightOutset(b);
     const tx = Math.cos(edge.rotY);
     const tz = -Math.sin(edge.rotY);
     for (let i = 0; i < count; i += 1) {
       const frac = count === 1 ? 0 : (i / (count - 1) - 0.5) * Math.min(edge.len * 0.78, 36);
-      const gx = edge.mx + tx * frac + edge.nx * 1.15;
-      const gz = edge.mz + tz * frac + edge.nz * 1.15;
+      const gx = edge.mx + tx * frac + edge.nx * outset;
+      const gz = edge.mz + tz * frac + edge.nz * outset;
       const plane = new THREE.Mesh(new THREE.PlaneGeometry(6.8, h), uplightMat);
       plane.position.set(gx, h * 0.5 + 0.15, gz);
       plane.rotation.y = edge.rotY;

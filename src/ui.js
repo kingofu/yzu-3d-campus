@@ -187,13 +187,6 @@ export function setupUI({
   const detailCard = document.getElementById('详情卡片');
   const detailTitle = document.getElementById('详情标题');
   const detailBadge = document.getElementById('详情分类');
-  const detailPhoto = document.getElementById('详情实景图');
-  if (detailPhoto) {
-    on(detailPhoto, 'error', () => {
-      detailPhoto.hidden = true;
-      detailPhoto.removeAttribute('src');
-    });
-  }
   const detailDesc = document.getElementById('详情简介');
   const detailMeta = document.getElementById('详情参数');
   const interactFeedback = document.getElementById('互动反馈');
@@ -1441,14 +1434,6 @@ export function setupUI({
     detailBadge.textContent = `${meta.isQuestNpc ? '微委托' : meta.category} · ${campusName}`;
     detailBadge.style.color = catInfo.color;
     detailBadge.style.background = 'transparent';
-    if (meta.photo) {
-      detailPhoto.src = meta.photo;
-      detailPhoto.alt = `${meta.name} 实景照片`;
-      detailPhoto.hidden = false;
-    } else {
-      detailPhoto.hidden = true;
-      detailPhoto.removeAttribute('src');
-    }
     detailDesc.textContent = formatConciseDesc(meta.description || `${campusName}地物。`);
 
     if (meta.kind !== 'cat' && meta.kind !== 'pedestrian') {

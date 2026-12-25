@@ -264,6 +264,7 @@ export function addCampusMicroLandscape(parentGroup, data, junctions, isStreetPr
         }
       }
       for (const bOff of [4.8, 6.2, 7.6]) {
+        if (gate.类型 === 'shouxi_west1_gate' || gate.类型 === 'shouxi_west2_gate' || gate.类型 === 'niansi_gate') break;
         const bx = gx + rightX * (side * bOff) - fwdX * 1.4;
         const bz = gz + rightZ * (side * bOff) - fwdZ * 1.4;
         if (!pointNearAnyRoad(bx, bz, roads, 0.3)) {

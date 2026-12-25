@@ -3,6 +3,8 @@
 import * as THREE from 'three';
 import {
   addCompactPortico,
+  addMerged,
+  addUvBox,
   cloneFacadeMat,
   getCachedSolidMat,
   getCachedTileRoofMat,
@@ -14,8 +16,10 @@ import {
   createSignMesh,
   findWallEdgeFacing,
   mergeTexturedGeometries,
+  pushBox,
   ringArea,
 } from './hero-helpers.js';
+import { getStoneTexture } from './textures.js';
 
 // 1. 瘦西湖 036藤花馆（对照 036藤花馆.jpg：砖红墙体+浅灰勒脚+后段红棕四坡顶+前平挑檐门厅+三方匾额）
 export function buildShouxiTenghuaHall(bGroup, ring, obb, mats, darkPortalMat, roofPbr) {
@@ -106,52 +110,405 @@ export function buildShouxiLinfangHall(bGroup, ring, obb, mats, darkPortalMat) {
   return { bodyMesh: part.bodyMesh, highlightMeshes: [part.bodyMesh], extraWallMat: coralWallMat };
 }
 
-// 3. 瘦西湖 020虹桥专家楼（对照 020虹桥专家楼_01.jpg：白墙浅灰壁柱线脚+棕黄石勒脚+深灰黑青瓦坡顶+棕红檐木+金色竖字）
+// 3. 瘦西湖 020虹桥专家楼（对照 020虹桥专家楼_正面_02.jpg 与背面航拍：纯白拉缝抹灰墙+0.45m低灰勒脚+白檐口+北翼错层双坡黛瓦与阶梯山墙+内凹空调平台+“虹桥阁”中式门楼、11级宽石阶、斜坡与石狮）
 export function buildShouxiHongqiaoHotel(bGroup, ring, obb, mats, darkPortalMat, roofPbr) {
-  const plinthH = 1.0; // 估算：浅棕黄粗面石勒脚
-  const height = 11.4; // 估算：三层专家楼
+  const plinthH = 0.45;
+  const whiteWallMat = cloneFacadeMat(mats.wallMat, '#f4f2ec', { cellWidth: 2.4 });
+  const lightGreyPlinthMat = getCachedSolidMat('#a6a8aa', 0.84);
+  const whiteCorniceMat = getCachedSolidMat('#eeece6', 0.72);
+  const darkSlateTileMat = getCachedTileRoofMat('#33383e', roofPbr);
+  const darkRoofDeckMat = getCachedSolidMat('#3c4147', 0.90);
+  const hvacGreyMat = getCachedSolidMat('#b8bec4', 0.62, 0.22);
+  const crimsonBeamMat = getCachedSolidMat('#8c2620', 0.68);
+  const blueBrickMat = getCachedSolidMat('#5b6168', 0.86);
+  const stoneStepMat = getCachedSolidMat('#cccac2', 0.80);
+  const lionStoneMat = getCachedSolidMat('#c8c5bc', 0.76);
+  const lanternGoldMat = new THREE.MeshStandardMaterial({ color: '#ffcf6e', emissive: '#ffb84d', emissiveIntensity: 0.45, roughness: 0.35 });
+
+  // 错层双段北翼（东高 11.8m / 西低 10.6m）+ 南延西翼（10.4m），严控 GIS 6 顶点范围 x=237.2..282.3, z=12.5..59.1
+  const nwWest = addUvBox(bGroup, 249.5, 21.8, 23.6, 18.0, 0, 10.6, whiteWallMat, darkRoofDeckMat, lightGreyPlinthMat);
+  const neEast = addUvBox(bGroup, 271.8, 21.8, 21.0, 17.6, 0, 11.8, whiteWallMat, darkSlateTileMat, lightGreyPlinthMat);
+  const southWest = addUvBox(bGroup, 243.0, 44.8, 11.4, 28.4, 0, 10.4, whiteWallMat, darkSlateTileMat, lightGreyPlinthMat);
+  const highlightMeshes = [nwWest, neEast, southWest];
+
+  const trimGeos = [];
+  const hvacGeos = [];
+  // 白混凝土檐口与 0.45m 浅灰勒脚线
+  pushBox(trimGeos, 24.4, 0.42, 18.8, 249.5, 10.6, 21.8);
+  pushBox(trimGeos, 21.8, 0.42, 18.4, 271.8, 11.8, 21.8);
+  pushBox(trimGeos, 12.2, 0.42, 29.0, 243.0, 10.4, 44.8);
+  // 北翼阶梯状白粉山墙压顶（东高段与西低段两端）
+  for (const [gx, topH] of [[282.0, 11.8], [261.3, 11.8], [238.0, 10.6]]) {
+    pushBox(trimGeos, 0.55, 1.35, 18.4, gx, topH + 0.5, 21.8);
+    pushBox(trimGeos, 0.62, 1.9, 12.0, gx, topH + 1.0, 21.8);
+    pushBox(trimGeos, 0.68, 2.2, 5.2, gx, topH + 1.5, 21.8);
+  }
+  // 南侧 L 肘内凹空调设备平台（x=249..264, z=25..31）
+  pushBox(hvacGeos, 14.5, 0.2, 5.4, 256.5, 10.7, 28.0);
+  for (let i = 0; i < 4; i += 1) {
+    pushBox(hvacGeos, 1.9, 1.25, 1.4, 251.5 + i * 3.1, 11.4, 28.1);
+  }
+
+  // 双坡黛瓦屋顶（严格避开空调平台，包裹 applyRoofSnow）
+  const eastRoof = createGableRoof(20.6, 17.8, 3.0, darkSlateTileMat, whiteCorniceMat);
+  eastRoof.position.set(271.8, 11.95, 21.8);
+  const westNRoof = createGableRoof(22.8, 12.2, 2.5, darkSlateTileMat, whiteCorniceMat);
+  westNRoof.position.set(249.5, 10.75, 19.2);
+  const westSRoof = createHipRoof(12.2, 29.0, 2.7, darkSlateTileMat);
+  westSRoof.position.set(243.0, 10.55, 44.8);
+  bGroup.add(eastRoof, westNRoof, westSRoof);
+
+  // 西翼南端墙东侧落地转角实墙墩（x=248.05，自勒脚顶直贯檐底），挂“虹橋專家樓”，避开窗列
+  const vPier = new THREE.Mesh(new THREE.BoxGeometry(1.65, 9.95, 0.20), whiteCorniceMat);
+  vPier.position.set(248.05, 5.425, 59.10);
+  const vSign = createSignMesh('虹橋專家樓', 'transparent_gold_vert', 1.24, 5.4, { transparent: true });
+  vSign.position.set(248.05, 6.2, 59.24);
+  bGroup.add(vPier, vSign);
+
+  // 门楼前浅灰石材铺装小广场（覆盖台阶、斜坡与石狮底座）
+  const forecourt = new THREE.Mesh(new THREE.BoxGeometry(15.2, 0.14, 12.6), stoneStepMat);
+  forecourt.position.set(234.0, 0.07, 65.8);
+  forecourt.receiveShadow = true;
+  bGroup.add(forecourt);
+
+  // === “虹桥阁”中式黛瓦门楼 + 11 级宽石阶 + 双侧斜坡 + 青砖阶梯墙 + 一对石狮（x=233.5, z=59.8）===
+  const gateGrp = new THREE.Group();
+  gateGrp.position.set(233.5, 0, 59.8);
+  const gRoof = createHipRoof(9.6, 5.6, 2.35, darkSlateTileMat);
+  gRoof.position.set(0, 4.95, 0);
+  gateGrp.add(gRoof);
+  const crimsonGeos = [];
+  const brickGeos = [];
+  const stepGeos = [];
+  // 门楼朱红楹联方柱与额枋 + 白墙门墩
+  for (const cx of [-3.4, 3.4]) {
+    pushBox(brickGeos, 1.3, 4.8, 3.6, cx * 1.15, 2.4, 0);
+    pushBox(crimsonGeos, 0.36, 4.2, 0.36, cx * 0.65, 2.4, 1.55);
+  }
+  pushBox(crimsonGeos, 8.2, 0.55, 4.0, 0, 4.72, 0);
+  const hqgPlaque = createSignMesh('虹 桥 阁', 'gold_brown_plaque', 3.4, 0.92, { transparent: false });
+  hqgPlaque.position.set(0, 4.22, 2.08);
+  gateGrp.add(hqgPlaque);
+  // 悬挂一对黄宫灯
+  for (const lx of [-2.2, 2.2]) {
+    const lan = new THREE.Mesh(new THREE.CylinderGeometry(0.18, 0.22, 0.42, 8), lanternGoldMat);
+    lan.position.set(lx, 3.72, 1.85);
+    gateGrp.add(lan);
+  }
+  // 11 级宽石阶（z = +1.0..+6.4），平台高 y = 1.65m 顺接门楼
+  for (let si = 0; si < 11; si += 1) {
+    const sh = 1.65 - si * 0.145;
+    pushBox(stepGeos, 6.2, sh, 0.50, 0, sh * 0.5, 1.2 + si * 0.48);
+  }
+  // 两侧斜坡道与青砖阶梯矮墙
+  for (const side of [-1, 1]) {
+    const rampG = new THREE.BoxGeometry(1.15, 0.26, 5.6);
+    rampG.rotateX(0.28);
+    rampG.translate(side * 4.35, 0.78, 3.7);
+    stepGeos.push(rampG);
+    for (let bi = 0; bi < 3; bi += 1) {
+      pushBox(brickGeos, 0.42, 1.45 - bi * 0.35, 1.8, side * 3.35, (1.45 - bi * 0.35) * 0.5, 1.9 + bi * 1.75);
+    }
+    // 石狮坐墩与多部件蹲坐石狮（基座 + 胸腹 + 狮首 + 鬓毛环，替代简单球体）
+    pushBox(brickGeos, 1.05, 0.86, 1.05, side * 3.9, 0.43, 6.6);
+    const lPlinth = new THREE.Mesh(new THREE.BoxGeometry(0.76, 0.14, 0.94), lionStoneMat);
+    lPlinth.position.set(side * 3.9, 0.93, 6.6);
+    const lTorso = new THREE.Mesh(new THREE.BoxGeometry(0.46, 0.62, 0.68), lionStoneMat);
+    lTorso.position.set(side * 3.9, 1.28, 6.56);
+    lTorso.rotation.x = -0.22;
+    const lChest = new THREE.Mesh(new THREE.BoxGeometry(0.50, 0.42, 0.36), lionStoneMat);
+    lChest.position.set(side * 3.9, 1.38, 6.80);
+    const lHead = new THREE.Mesh(new THREE.DodecahedronGeometry(0.24, 1), lionStoneMat);
+    lHead.position.set(side * 3.9, 1.72, 6.82);
+    const lMane = new THREE.Mesh(new THREE.TorusGeometry(0.20, 0.08, 6, 8), lionStoneMat);
+    lMane.position.set(side * 3.9, 1.72, 6.72);
+    lTorso.castShadow = true;
+    gateGrp.add(lPlinth, lTorso, lChest, lHead, lMane);
+  }
+  addMerged(gateGrp, crimsonGeos, crimsonBeamMat);
+  addMerged(gateGrp, brickGeos, blueBrickMat);
+  addMerged(gateGrp, stepGeos, stoneStepMat, { castShadow: false });
+  bGroup.add(gateGrp);
+
+  addMerged(bGroup, trimGeos, whiteCorniceMat);
+  addMerged(bGroup, hvacGeos, hvacGreyMat);
+
+  return { bodyMesh: nwWest, highlightMeshes, extraWallMat: whiteWallMat };
+}
+
+// 3b. 瘦西湖 021虹桥专家楼餐厅（2F 江南白墙黛瓦合院 + “虹桥阁”后方独立 2F 坡顶阁楼 + 2 座弧形绿色庭院雨棚）
+export function buildShouxiHongqiaoRestaurant021(bGroup, ring, obb, mats, darkPortalMat, roofPbr) {
+  const plinthH = 0.50;
+  const height = 7.4;
   const topY = plinthH + height;
-  const whiteWallMat = cloneFacadeMat(mats.wallMat, '#f2efe8', { cellWidth: 2.4 });
-  const tanStoneMat = getCachedSolidMat('#b59d7a', 0.88);
-  const darkWoodEaveMat = getCachedSolidMat('#543027', 0.74);
-  const blackTileMat = getCachedTileRoofMat('#2f353b', roofPbr);
+  const whiteWallMat = cloneFacadeMat(mats.wallMat, '#f2f0ea', { cellWidth: 2.3 });
+  const lightPlinthMat = getCachedSolidMat('#a4a6a8', 0.84);
+  const whiteEaveMat = getCachedSolidMat('#efede6', 0.74);
+  const blackTileMat = getCachedTileRoofMat('#32373d', roofPbr);
+  const greenCanopyMat = new THREE.MeshStandardMaterial({
+    color: '#2f6b4f',
+    roughness: 0.36,
+    metalness: 0.14,
+    transparent: true,
+    opacity: 0.86,
+    side: THREE.DoubleSide,
+  });
+  const metalPoleMat = getCachedSolidMat('#424a46', 0.45, 0.55);
 
   const part = createExtrudedPart(ring, [], plinthH, height, {
     ...mats,
     wallMat: whiteWallMat,
-    plinthMat: tanStoneMat,
+    plinthMat: lightPlinthMat,
   });
   bGroup.add(part.plinthMesh, part.bodyMesh);
-  bGroup.add(createPerimeterBand(ring, topY - 0.18, 0.42, 0.72, darkWoodEaveMat));
-  bGroup.add(createPerimeterBand(ring, plinthH + 3.6, 0.24, 0.36, getCachedSolidMat('#d4d2cc', 0.8)));
+  bGroup.add(createPerimeterBand(ring, topY - 0.12, 0.36, 0.56, whiteEaveMat));
 
-  const fillRatio = ringArea(ring) / Math.max(1, obb.length * obb.width);
-  const roof = fillRatio < 0.78
-    ? createPolygonHipRoof(ring, obb, 3.1, blackTileMat)
-    : createHipRoof(obb.length * 0.96, obb.width * 0.96, 3.2, blackTileMat);
-  if (fillRatio >= 0.78) {
-    roof.position.set(obb.cx, topY + 0.16, obb.cz);
-    roof.rotation.y = -obb.angle;
+  // 主体分区黛瓦坡顶（北长厅 + 中段 + 南独立阁楼）
+  const northRoof = createHipRoof(7.8, 22.8, 2.2, blackTileMat);
+  northRoof.position.set(217.2, topY + 0.1, 22.8);
+  const midRoof = createHipRoof(19.2, 13.6, 2.4, blackTileMat);
+  midRoof.position.set(222.8, topY + 0.1, 37.8);
+  // 南侧紧邻“虹桥阁”后方的独立 2F 白墙黑瓦歇山/四坡阁楼（x=233.0, z=48.2，透过门楼清晰可见）
+  const southPavBody = addUvBox(bGroup, 233.0, 48.2, 8.0, 8.0, 0, 8.6, whiteWallMat, blackTileMat, lightPlinthMat);
+  const southPavRoof = createHipRoof(9.6, 9.6, 3.0, blackTileMat);
+  southPavRoof.position.set(233.0, 8.75, 48.2);
+  const pavEave = new THREE.Mesh(new THREE.BoxGeometry(9.0, 0.36, 9.0), whiteEaveMat);
+  pavEave.position.set(233.0, 8.60, 48.2);
+  const southWingBody = addUvBox(bGroup, 221.8, 52.9, 14.0, 14.0, 0.5, 7.6, whiteWallMat, blackTileMat, lightPlinthMat);
+  const southWingRoof = createHipRoof(15.2, 15.2, 2.5, blackTileMat);
+  southWingRoof.position.set(221.8, 8.2, 52.9);
+  bGroup.add(northRoof, midRoof, pavEave, southPavRoof, southWingRoof);
+
+  // 内院 2 座明显可见的弧形翠绿庭院雨棚（移至内院空地，避免被主楼遮挡）
+  const brightGreenCanopyMat = new THREE.MeshStandardMaterial({
+    color: '#2e8858', roughness: 0.34, metalness: 0.12, transparent: true, opacity: 0.90, side: THREE.DoubleSide,
+  });
+  const poleGeos = [];
+  for (const [cx, cz, cw, cd] of [[228.5, 19.5, 5.8, 9.2], [233.2, 36.2, 5.4, 8.0]]) {
+    const canopyGeo = new THREE.CylinderGeometry(cw * 0.62, cw * 0.62, cd, 12, 1, true, -0.82, 1.64);
+    canopyGeo.rotateZ(Math.PI / 2);
+    canopyGeo.rotateY(Math.PI / 2);
+    canopyGeo.scale(1.0, 0.45, 1.0);
+    const canopy = new THREE.Mesh(canopyGeo, brightGreenCanopyMat);
+    canopy.position.set(cx, 3.6, cz);
+    canopy.castShadow = true;
+    bGroup.add(canopy);
+    for (const px of [-cw * 0.42, cw * 0.42]) {
+      for (const pz of [-cd * 0.42, cd * 0.42]) {
+        pushBox(poleGeos, 0.14, 3.8, 0.14, cx + px, 1.9, cz + pz);
+      }
+    }
+  }
+  addMerged(bGroup, poleGeos, metalPoleMat);
+
+  return { bodyMesh: part.bodyMesh, highlightMeshes: [part.bodyMesh, southPavBody, southWingBody], extraWallMat: whiteWallMat };
+}
+
+// 3c. 瘦西湖 038/040/044/045 四座 U 形青砖黛瓦历史合院（高对比白缝青砖 + 深炭灰腰线 + 朱红木檐底 + 完整三翼暖中灰瓦顶 + 逐栋个性化差异）
+export function buildShouxiHistoricCourtyard(bGroup, ring, obb, mats, darkPortalMat, roofPbr, { is044 = false, code = '' } = {}) {
+  const is040 = code === '040';
+  const is038 = code === '038';
+  const is045 = code === '045';
+  const isSfa = is044 || code === '044';
+  const plinthH = 0.65;
+  const height = 7.8; // 2F 历史合院（估算）
+  const topY = plinthH + height;
+  // mats.wallMat 为深青灰砖，使用高明度乘色还原清晰蓝灰青砖与白色灰缝
+  const brickWallMat = cloneFacadeMat(mats.wallMat, '#e2e8ee', { cellWidth: 2.2 });
+  const solidBrickGableMat = new THREE.MeshStandardMaterial({
+    map: getStoneTexture('#7a818a'),
+    roughness: 0.88,
+    metalness: 0.02,
+  });
+  const darkPlinthMat = getCachedSolidMat('#424850', 0.88);
+  const charcoalBandMat = getCachedSolidMat('#3d434a', 0.84);
+  const crimsonFasciaMat = getCachedSolidMat('#8f2d26', 0.72);
+  const warmGreyTileMat = getCachedTileRoofMat('#78756e', roofPbr);
+  const stoneRailMat = getCachedSolidMat('#e6e2d8', 0.78);
+
+  const part = createExtrudedPart(ring, [], plinthH, height, {
+    ...mats,
+    wallMat: brickWallMat,
+    plinthMat: darkPlinthMat,
+  });
+  bGroup.add(part.plinthMesh, part.bodyMesh);
+  // 深炭灰 1F/2F 水平腰线 + 灰瓦檐口正下方朱红色木封檐板（严密搭接消除 16cm 缝隙）
+  bGroup.add(createPerimeterBand(ring, plinthH + 3.65, 0.24, 0.34, charcoalBandMat));
+  bGroup.add(createPerimeterBand(ring, topY - 0.36, 0.22, 0.22, crimsonFasciaMat));
+  bGroup.add(createPerimeterBand(ring, topY - 0.14, 0.14, 0.65, warmGreyTileMat));
+
+  // 完整三翼暖中灰小青瓦四坡顶：直接依据 12 顶点阶梯 Π 形 GIS 轮廓建屋顶（北主翼宽~38.3m，东南/西南耳翼向外扩宽），消除 NW/NE 悬空与平顶裸露
+  let innerW = 16;
+  let innerCx = obb.cx;
+  let innerZ = obb.cz;
+  if (ring.length === 12) {
+    const nX0 = Math.min(ring[0][0], ring[11][0]);
+    const nX1 = Math.max(ring[1][0], ring[2][0]);
+    const nZ0 = Math.min(ring[0][1], ring[1][1]);
+    const nZ1 = Math.max(ring[6][1], ring[7][1], ring[2][1], ring[11][1]);
+    const mainNorthRoof = createHipRoof((nX1 - nX0) + 1.8, (nZ1 - nZ0) + 1.9, 2.75, warmGreyTileMat);
+    mainNorthRoof.position.set((nX0 + nX1) * 0.5, topY - 0.02, (nZ0 + nZ1) * 0.5);
+    bGroup.add(mainNorthRoof);
+
+    const eX0 = Math.min(ring[5][0], ring[6][0]);
+    const eX1 = Math.max(ring[3][0], ring[4][0]);
+    const eZ0 = Math.min(ring[2][1], ring[3][1], ring[6][1]) - 1.4;
+    const eZ1 = Math.max(ring[4][1], ring[5][1]);
+    const eRoof = createHipRoof((eX1 - eX0) + 1.8, (eZ1 - eZ0) + 1.6, 2.55, warmGreyTileMat);
+    eRoof.position.set((eX0 + eX1) * 0.5, topY - 0.02, (eZ0 + eZ1) * 0.5);
+    bGroup.add(eRoof);
+
+    const wX0 = Math.min(ring[9][0], ring[10][0]);
+    const wX1 = Math.max(ring[7][0], ring[8][0]);
+    const wZ0 = Math.min(ring[10][1], ring[11][1], ring[7][1]) - 1.4;
+    const wZ1 = Math.max(ring[8][1], ring[9][1]);
+    const wRoof = createHipRoof((wX1 - wX0) + 1.8, (wZ1 - wZ0) + 1.6, 2.55, warmGreyTileMat);
+    wRoof.position.set((wX0 + wX1) * 0.5, topY - 0.02, (wZ0 + wZ1) * 0.5);
+    bGroup.add(wRoof);
+
+    innerW = Math.max(8, (eX0 - wX1) - 0.4);
+    innerCx = (wX1 + eX0) * 0.5;
+    innerZ = Math.max(ring[6][1], ring[7][1]);
   } else {
-    roof.position.y = topY + 0.16;
+    let minX = Infinity; let maxX = -Infinity; let minZ = Infinity; let maxZ = -Infinity;
+    for (const [rx, rz] of ring) {
+      if (rx < minX) minX = rx;
+      if (rx > maxX) maxX = rx;
+      if (rz < minZ) minZ = rz;
+      if (rz > maxZ) maxZ = rz;
+    }
+    innerCx = (minX + maxX) * 0.5;
+    const totalW = maxX - minX;
+    const totalD = maxZ - minZ;
+    const northRoofD = 11.4;
+    const wingW = 11.2;
+    const mainNorthRoof = createHipRoof(totalW * 0.96 + 0.6, northRoofD + 0.8, 2.75, warmGreyTileMat);
+    mainNorthRoof.position.set(innerCx, topY + 0.12, minZ + northRoofD * 0.5 + 0.2);
+    bGroup.add(mainNorthRoof);
+    for (const sx of [-1, 1]) {
+      const wx = sx < 0 ? minX + wingW * 0.5 + 0.1 : maxX - wingW * 0.5 - 0.1;
+      const wingD = totalD - 2.0;
+      const wRoof = createHipRoof(wingW + 0.8, wingD, 2.45, warmGreyTileMat);
+      wRoof.position.set(wx, topY + 0.12, maxZ - wingD * 0.5 + 0.2);
+      bGroup.add(wRoof);
+    }
+    innerW = Math.max(8, totalW - wingW * 2 - 0.6);
+    innerZ = minZ + northRoofD + 0.2;
   }
-  bGroup.add(roof);
 
-  const wall = findWallEdgeFacing(ring, obb.cx, obb.cz, 0, 1, 8);
-  if (wall) {
-    // 左侧山墙金色竖排“虹桥专家楼”大字（对照 020虹桥专家楼_01.jpg）
-    const vSign = createSignMesh('虹桥专家楼', 'transparent_gold_vert', 1.35, 5.4, { transparent: true });
-    const tx = -wall.nz;
-    const tz = wall.nx;
-    vSign.position.set(
-      wall.mx - tx * Math.min(wall.len * 0.36, 12) + wall.nx * 0.34,
-      plinthH + height * 0.56,
-      wall.mz - tz * Math.min(wall.len * 0.36, 12) + wall.nz * 0.34
-    );
-    vSign.rotation.y = wall.rotY;
-    bGroup.add(vSign);
+  // 南向内院 2F 退凹宝瓶栏杆外廊（严限内院净宽，镂空竖栏杆替代实心白板）
+  const railGeos = [];
+  const pierGeos = [];
+  pushBox(railGeos, innerW, 0.20, 1.35, innerCx, plinthH + 3.65, innerZ + 0.55);
+  pushBox(railGeos, innerW, 0.14, 0.20, innerCx, plinthH + 4.62, innerZ + 1.16);
+  pushBox(railGeos, innerW, 0.14, 0.20, innerCx, plinthH + 3.82, innerZ + 1.16);
+  const nBal = Math.max(8, Math.floor(innerW / 0.9));
+  for (let i = 0; i <= nBal; i += 1) {
+    const bx = innerCx - innerW * 0.48 + (i / nBal) * (innerW * 0.96);
+    pushBox(railGeos, 0.12, 0.72, 0.12, bx, plinthH + 4.22, innerZ + 1.16);
   }
-  return { bodyMesh: part.bodyMesh, highlightMeshes: [part.bodyMesh], extraWallMat: whiteWallMat };
+  for (let i = -2; i <= 2; i += 1) {
+    pushBox(pierGeos, 0.38, 3.6, 0.38, innerCx + i * (innerW * 0.24), plinthH + 5.6, innerZ + 1.10);
+  }
+  const darkMaroonRailMat = getCachedSolidMat('#6e2420', 0.72);
+  const latticeWhiteMat = getCachedSolidMat('#f2f0ea', 0.80);
+  addMerged(bGroup, railGeos, is040 ? darkMaroonRailMat : stoneRailMat);
+  addMerged(bGroup, pierGeos, solidBrickGableMat);
+
+  // 040原外语楼（文学院）：屋顶白色方亭通气帽 + 深棕红栏杆 + 4 幅先贤柱牌 + 竖金铜牌 + 圆形校徽 + 侧墙白花格亮窗
+  if (is040) {
+    const cupola = new THREE.Mesh(new THREE.BoxGeometry(2.6, 1.5, 2.6), latticeWhiteMat);
+    cupola.position.set(innerCx, topY + 2.75, innerZ - 5.2);
+    const cupolaCap = createHipRoof(3.1, 3.1, 0.85, warmGreyTileMat);
+    cupolaCap.position.set(innerCx, topY + 3.85, innerZ - 5.2);
+    bGroup.add(cupola, cupolaCap);
+    const scholars = ['孙龙父', '任中敏', '顾随', '钱玄同'];
+    for (let i = 0; i < 4; i += 1) {
+      const px = innerCx + (i - 1.5) * (innerW * 0.24);
+      const sp = createSignMesh(scholars[i], 'scholar_portrait', 0.56, 0.56, { transparent: false });
+      sp.position.set(px, plinthH + 2.35, innerZ + 1.32);
+      bGroup.add(sp);
+    }
+    const v1 = createSignMesh('文学院', 'vertical_gold', 0.52, 1.55, { transparent: false });
+    v1.position.set(innerCx - innerW * 0.12, plinthH + 2.85, innerZ + 1.34);
+    const v2 = createSignMesh('扬州大学', 'vertical_gold', 0.52, 1.55, { transparent: false });
+    v2.position.set(innerCx - innerW * 0.12, plinthH + 1.25, innerZ + 1.34);
+    const emblem = createSignMesh('扬大', 'yzu_emblem', 1.25, 1.25, { transparent: true });
+    emblem.position.set(innerCx + innerW * 0.48, plinthH + 5.4, innerZ + 1.15);
+    bGroup.add(v1, v2, emblem);
+    for (const sx of [-1, 1]) {
+      const lx = sx < 0 ? innerCx - innerW * 0.5 - 11.4 : innerCx + innerW * 0.5 + 11.4;
+      const lat = new THREE.Mesh(new THREE.BoxGeometry(0.18, 1.1, 1.6), latticeWhiteMat);
+      lat.position.set(lx, plinthH + 5.6, innerZ);
+      bGroup.add(lat);
+    }
+  }
+  // 038原数学楼：中央砖柱叠挂两块竖金铜牌 + 院内水泥硬铺地坪
+  if (is038) {
+    const v1 = createSignMesh('原数学楼', 'vertical_gold', 0.52, 1.55, { transparent: false });
+    v1.position.set(innerCx - innerW * 0.24, plinthH + 2.85, innerZ + 1.34);
+    const v2 = createSignMesh('扬州大学', 'vertical_gold', 0.52, 1.55, { transparent: false });
+    v2.position.set(innerCx - innerW * 0.24, plinthH + 1.25, innerZ + 1.34);
+    const apron = new THREE.Mesh(new THREE.BoxGeometry(innerW + 0.8, 0.08, 9.2), getCachedSolidMat('#c8cac6', 0.90));
+    apron.position.set(innerCx, 0.04, innerZ + 4.8);
+    apron.receiveShadow = true;
+    bGroup.add(v1, v2, apron);
+  }
+  // 045中文楼：青砖山墙十字交叉老虎窗 + 东西翼山墙实测中心白色镂空花格窗 + 蓝白 045 楼牌
+  if (is045) {
+    const dormer = createGableRoof(7.2, 6.2, 1.65, warmGreyTileMat, solidBrickGableMat);
+    dormer.position.set(innerCx, topY + 2.25, innerZ - 5.4);
+    dormer.rotation.y = Math.PI / 2;
+    bGroup.add(dormer);
+    for (const [gx, gz, sx] of [[-42.58, -62.3, -1], [16.58, -63.75, 1]]) {
+      // 实心青砖衬墙遮蔽通用 2F 窗贴图，再嵌白色镂空花格亮窗
+      const blankBack = new THREE.Mesh(new THREE.BoxGeometry(0.18, 3.6, 10.6), solidBrickGableMat);
+      blankBack.position.set(gx - sx * 0.06, plinthH + 5.75, gz);
+      bGroup.add(blankBack);
+      const bg = new THREE.Mesh(new THREE.BoxGeometry(0.10, 1.56, 2.16), darkPortalMat);
+      bg.position.set(gx + sx * 0.06, plinthH + 5.7, gz);
+      bGroup.add(bg);
+      const latGeos = [];
+      for (const dy of [-0.74, -0.25, 0.25, 0.74]) pushBox(latGeos, 0.12, 0.08, 2.20, gx + sx * 0.11, plinthH + 5.7 + dy, gz);
+      for (const dz of [-1.04, -0.52, 0, 0.52, 1.04]) pushBox(latGeos, 0.12, 1.58, 0.08, gx + sx * 0.11, plinthH + 5.7, gz + dz);
+      addMerged(bGroup, latGeos, latticeWhiteMat, { castShadow: false });
+    }
+    const plate = createSignMesh('045|原中文楼', 'street_plate_blue', 0.96, 0.58, { transparent: false });
+    plate.rotation.y = -Math.PI / 2;
+    plate.position.set(-42.72, plinthH + 2.2, -59.8);
+    bGroup.add(plate);
+  }
+  // 044原历史楼（社会发展学院）：西侧山墙文化墙徽记 + 南向 2F 外廊橙金横匾“揚州大學 社會發展學院”
+  if (isSfa) {
+    const sfaBanner = createSignMesh('揚州大學 社會發展學院', 'sfa_gold_banner', 6.4, 0.88, { transparent: false });
+    sfaBanner.position.set(innerCx, plinthH + 4.24, innerZ + 1.32);
+    bGroup.add(sfaBanner);
+    const wallX = 110.86;
+    const wallZ = -76.05;
+    // 无窗实心青砖山墙覆面（完全遮蔽通用窗户贴图）+ 浅灰白勾缝细线
+    const blankGable = new THREE.Mesh(new THREE.BoxGeometry(0.24, height - 0.15, 11.4), solidBrickGableMat);
+    blankGable.position.set(wallX, plinthH + (height - 0.15) * 0.5, wallZ);
+    bGroup.add(blankGable);
+    const signX = wallX - 0.16;
+    const emblem = createSignMesh('社发', 'sfa_emblem', 1.65, 1.65, { transparent: true });
+    emblem.rotation.y = -Math.PI / 2;
+    emblem.position.set(signX, 6.25, wallZ + 3.2);
+    const mottoL = createSignMesh('忠實不欺', 'sfa_motto_vert', 0.96, 3.45, { transparent: true });
+    mottoL.rotation.y = -Math.PI / 2;
+    mottoL.position.set(signX, 4.85, wallZ + 0.92);
+    const mottoR = createSignMesh('積健為雄', 'sfa_motto_vert', 0.96, 3.45, { transparent: true });
+    mottoR.rotation.y = -Math.PI / 2;
+    mottoR.position.set(signX, 4.85, wallZ - 0.92);
+    const donorArch = createSignMesh('修缮志', 'sfa_donor_arch', 1.38, 1.68, { transparent: true });
+    donorArch.rotation.y = -Math.PI / 2;
+    donorArch.position.set(signX, 2.35, wallZ - 3.35);
+    const introPlaque = createSignMesh('社会发展学院', 'sfa_intro_plaque', 1.85, 1.85, { transparent: false });
+    introPlaque.rotation.y = -Math.PI / 2;
+    introPlaque.position.set(signX, 2.45, wallZ + 3.2);
+    bGroup.add(emblem, mottoL, mottoR, donorArch, introPlaque);
+  }
+
+  return { bodyMesh: part.bodyMesh, highlightMeshes: [part.bodyMesh], extraWallMat: brickWallMat };
 }
 
 // 4. 荷花池 003校友馆（对照 003校友馆.jpg：白瓷砖三层六跨柱网+淡黄层间带+鲜红平齐女儿墙压顶+偏右平板门厅）

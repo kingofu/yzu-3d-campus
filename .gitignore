@@ -330,3 +330,8 @@ campuses/**/*.webp
 
 # 开发期网络参考图（不同步发布）
 /searched-images/
+
+# 2026-12-25 新增引用图放行
+!campuses/shouxi/assets/补充实拍/念泗公寓_门口_01.png
+!campuses/shouxi/assets/补充实拍/西一门_街景_01.png
+!campuses/shouxi/assets/补充实拍/西二门_街景_01.png

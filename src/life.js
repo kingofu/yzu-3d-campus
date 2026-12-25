@@ -1603,6 +1603,7 @@ export async function createCampusLife(parentGroup, data, pickables, bounds = nu
       [toWorld(aw, -hd), toWorld(hw, -hd), toWorld(hw, hd), toWorld(aw, hd)],
     ];
   };
+  let hasShouxi008Split = false;
   for (const b of data.建筑 || []) {
     const r = b.轮廓;
     if (b.允许穿行拱洞 && r && r.length === 20) {
@@ -1612,6 +1613,18 @@ export async function createCampusLife(parentGroup, data, pickables, bounds = nu
       // 同步加入东西二层连廊圆拱两侧实体墩柱，避免穿墩而保留拱洞净空可通行
       solidPolys.push(...buildCorridorPierPolys(r[18], r[13], r[19], r[12], 8.2));
       solidPolys.push(...buildCorridorPierPolys(r[2], r[9], r[3], r[8], 7.2));
+    } else if (b.名称 && b.名称.includes('008教学楼') && r && r.length === 35) {
+      // 拆分瘦西湖 008教学楼 北翼与南翼，保留中部三层架空连廊中央两跨（Z ∈ [194.8, 210.2]）畅通穿行
+      hasShouxi008Split = true;
+      solidPolys.push(r.slice(0, 8).concat(r.slice(26, 35)));
+      solidPolys.push(r.slice(8, 26).concat([[-48.25, 219.19]]));
+      // 东广场松树景石花坛 + 西庭院灰石地库出口亭 + 1F 外跨玻璃护栏
+      solidPolys.push([[-39.6, 200.1], [-33.4, 200.1], [-33.4, 203.9], [-39.6, 203.9]]);
+      solidPolys.push([[-127.8, 202.1], [-122.2, 202.1], [-122.2, 205.9], [-127.8, 205.9]]);
+      solidPolys.push([[-55.7, 187.1], [-55.1, 187.1], [-55.1, 193.9], [-55.7, 193.9]]);
+      solidPolys.push([[-49.0, 187.1], [-48.4, 187.1], [-48.4, 193.9], [-49.0, 193.9]]);
+      solidPolys.push([[-55.7, 211.1], [-55.1, 211.1], [-55.1, 217.9], [-55.7, 217.9]]);
+      solidPolys.push([[-49.0, 211.1], [-48.4, 211.1], [-48.4, 217.9], [-49.0, 217.9]]);
     } else if (r && r.length >= 3) {
       solidPolys.push(r);
     }
@@ -1624,6 +1637,15 @@ export async function createCampusLife(parentGroup, data, pickables, bounds = nu
   }
 
   const solidCircles = [];
+  if (hasShouxi008Split) {
+    // 10 根架空连廊方柱、3 座西庭院地面采光天窗、地库排风井与 1F 外跨护栏端柱
+    for (const cz of [186.8, 194.2, 202.5, 210.8, 218.2]) {
+      for (const cx of [-55.35, -48.75]) solidCircles.push([cx, cz, 0.55]);
+    }
+    solidCircles.push([-76.5, 196.5, 2.8], [-64.5, 197.5, 2.8], [-105.0, 192.5, 2.7]);
+    solidCircles.push([-106.8, 215.5, 1.4]);
+    solidCircles.push([-55.4, 190.5, 0.5], [-48.7, 190.5, 0.5], [-55.4, 214.5, 0.5], [-48.7, 214.5, 0.5]);
+  }
   for (const t of data.名木古树 || []) {
     if (t.位置) solidCircles.push([t.位置[0], t.位置[1], 2.8]);
   }
@@ -1638,8 +1660,35 @@ export async function createCampusLife(parentGroup, data, pickables, bounds = nu
       const yaw = (-(g.朝向度 || 0) * Math.PI) / 180;
       const cosY = Math.cos(yaw);
       const sinY = Math.sin(yaw);
-      // 同步登记南门小岗亭与道闸机箱碰撞圆（保持中央主轴宽敞可通行）
-      for (const [lx, lz, cr] of [[-2.6, -0.3, 1.15], [2.6, -0.3, 0.55]]) {
+      // 同步登记南门居中安全岛与左右实体门墩碰撞圆（保持两侧 6.8m 双向车道宽敞通行）
+      for (const [lx, lz, cr] of [[0, -1.1, 1.35], [-11.15, 0, 2.5], [11.15, 0, 2.5]]) {
+        solidCircles.push([gx + lx * cosY + lz * sinY, gz - lx * sinY + lz * cosY, cr]);
+      }
+    } else if (g.类型 === 'shouxi_west1_gate' && g.位置) {
+      const [gx, gz] = g.位置;
+      const yaw = (-(g.朝向度 || 0) * Math.PI) / 180;
+      const cosY = Math.cos(yaw);
+      const sinY = Math.sin(yaw);
+      for (const [lx, lz, cr] of [[-8.0, -0.4, 2.2], [-3.05, -0.25, 0.32], [4.85, -0.25, 0.32], [7.2, 0.2, 0.9], [10.0, 0.2, 0.9], [12.8, 0.2, 0.9]]) {
+        solidCircles.push([gx + lx * cosY + lz * sinY, gz - lx * sinY + lz * cosY, cr]);
+      }
+    } else if (g.类型 === 'shouxi_west2_gate' && g.位置) {
+      const [gx, gz] = g.位置;
+      const yaw = (-(g.朝向度 || 0) * Math.PI) / 180;
+      const cosY = Math.cos(yaw);
+      const sinY = Math.sin(yaw);
+      for (const [lx, lz, cr] of [
+        [-4.1, 0, 0.55], [-2.7, -0.35, 0.45], [-1.35, -0.35, 0.45],
+        [0, -0.35, 0.45], [1.35, -0.35, 0.45], [2.7, -0.35, 0.45], [4.1, 0, 0.55],
+      ]) {
+        solidCircles.push([gx + lx * cosY + lz * sinY, gz - lx * sinY + lz * cosY, cr]);
+      }
+    } else if (g.类型 === 'niansi_gate' && g.位置) {
+      const [gx, gz] = g.位置;
+      const yaw = (-(g.朝向度 || 0) * Math.PI) / 180;
+      const cosY = Math.cos(yaw);
+      const sinY = Math.sin(yaw);
+      for (const [lx, lz, cr] of [[-6.9, -0.4, 2.0], [5.4, 0, 1.3], [10.8, -0.35, 1.2]]) {
         solidCircles.push([gx + lx * cosY + lz * sinY, gz - lx * sinY + lz * cosY, cr]);
       }
     }
