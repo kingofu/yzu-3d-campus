@@ -79,7 +79,8 @@ const STATUE_PROFILES = {
     tiers: 2,
     plaque: {
       title: '成克坚先生',
-      bioLines: ['著名畜牧学家', '扬州大学农学院先贤'],
+      subtitle: '1912.4—1997.12',
+      bioLines: ['安徽全椒人，原苏北农学院', '首任党委书记，原扬州师范学院', '党委书记、院长'],
       style: 'granite_red',
     },
     scale: 1.15,
@@ -119,7 +120,8 @@ const STATUE_PROFILES = {
     hasRailedTerrace: true,
     plaque: {
       title: '冯焕文先生',
-      bioLines: ['著名农学家 教育家', '农牧科研先贤'],
+      subtitle: '1908.8—1988.3',
+      bioLines: ['江苏宜兴人，著名小麦育种专家', '现代农作物育种奠基人', '原苏北农学院首任院长'],
       style: 'granite_red',
     },
     scale: 1.15,
@@ -136,7 +138,7 @@ const STATUE_PROFILES = {
     headBronzeTone: 'warm_dark',
     graniteTone: 'red',
     plinthSize: [1.55, 1.55, 1.25],
-    tiers: 2,
+    tiers: 1,
     hasMondoBorder: true,
     plaque: {
       title: '方定一先生',
@@ -2695,25 +2697,52 @@ export function buildCauldronMesh(item) {
   return { group: cGroup, pickMesh: hitProxy, topY: 4.4, frontYaw: 0 };
 }
 
-// 荷花池东门《扬大校训石》：青绿草坪丘上的天然黄褐景石与《立自苦堅》横刻金字
+// 荷花池东门《扬大校训石》：双层同心圆形石缘草坪 + 浅水喷泉环 + 宽厚天然黄褐景石与金色《立自苦堅》横刻（对照 2024 DY1080/BV1ws）
 export function buildMottoStoneMesh(item) {
   const [mx, mz] = item.位置;
   const mGroup = new THREE.Group();
   mGroup.position.set(mx, 0.08, mz);
-  mGroup.rotation.y = 1.25; // 朝向东门广场与东南鸟瞰视向
+  mGroup.rotation.y = 1.48; // 正对东门中轴（-96°）
 
-  // 绿草土丘垫底
-  const turfGeo = new THREE.SphereGeometry(3.3, 20, 10, 0, Math.PI * 2, 0, Math.PI * 0.45);
-  turfGeo.scale(1.18, 0.16, 0.92);
-  const turf = new THREE.Mesh(
-    turfGeo,
-    new THREE.MeshStandardMaterial({ color: '#5b9448', roughness: 0.94 })
+  // 外圈圆形浅灰石缘 + 草坪与红叶石楠红绿矮灌木带
+  const outerCurbMat = makeMat('granite', 'gray', { roughness: 0.78 });
+  const outerCurb = new THREE.Mesh(new THREE.TorusGeometry(4.85, 0.20, 8, 36), outerCurbMat);
+  outerCurb.rotation.x = Math.PI / 2;
+  outerCurb.position.y = 0.14;
+  outerCurb.castShadow = true;
+  const outerLawn = new THREE.Mesh(
+    new THREE.CylinderGeometry(4.78, 4.86, 0.18, 32),
+    new THREE.MeshStandardMaterial({ color: '#4d8240', roughness: 0.94 })
   );
-  turf.position.y = -0.05;
-  turf.receiveShadow = true;
-  mGroup.add(turf);
+  outerLawn.position.y = 0.05;
+  outerLawn.receiveShadow = true;
+  mGroup.add(outerCurb, outerLawn);
 
-  // 天然轮廓扰动景石
+  // 红叶石楠/绿篱环形点缀
+  const redShrubMat = new THREE.MeshStandardMaterial({ color: '#7d2f34', roughness: 0.90 });
+  const greenShrubMat = new THREE.MeshStandardMaterial({ color: '#3b6d38', roughness: 0.90 });
+  for (let i = 0; i < 16; i += 1) {
+    const a = (i / 16) * Math.PI * 2;
+    const bush = new THREE.Mesh(new THREE.SphereGeometry(0.42, 8, 6), i % 3 === 0 ? redShrubMat : greenShrubMat);
+    bush.scale.set(1.25, 0.62, 1.05);
+    bush.position.set(Math.cos(a) * 3.95, 0.34, Math.sin(a) * 3.95);
+    mGroup.add(bush);
+  }
+
+  // 内圈浅灰石台环 + 2024 浅水喷泉环面
+  const innerCurb = new THREE.Mesh(new THREE.TorusGeometry(2.95, 0.16, 8, 32), outerCurbMat);
+  innerCurb.rotation.x = Math.PI / 2;
+  innerCurb.position.y = 0.28;
+  const poolMat = new THREE.MeshStandardMaterial({ color: '#3a7c96', roughness: 0.18, metalness: 0.16 });
+  const poolRing = new THREE.Mesh(new THREE.CylinderGeometry(2.86, 2.86, 0.18, 28), poolMat);
+  poolRing.position.y = 0.22;
+  poolRing.receiveShadow = true;
+  const stonePlinth = new THREE.Mesh(new THREE.CylinderGeometry(2.15, 2.32, 0.42, 24), outerCurbMat);
+  stonePlinth.position.y = 0.28;
+  stonePlinth.receiveShadow = true;
+  mGroup.add(innerCurb, poolRing, stonePlinth);
+
+  // 天然轮廓扰动景石（实景更宽厚饱满、顶部平缓）
   const rockGeo = new THREE.SphereGeometry(1.0, 28, 20);
   const pos = rockGeo.attributes.position;
   for (let i = 0; i < pos.count; i += 1) {
@@ -2721,31 +2750,32 @@ export function buildMottoStoneMesh(item) {
     let y = pos.getY(i);
     let z = pos.getZ(i);
     const wave =
-      0.10 * Math.sin(x * 3.8 + y * 2.5) +
-      0.07 * Math.cos(z * 4.4 - x * 2.1) +
-      0.05 * Math.sin(y * 6.0);
+      0.08 * Math.sin(x * 3.6 + y * 2.4) +
+      0.06 * Math.cos(z * 4.2 - x * 2.0) +
+      0.04 * Math.sin(y * 5.8);
     x *= 1 + wave;
     z *= 1 + wave * 0.85;
     if (y < -0.25) y = -0.25 + (y + 0.25) * 0.2;
-    else y *= 1 + wave * 0.7;
-    if (z > 0.35 && Math.abs(x) < 0.75 && y > -0.1 && y < 0.58) {
-      z = 0.35 + (z - 0.35) * 0.55; // 微削平石面以贴合刻字
+    else if (y > 0.55) y = 0.55 + (y - 0.55) * 0.48; // 顶部微缓平
+    else y *= 1 + wave * 0.6;
+    if (z > 0.35 && Math.abs(x) < 0.78 && y > -0.1 && y < 0.58) {
+      z = 0.35 + (z - 0.35) * 0.52;
     }
     pos.setXYZ(i, x, y, z);
   }
-  rockGeo.scale(2.55, 1.48, 1.22);
+  rockGeo.scale(2.85, 1.62, 1.38);
   rockGeo.computeVertexNormals();
   const stoneMat = makeMat('granite', 'beige', { roughness: 0.86, metalness: 0.04 });
   const boulder = new THREE.Mesh(rockGeo, stoneMat);
-  boulder.position.y = 0.44;
+  boulder.position.y = 0.72;
   boulder.castShadow = true;
   boulder.receiveShadow = true;
   mGroup.add(boulder);
 
-  // 金字《立自苦堅》石刻面板
+  // 金字《立自苦堅》石刻面板（保持金字，右起读）
   const mottoTex = getStatuePlaqueTexture({ title: '立 自 苦 堅', style: 'motto_stone' });
   const mottoPlane = new THREE.Mesh(
-    new THREE.PlaneGeometry(3.35, 1.15),
+    new THREE.PlaneGeometry(3.65, 1.25),
     new THREE.MeshStandardMaterial({
       map: mottoTex,
       transparent: true,
@@ -2757,18 +2787,18 @@ export function buildMottoStoneMesh(item) {
       polygonOffsetFactor: -2,
     })
   );
-  mottoPlane.position.set(0, 0.92, 0.96);
-  mottoPlane.rotation.x = -0.22;
+  mottoPlane.position.set(0, 1.24, 1.08);
+  mottoPlane.rotation.x = -0.18;
   mGroup.add(mottoPlane);
 
   const hitProxy = new THREE.Mesh(
-    new THREE.BoxGeometry(5.2, 2.5, 2.8),
+    new THREE.CylinderGeometry(4.8, 4.8, 3.0, 16),
     new THREE.MeshBasicMaterial({ transparent: true, opacity: 0, depthWrite: false })
   );
-  hitProxy.position.y = 1.15;
+  hitProxy.position.y = 1.4;
   mGroup.add(hitProxy);
 
-  return { group: mGroup, pickMesh: hitProxy, topY: 3.1, frontYaw: 1.25 };
+  return { group: mGroup, pickMesh: hitProxy, topY: 3.4, frontYaw: 1.48 };
 }
 
 // 林荫大道类纯景观节点：仅放置贴地铜石徽章与无障碍拾取锚点，不再于行车道中央竖立小人占位
@@ -2950,4 +2980,129 @@ export function buildAbstractSculptureMesh(item) {
   group.add(hitProxy);
 
   return { group, pickMesh: hitProxy, topY: 7.4, frontYaw: 0.55 };
+}
+
+// 荷花池校区《永恒之歌》雕塑（对照 2024 BV1q 4K & BV1ws：粉灰石沿方池花坛 + 四角修剪球灌 + 双阶深灰磨光花岗岩底座 + 拉丝不锈钢双弧丝带托起金球与四角金星；尺寸估算）
+export function buildEternalSongMesh(item) {
+  const [sx, sz] = item.位置;
+  const group = new THREE.Group();
+  group.position.set(sx, 0.08, sz);
+  group.rotation.y = 0.0; // 正面朝南
+
+  const stoneCapMat = new THREE.MeshStandardMaterial({ color: '#c8b4ac', roughness: 0.78 });
+  const soilMat = new THREE.MeshStandardMaterial({ color: '#455936', roughness: 0.94 });
+  const shrubMat = new THREE.MeshStandardMaterial({ color: '#396f3a', roughness: 0.88 });
+  const redShrubMat = new THREE.MeshStandardMaterial({ color: '#7a2f32', roughness: 0.88 });
+  const darkGraniteMat = makeMat('granite', 'black', { roughness: 0.28, metalness: 0.14 });
+  const steelMat = new THREE.MeshStandardMaterial({
+    color: '#dce2e8',
+    roughness: 0.30,
+    metalness: 0.28,
+    emissive: '#383e46',
+    emissiveIntensity: 0.18,
+  });
+  const goldMat = new THREE.MeshStandardMaterial({
+    color: '#e6be58',
+    roughness: 0.26,
+    metalness: 0.28,
+    emissive: '#4e3810',
+    emissiveIntensity: 0.24,
+  });
+
+  // 粉灰石压顶方池花坛（5.6m × 5.6m）
+  const planterBase = new THREE.Mesh(new THREE.BoxGeometry(5.6, 0.42, 5.6), stoneCapMat);
+  planterBase.position.y = 0.21;
+  planterBase.castShadow = true;
+  planterBase.receiveShadow = true;
+  const soil = new THREE.Mesh(new THREE.BoxGeometry(4.95, 0.08, 4.95), soilMat);
+  soil.position.y = 0.42;
+  soil.receiveShadow = true;
+  group.add(planterBase, soil);
+
+  // 四角修剪球形灌木 + 中心花篱
+  for (const [bx, bz, idx] of [[-1.95, -1.95, 0], [1.95, -1.95, 1], [-1.95, 1.95, 2], [1.95, 1.95, 3]]) {
+    const ball = new THREE.Mesh(new THREE.SphereGeometry(0.56, 12, 10), idx % 2 === 0 ? shrubMat : redShrubMat);
+    ball.scale.set(1.0, 0.82, 1.0);
+    ball.position.set(bx, 0.78, bz);
+    ball.castShadow = true;
+    group.add(ball);
+  }
+  for (const [bx, bz] of [[0, -1.95], [0, 1.95], [-1.95, 0], [1.95, 0]]) {
+    const hedge = new THREE.Mesh(new THREE.SphereGeometry(0.38, 10, 8), shrubMat);
+    hedge.scale.set(1.4, 0.65, 1.1);
+    hedge.position.set(bx, 0.60, bz);
+    group.add(hedge);
+  }
+
+  // 双阶深灰磨光花岗岩底座 + 铭牌面
+  const tier1 = new THREE.Mesh(new THREE.BoxGeometry(2.35, 0.52, 2.05), darkGraniteMat);
+  tier1.position.y = 0.70;
+  tier1.castShadow = true;
+  tier1.receiveShadow = true;
+  const tier2 = new THREE.Mesh(new THREE.BoxGeometry(1.52, 1.08, 1.32), darkGraniteMat);
+  tier2.position.y = 1.48;
+  tier2.castShadow = true;
+  tier2.receiveShadow = true;
+  const plaqueTex = getStatuePlaqueTexture({ title: '永恒之歌', style: 'granite_black' });
+  const plaque = new THREE.Mesh(
+    new THREE.PlaneGeometry(1.12, 0.54),
+    new THREE.MeshStandardMaterial({ map: plaqueTex, roughness: 0.34, metalness: 0.16, polygonOffset: true, polygonOffsetFactor: -2 })
+  );
+  plaque.position.set(0, 1.46, 0.67);
+  group.add(tier1, tier2, plaque);
+
+  // 拉丝不锈钢双弧流线丝带（托举金球与四角金星）
+  addSweptSteelBlade(
+    group,
+    [[-0.36, 1.96, 0.08], [-0.78, 2.75, 0.22], [-0.88, 3.68, 0.14], [-0.46, 4.52, -0.06], [0.18, 4.92, -0.10]],
+    0.18,
+    0.045,
+    0.38,
+    steelMat
+  );
+  addSweptSteelBlade(
+    group,
+    [[0.38, 1.96, -0.06], [0.84, 2.68, -0.18], [0.96, 3.55, -0.10], [0.62, 4.38, 0.08], [-0.08, 4.86, 0.06]],
+    0.18,
+    0.045,
+    0.38,
+    steelMat
+  );
+  addSweptSteelBlade(
+    group,
+    [[0.0, 1.98, 0.12], [-0.28, 2.65, -0.12], [0.30, 3.35, 0.16], [0.02, 4.02, -0.04]],
+    0.12,
+    0.035,
+    0.42,
+    steelMat
+  );
+
+  // 中央托举金球 + 顶部四角金星（八面尖锥组合）
+  const orb = new THREE.Mesh(new THREE.SphereGeometry(0.46, 20, 16), goldMat);
+  orb.position.set(0, 3.46, 0.02);
+  orb.castShadow = true;
+  group.add(orb);
+
+  const starGrp = new THREE.Group();
+  starGrp.position.set(0, 4.46, 0.02);
+  for (let i = 0; i < 4; i += 1) {
+    const spikeGeo = new THREE.ConeGeometry(0.11, 0.56, 4);
+    spikeGeo.rotateY(Math.PI / 4);
+    const spike = new THREE.Mesh(spikeGeo, goldMat);
+    spike.rotation.z = (i * Math.PI) / 2;
+    spike.position.set(-Math.sin((i * Math.PI) / 2) * 0.24, Math.cos((i * Math.PI) / 2) * 0.24, 0);
+    starGrp.add(spike);
+  }
+  const starCore = new THREE.Mesh(new THREE.OctahedronGeometry(0.16, 0), goldMat);
+  starGrp.add(starCore);
+  group.add(starGrp);
+
+  const hitProxy = new THREE.Mesh(
+    new THREE.CylinderGeometry(3.2, 3.2, 5.4, 14),
+    new THREE.MeshBasicMaterial({ transparent: true, opacity: 0, depthWrite: false })
+  );
+  hitProxy.position.y = 2.6;
+  group.add(hitProxy);
+
+  return { group, pickMesh: hitProxy, topY: 5.6, frontYaw: 0.0 };
 }

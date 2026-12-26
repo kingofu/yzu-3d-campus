@@ -1047,14 +1047,14 @@ export function getSignTexture(text = '扬州大学', style = 'granite_gold') {
   const key = `sign:${text}:${style}`;
   if (textureCache.has(key)) return textureCache.get(key);
   const canvas = document.createElement('canvas');
-  const isVert = style === 'vertical_gold' || style === 'vertical_black_gold' || style === 'vertical_stone_black' || style === 'transparent_gold_vert' || style === 'transparent_dark_vert' || style === 'vertical_yzu_canteen' || style === 'sfa_motto_vert';
+  const isVert = style === 'vertical_gold' || style === 'vertical_black_gold' || style === 'vertical_stone_black' || style === 'transparent_gold_vert' || style === 'transparent_dark_vert' || style === 'vertical_yzu_canteen' || style === 'sfa_motto_vert' || style === 'hhc_hotwater_vert' || style === 'hhc_sign_detour_vert' || style === 'whl_vertical_white';
   const isSquare = style === 'yzu_emblem' || style === 'square_green_gold' || style === 'sfa_emblem' || style === 'sfa_donor_arch' || style === 'sfa_intro_plaque' || style === 'taihu_seal_red' || style === 'scholar_portrait' || style === 'admin005_globe_relief';
   const isGateRelief = style === 'gate_gold_relief' || style === 'gate_gold_extrude';
   const isTallCanteen = style === 'vertical_yzu_canteen';
   const isRedAwning = style === 'red_canteen_awning';
-  const isStreetPlate = style === 'street_plate_blue' || style === 'tree_brass_plaque' || style === 'yzu_plate_005' || style === 'admin005_brass_plaque';
+  const isStreetPlate = style === 'street_plate_blue' || style === 'tree_brass_plaque' || style === 'yzu_plate_005' || style === 'admin005_brass_plaque' || style === 'yzu_plate_hhc' || style === 'hhc_gate_brass_h' || style === 'yzu_plate_whl';
   const isBookMonument = style === 'book_monument';
-  const isAtmSign = style === 'gate_icbc_atm';
+  const isAtmSign = style === 'gate_icbc_atm' || style === 'gate_ccb_atm';
   const isLedScroll = style === 'gate_led_scroll';
   canvas.width = isSquare ? 256 : isTallCanteen ? 256 : isStreetPlate ? 256 : isLedScroll ? 256 : isVert ? 128 : isGateRelief ? 1024 : 512;
   canvas.height = isSquare ? 256 : isTallCanteen ? 1024 : isStreetPlate ? 160 : isBookMonument ? 256 : isLedScroll ? 64 : isAtmSign ? 112 : isVert ? 384 : isGateRelief ? 256 : isRedAwning ? 160 : 128;
@@ -1835,6 +1835,536 @@ export function getSignTexture(text = '扬州大学', style = 'granite_gold') {
     ctx.fillText('扬州大学', 128, 60, 212);
     ctx.font = 'bold 24px "KaiTi", "STKaiti", serif';
     ctx.fillText('瘦西湖校区后勤保障', 128, 108, 214);
+  } else if (style === 'yzu_plate_hhc') {
+    // 扬州大学荷花池校区蓝白楼号牌（text 格式："008|教师公寓"）
+    const [code = '008', sub = ''] = String(text || '').split('|');
+    ctx.fillStyle = '#e8edf5';
+    ctx.fillRect(0, 0, 256, 160);
+    ctx.fillStyle = '#18448c';
+    ctx.fillRect(6, 6, 158, 148);
+    ctx.fillStyle = '#f4f6f9';
+    ctx.fillRect(164, 6, 86, 148);
+    ctx.strokeStyle = '#18448c';
+    ctx.lineWidth = 3;
+    ctx.strokeRect(164, 6, 86, 148);
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillStyle = '#ffffff';
+    ctx.font = 'bold 31px "Microsoft YaHei", "PingFang SC", sans-serif';
+    ctx.fillText('扬州大学', 85, 56, 144);
+    ctx.font = 'bold 21px "Microsoft YaHei", "PingFang SC", sans-serif';
+    ctx.fillText('荷花池校区', 85, 108, 144);
+    ctx.fillStyle = '#18448c';
+    ctx.font = 'bold 38px "Arial", sans-serif';
+    ctx.fillText(code, 207, sub ? 66 : 82, 78);
+    if (sub) {
+      ctx.font = 'bold 17px "Microsoft YaHei", sans-serif';
+      ctx.fillText(sub, 207, 118, 76);
+    }
+  } else if (style === 'hhc_gate_brass_h') {
+    // 荷花池东门南柱横式拉丝黄铜校牌
+    const grad = ctx.createLinearGradient(0, 0, 256, 160);
+    grad.addColorStop(0, '#dfc06e');
+    grad.addColorStop(0.5, '#caa044');
+    grad.addColorStop(1, '#ae8330');
+    ctx.fillStyle = grad;
+    ctx.fillRect(0, 0, 256, 160);
+    ctx.strokeStyle = '#5a3a14';
+    ctx.lineWidth = 6;
+    ctx.strokeRect(8, 8, 240, 144);
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillStyle = '#781d18';
+    ctx.font = 'bold 46px "KaiTi", "STKaiti", serif';
+    ctx.fillText('揚州大學', 128, 62, 214);
+    ctx.fillStyle = '#3b2410';
+    ctx.font = 'bold 26px "Microsoft YaHei", sans-serif';
+    ctx.fillText('荷花池校区', 128, 116, 200);
+  } else if (style === 'hhc_supermarket_yellow') {
+    // 010教育超市 江苏省教育超市 NO.72 亮黄百叶门头（512×128）
+    ctx.fillStyle = '#f0c419';
+    ctx.fillRect(0, 0, 512, 128);
+    ctx.fillStyle = 'rgba(130, 88, 0, 0.24)';
+    for (let y = 10; y < 128; y += 12) ctx.fillRect(0, y, 512, 2);
+    ctx.fillStyle = '#d93226';
+    ctx.fillRect(0, 108, 512, 20);
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillStyle = '#c81e1a';
+    ctx.font = 'bold 44px "Microsoft YaHei", "PingFang SC", sans-serif';
+    ctx.fillText('江苏省 教育超市 扬州大学', 236, 48, 410);
+    ctx.fillStyle = '#1b1d20';
+    ctx.font = 'bold 28px "Arial", sans-serif';
+    ctx.fillText('NO.72', 458, 52, 84);
+    ctx.fillStyle = '#1f2328';
+    ctx.font = 'bold 17px "Arial", sans-serif';
+    ctx.fillText('JIANGSU SCHOOL SUPPLY SUPERMARKET', 256, 89, 460);
+  } else if (style === 'hhc_shop_unicom') {
+    // 010西端 中国联通 + 全网通手机卖场（512×128）
+    ctx.fillStyle = '#f4f6f8';
+    ctx.fillRect(0, 0, 240, 128);
+    ctx.fillStyle = '#e85a1b';
+    ctx.fillRect(240, 0, 272, 128);
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillStyle = '#1d3c78';
+    ctx.font = 'bold 34px "Microsoft YaHei", sans-serif';
+    ctx.fillText('全网通 手机卖场', 120, 50, 212);
+    ctx.fillStyle = '#4c5664';
+    ctx.font = 'bold 19px "Microsoft YaHei", sans-serif';
+    ctx.fillText('扬大荷花池校区体验店', 120, 92, 212);
+    ctx.fillStyle = '#ffffff';
+    ctx.font = 'bold 46px "Microsoft YaHei", sans-serif';
+    ctx.fillText('中国联通', 376, 52, 236);
+    ctx.font = 'bold 24px "Arial", sans-serif';
+    ctx.fillText('China Unicom', 376, 95, 228);
+  } else if (style === 'hhc_shop_mobile') {
+    // 010西中段 中国移动（512×128）
+    ctx.fillStyle = '#0085d0';
+    ctx.fillRect(0, 0, 512, 128);
+    ctx.fillStyle = '#8cc63f';
+    ctx.fillRect(0, 0, 118, 128);
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillStyle = '#ffffff';
+    ctx.font = 'bold 44px "Arial", sans-serif';
+    ctx.fillText('and', 59, 64, 96);
+    ctx.font = 'bold 52px "Microsoft YaHei", sans-serif';
+    ctx.fillText('中国移动', 314, 52, 340);
+    ctx.font = 'bold 24px "Arial", sans-serif';
+    ctx.fillText('China Mobile', 314, 96, 320);
+  } else if (style === 'hhc_shop_bq') {
+    // 010东端 BQ Juice Bar 深棕百叶门头（512×128，保留兼容）
+    ctx.fillStyle = '#3b2f2a';
+    ctx.fillRect(0, 0, 512, 128);
+    ctx.fillStyle = 'rgba(18, 12, 10, 0.42)';
+    for (let y = 10; y < 128; y += 12) ctx.fillRect(0, y, 512, 3);
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillStyle = '#f2dca6';
+    ctx.font = 'bold 48px "Arial", "Microsoft YaHei", sans-serif';
+    ctx.fillText('BQ Juice Bar', 256, 48, 460);
+    ctx.fillStyle = '#e8dfd0';
+    ctx.font = 'bold 24px "Microsoft YaHei", sans-serif';
+    ctx.fillText('鲜榨果汁 · 奶茶 · 咖啡 扬大店', 256, 94, 460);
+  } else if (style === 'hhc_shop_telecom') {
+    // 010西端 中国电信 5G（512×128，对照 2024 4K 航拍）
+    ctx.fillStyle = '#1554a6';
+    ctx.fillRect(0, 0, 512, 128);
+    ctx.fillStyle = '#0d3f82';
+    ctx.fillRect(0, 98, 512, 30);
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillStyle = '#ffffff';
+    ctx.font = 'bold 50px "Microsoft YaHei", sans-serif';
+    ctx.fillText('中国电信', 200, 52, 260);
+    ctx.fillStyle = '#e53935';
+    ctx.font = 'bold 48px "Arial", sans-serif';
+    ctx.fillText('5G', 392, 52, 120);
+    ctx.fillStyle = '#dce8f8';
+    ctx.font = 'bold 20px "Arial", sans-serif';
+    ctx.fillText('CHINA TELECOM · 扬大荷花池', 256, 112, 460);
+  } else if (style === 'hhc_shop_luckin') {
+    // 010东端 瑞幸咖啡 luckin coffee（512×128，2024 现况黑蓝底白字小鹿标）
+    ctx.fillStyle = '#101c3a';
+    ctx.fillRect(0, 0, 512, 128);
+    ctx.fillStyle = '#1b2b52';
+    ctx.fillRect(0, 96, 512, 32);
+    ctx.fillStyle = '#eef2f7';
+    ctx.beginPath();
+    ctx.arc(82, 56, 26, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.fillStyle = '#101c3a';
+    ctx.font = 'bold 24px "Arial", sans-serif';
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillText('LK', 82, 58);
+    ctx.fillStyle = '#ffffff';
+    ctx.font = 'bold 46px "Arial", "Microsoft YaHei", sans-serif';
+    ctx.fillText('luckin coffee', 292, 52, 340);
+    ctx.fillStyle = '#c8d4e8';
+    ctx.font = 'bold 20px "Microsoft YaHei", sans-serif';
+    ctx.fillText('瑞幸咖啡 · 扬大荷花池校区店', 272, 111, 400);
+  } else if (style === 'hhc_equip_navy') {
+    // 019体育器材室 深藏蓝底白字长条门头（512×128，对照 BV1q 4K 52s）
+    ctx.fillStyle = '#162f5a';
+    ctx.fillRect(0, 0, 512, 128);
+    ctx.strokeStyle = '#d4e0f0';
+    ctx.lineWidth = 4;
+    ctx.strokeRect(6, 6, 500, 116);
+    ctx.fillStyle = '#e8eef7';
+    ctx.beginPath();
+    ctx.arc(68, 64, 30, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.fillStyle = '#162f5a';
+    ctx.font = 'bold 26px "Microsoft YaHei", sans-serif';
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillText('扬大', 68, 64);
+    ctx.fillStyle = '#ffffff';
+    ctx.font = 'bold 48px "Microsoft YaHei", sans-serif';
+    ctx.fillText(text || '体育器材室', 302, 66, 360);
+  } else if (style === 'hhc_canteen_jishi') {
+    // 016中心食堂东南斜切墙 枣红底金白字「集食行乐」（512×128，对照 BV1q 4K 31s）
+    ctx.fillStyle = '#7e1f26';
+    ctx.fillRect(0, 0, 512, 128);
+    ctx.strokeStyle = '#e4be70';
+    ctx.lineWidth = 5;
+    ctx.strokeRect(8, 8, 496, 112);
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillStyle = '#ffe59c';
+    ctx.font = 'bold 62px "KaiTi", "STKaiti", "Microsoft YaHei", serif';
+    ctx.fillText(text || '集 食 行 乐', 256, 54, 440);
+    ctx.fillStyle = '#f5ebe0';
+    ctx.font = 'bold 18px "Microsoft YaHei", sans-serif';
+    ctx.fillText('扬大食堂欢迎您', 256, 102, 300);
+  } else if (style === 'hhc_park_yechun') {
+    // 荷花池公园 冶春茶社 黑底金字匾额（512×128）
+    ctx.fillStyle = '#1a1c1e';
+    ctx.fillRect(0, 0, 512, 128);
+    ctx.strokeStyle = '#d4a848';
+    ctx.lineWidth = 6;
+    ctx.strokeRect(10, 10, 492, 108);
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillStyle = '#f0ca68';
+    ctx.font = 'bold 66px "KaiTi", "STKaiti", serif';
+    ctx.fillText(text || '冶春茶社', 256, 66, 440);
+  } else if (style === 'hhc_hotwater_vert') {
+    // 011东栋 开水房 绿白竖向灯箱（128×384）
+    ctx.fillStyle = '#f4f7f5';
+    ctx.fillRect(0, 0, 128, 384);
+    ctx.fillStyle = '#1d8a4e';
+    ctx.fillRect(8, 8, 112, 368);
+    ctx.fillStyle = '#f4f7f5';
+    ctx.fillRect(16, 16, 96, 268);
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillStyle = '#18723f';
+    ctx.font = 'bold 64px "Microsoft YaHei", sans-serif';
+    ['开', '水', '房'].forEach((ch, idx) => ctx.fillText(ch, 64, 68 + idx * 82, 86));
+    ctx.fillStyle = '#e8f5ec';
+    ctx.beginPath();
+    ctx.arc(64, 332, 26, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.fillStyle = '#18723f';
+    ctx.fillRect(50, 322, 28, 22);
+  } else if (style === 'hhc_ticket_blue') {
+    // 运输中心办公楼 SE 二层 扬州大学票务中心 蓝白招牌（512×128）
+    ctx.fillStyle = '#f3f6fb';
+    ctx.fillRect(0, 0, 512, 128);
+    ctx.fillStyle = '#1652a0';
+    ctx.fillRect(0, 0, 512, 74);
+    ctx.strokeStyle = '#1652a0';
+    ctx.lineWidth = 6;
+    ctx.strokeRect(3, 3, 506, 122);
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillStyle = '#ffffff';
+    ctx.font = 'bold 42px "Microsoft YaHei", sans-serif';
+    ctx.fillText('扬州大学票务中心', 256, 39, 468);
+    ctx.fillStyle = '#164682';
+    ctx.font = 'bold 20px "Microsoft YaHei", sans-serif';
+    ctx.fillText('代办：火车票 汽车票 飞机票 旅游 · 大学南路84号', 256, 100, 480);
+  } else if (style === 'gate_ccb_atm') {
+    // 荷花池南门 建行自助银行门楣（512×112）
+    ctx.fillStyle = '#244c8c';
+    ctx.fillRect(0, 0, 512, 112);
+    ctx.fillStyle = '#d4d9e2';
+    ctx.fillRect(0, 92, 512, 20);
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillStyle = '#ffffff';
+    ctx.font = 'bold 42px "Microsoft YaHei", sans-serif';
+    ctx.fillText('中国建设银行', 256, 36, 420);
+    ctx.font = 'bold 21px "Arial", sans-serif';
+    ctx.fillText('China Construction Bank  24h ATM', 256, 72, 460);
+  } else if (style === 'hhc_sign_detour_vert') {
+    // 荷花池南门 校外车辆绕行北门进出通道 蓝色竖牌（128×384）
+    ctx.fillStyle = '#154c96';
+    ctx.fillRect(0, 0, 128, 384);
+    ctx.strokeStyle = '#eef4fc';
+    ctx.lineWidth = 6;
+    ctx.strokeRect(8, 8, 112, 368);
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillStyle = '#ffffff';
+    ctx.font = 'bold 28px "Microsoft YaHei", sans-serif';
+    const chars = ['校', '外', '车', '辆', '绕', '行', '北', '门', '通', '道'];
+    chars.forEach((ch, idx) => ctx.fillText(ch, 64, 34 + idx * 35, 92));
+  } else if (style === 'yzu_plate_whl') {
+    // 扬州大学文汇路校区蓝白楼号牌（text 格式："007|国际实验楼" 或 "026"）
+    const [code = '026', sub = ''] = String(text || '').split('|');
+    ctx.fillStyle = '#e8edf5';
+    ctx.fillRect(0, 0, 256, 160);
+    ctx.fillStyle = '#18448c';
+    ctx.fillRect(6, 6, 158, 148);
+    ctx.fillStyle = '#f4f6f9';
+    ctx.fillRect(164, 6, 86, 148);
+    ctx.strokeStyle = '#18448c';
+    ctx.lineWidth = 3;
+    ctx.strokeRect(164, 6, 86, 148);
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillStyle = '#ffffff';
+    ctx.font = 'bold 31px "Microsoft YaHei", "PingFang SC", sans-serif';
+    ctx.fillText('扬州大学', 85, 56, 144);
+    ctx.font = 'bold 21px "Microsoft YaHei", "PingFang SC", sans-serif';
+    ctx.fillText('文汇路校区', 85, 108, 144);
+    ctx.fillStyle = '#18448c';
+    ctx.font = 'bold 38px "Arial", sans-serif';
+    ctx.fillText(code, 207, sub ? 66 : 82, 78);
+    if (sub) {
+      ctx.font = 'bold 16px "Microsoft YaHei", sans-serif';
+      ctx.fillText(sub, 207, 118, 78);
+    }
+  } else if (style === 'whl_post_green') {
+    // 003南门邮局 中国邮政 / 大学生邮路 深绿门头（512×128）
+    ctx.fillStyle = '#18663a';
+    ctx.fillRect(0, 0, 512, 128);
+    ctx.fillStyle = '#e8c448';
+    ctx.fillRect(0, 112, 512, 16);
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillStyle = '#f8f8f0';
+    ctx.font = 'bold 46px "Microsoft YaHei", "PingFang SC", sans-serif';
+    ctx.fillText(text || '中国邮政 · 大学邮政局', 256, 56, 476);
+  } else if (style === 'whl_kg_castle') {
+    // 005幼儿园 翻新浅薄荷绿城堡门头（512×128）
+    ctx.fillStyle = '#9cc9ac';
+    ctx.fillRect(0, 0, 512, 128);
+    ctx.strokeStyle = '#eef7f0';
+    ctx.lineWidth = 6;
+    ctx.strokeRect(4, 4, 504, 120);
+    const petals = ['#f26457', '#f7b731', '#45aaf2', '#a55eea', '#ff9f43'];
+    petals.forEach((c, idx) => {
+      const a = (idx / petals.length) * Math.PI * 2;
+      ctx.fillStyle = c;
+      ctx.beginPath();
+      ctx.arc(68 + Math.cos(a) * 18, 64 + Math.sin(a) * 18, 12, 0, Math.PI * 2);
+      ctx.fill();
+    });
+    ctx.fillStyle = '#ffffff';
+    ctx.beginPath();
+    ctx.arc(68, 64, 7, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillStyle = '#ffffff';
+    ctx.font = 'bold 40px "Microsoft YaHei", "PingFang SC", sans-serif';
+    ctx.fillText(text || '扬州大学 第二幼儿园', 300, 56, 370);
+    ctx.font = 'bold 16px "Arial", sans-serif';
+    ctx.fillStyle = '#eef7f0';
+    ctx.fillText('YANG DA YOU ER YUAN', 300, 96, 340);
+  } else if (style === 'whl_lab_banner') {
+    // 007国际联合实验楼 / 报告厅 / 文化交流中心 暖米石底深灰双语横额（512×128）
+    const [zh = '农业与农产品安全国际合作联合实验室', en = 'Joint International Research Laboratory'] = String(text || '').split('|');
+    ctx.fillStyle = '#d6c4ac';
+    ctx.fillRect(0, 0, 512, 128);
+    ctx.strokeStyle = '#9c8a72';
+    ctx.lineWidth = 4;
+    ctx.strokeRect(2, 2, 508, 124);
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillStyle = '#2a2c30';
+    ctx.font = 'bold 30px "Microsoft YaHei", "PingFang SC", sans-serif';
+    ctx.fillText(zh, 256, 50, 480);
+    ctx.fillStyle = '#3f4247';
+    ctx.font = 'bold 15px "Arial", sans-serif';
+    ctx.fillText(en, 256, 94, 484);
+  } else if (style === 'whl_supermarket_blue') {
+    // 052底层 江苏省教育超市 扬州大学 NO:071 蓝白门头（512×128）
+    ctx.fillStyle = '#1a5cb0';
+    ctx.fillRect(0, 0, 512, 128);
+    ctx.fillStyle = '#f5f8fc';
+    ctx.beginPath();
+    ctx.moveTo(0, 0);
+    ctx.lineTo(106, 0);
+    ctx.lineTo(74, 128);
+    ctx.lineTo(0, 128);
+    ctx.closePath();
+    ctx.fill();
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillStyle = '#1a5cb0';
+    ctx.font = 'bold 24px "Microsoft YaHei", sans-serif';
+    ctx.fillText('教育超市', 46, 62, 74);
+    ctx.fillStyle = '#ffffff';
+    ctx.font = 'bold 38px "Microsoft YaHei", sans-serif';
+    ctx.fillText('江苏省教育超市 · NO:071', 298, 52, 376);
+    ctx.font = 'bold 17px "Arial", sans-serif';
+    ctx.fillStyle = '#d8e8ff';
+    ctx.fillText('JIANGSU SCHOOL SUPPLY SUPERMARKET', 298, 94, 372);
+  } else if (style === 'whl_shop_telecom') {
+    // 053底层 中国电信 天翼 surfing 白底绿条门头（512×128）
+    ctx.fillStyle = '#f6f8f6';
+    ctx.fillRect(0, 0, 512, 128);
+    ctx.fillStyle = '#2a9d5c';
+    ctx.fillRect(0, 98, 512, 30);
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillStyle = '#1854a8';
+    ctx.font = 'bold 52px "Microsoft YaHei", sans-serif';
+    ctx.fillText('天翼', 150, 52, 160);
+    ctx.fillStyle = '#2a9d5c';
+    ctx.font = 'bold 34px "Arial", sans-serif';
+    ctx.fillText('surfing', 330, 52, 220);
+    ctx.fillStyle = '#ffffff';
+    ctx.font = 'bold 19px "Microsoft YaHei", sans-serif';
+    ctx.fillText('中国电信 · 扬州大学文汇路营业厅', 256, 113, 468);
+  } else if (style === 'whl_dairy_bar') {
+    // 071牛奶加工厂东侧 扬大康行乳业鲜奶吧 墨绿黄框门头（512×128）
+    ctx.fillStyle = '#1b5e36';
+    ctx.fillRect(0, 0, 512, 128);
+    ctx.strokeStyle = '#f2c938';
+    ctx.lineWidth = 6;
+    ctx.strokeRect(4, 4, 504, 120);
+    ctx.fillStyle = '#f2c938';
+    ctx.fillRect(4, 86, 504, 38);
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillStyle = '#ffffff';
+    ctx.font = 'bold 42px "Microsoft YaHei", sans-serif';
+    ctx.fillText('扬大康行乳业 鲜奶吧', 256, 48, 468);
+    ctx.fillStyle = '#1b3d24';
+    ctx.font = 'bold 21px "Microsoft YaHei", sans-serif';
+    ctx.fillText('大学北路店 · 订奶热线 88787878', 256, 105, 468);
+  } else if (style === 'whl_dairy_rooftop') {
+    // 071牛奶加工厂屋顶桁架广告牌 扬农·扬大乳业（512×128）
+    ctx.fillStyle = '#e6eaec';
+    ctx.fillRect(0, 0, 512, 128);
+    ctx.strokeStyle = '#2c6896';
+    ctx.lineWidth = 6;
+    ctx.strokeRect(4, 4, 504, 120);
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillStyle = '#1b5e36';
+    ctx.font = 'bold 54px "Microsoft YaHei", sans-serif';
+    ctx.fillText('扬农 · 扬大乳业', 256, 66, 468);
+  } else if (style === 'whl_shop_youyou') {
+    // 071西缘 悠优 奶茶鸡排汉堡 暖棕金底（512×128）
+    ctx.fillStyle = '#8c6239';
+    ctx.fillRect(0, 0, 512, 128);
+    ctx.strokeStyle = '#e6c57a';
+    ctx.lineWidth = 5;
+    ctx.strokeRect(4, 4, 504, 120);
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.strokeStyle = '#c42e24';
+    ctx.lineWidth = 5;
+    ctx.font = 'bold 54px "Microsoft YaHei", sans-serif';
+    ctx.strokeText('悠优', 148, 64, 160);
+    ctx.fillStyle = '#fff5dc';
+    ctx.fillText('悠优', 148, 64, 160);
+    ctx.font = 'bold 28px "Microsoft YaHei", sans-serif';
+    ctx.fillStyle = '#f8e6b8';
+    ctx.fillText('奶茶 · 鸡排汉堡', 352, 66, 260);
+  } else if (style === 'whl_shop_meite') {
+    // 071西缘 美特茶饮 深灰百叶底+天蓝发光字+橙圆徽（512×128）
+    ctx.fillStyle = '#464b52';
+    ctx.fillRect(0, 0, 512, 128);
+    ctx.fillStyle = 'rgba(20, 22, 26, 0.36)';
+    for (let y = 10; y < 128; y += 12) ctx.fillRect(0, y, 512, 3);
+    ctx.fillStyle = '#f08228';
+    ctx.beginPath();
+    ctx.arc(96, 64, 34, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.fillStyle = '#ffffff';
+    ctx.fillRect(82, 52, 28, 28);
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillStyle = '#5ac8fa';
+    ctx.font = 'bold 56px "Microsoft YaHei", sans-serif';
+    ctx.fillText('美特茶饮', 306, 64, 330);
+  } else if (style === 'whl_led_red') {
+    // 文汇路南门岗亭红字LED欢迎牌（512×128）
+    ctx.fillStyle = '#141416';
+    ctx.fillRect(0, 0, 512, 128);
+    ctx.strokeStyle = '#383c42';
+    ctx.lineWidth = 6;
+    ctx.strokeRect(3, 3, 506, 122);
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillStyle = '#ff3830';
+    ctx.font = 'bold 38px "Microsoft YaHei", sans-serif';
+    ctx.fillText(text || '扬州大学 欢迎您！来宾登记', 256, 64, 476);
+  } else if (style === 'whl_vertical_white') {
+    // 025测试中心楼 门柱白底黑边竖牌（128×384）
+    const chars = [...String(text || '扬州大学测试中心')];
+    ctx.fillStyle = '#f6f7f8';
+    ctx.fillRect(0, 0, 128, 384);
+    ctx.strokeStyle = '#1e2836';
+    ctx.lineWidth = 6;
+    ctx.strokeRect(6, 6, 116, 372);
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillStyle = '#1b222c';
+    const step = (384 - 44) / Math.max(1, chars.length);
+    const fs = Math.min(44, Math.max(18, Math.floor(step * 0.84)));
+    ctx.font = `bold ${fs}px "Microsoft YaHei", "SimHei", sans-serif`;
+    chars.forEach((ch, idx) => ctx.fillText(ch, 64, 22 + step * (idx + 0.5), 96));
+  } else if (style === 'whl_hort_banner') {
+    // 010植保楼（园艺与植物保护学院）暖米石额枋深绿大字双语门额（512×128）
+    const [zh = '园艺与植物保护学院', en = 'College of Horticulture & Plant Protection'] = String(text || '').split('|');
+    ctx.fillStyle = '#e8e0cc';
+    ctx.fillRect(0, 0, 512, 128);
+    ctx.strokeStyle = '#b2a68c';
+    ctx.lineWidth = 4;
+    ctx.strokeRect(2, 2, 508, 124);
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillStyle = '#1c5434';
+    ctx.font = 'bold 44px "Microsoft YaHei", "PingFang SC", sans-serif';
+    ctx.fillText(zh, 256, 52, 476);
+    ctx.fillStyle = '#3d4240';
+    ctx.font = 'bold 16px "Arial", sans-serif';
+    ctx.fillText(en, 256, 98, 480);
+  } else if (style === 'whl_daihong_bridge') {
+    // 黛黉桥额（高对比暖象牙底 + 深褐金双框 + 浓墨楷书，左=黉 右=黛，512×160）
+    ctx.fillStyle = '#f6f2e4';
+    ctx.fillRect(0, 0, 512, 128);
+    ctx.strokeStyle = '#3a342c';
+    ctx.lineWidth = 8;
+    ctx.strokeRect(4, 4, 504, 120);
+    ctx.strokeStyle = '#9c783c';
+    ctx.lineWidth = 3;
+    ctx.strokeRect(14, 14, 484, 100);
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillStyle = '#181410';
+    ctx.font = 'bold 88px "KaiTi", "STKaiti", "Songti SC", serif';
+    ctx.fillText('黉  黛', 256, 66, 430);
+  } else if (style === 'whl_i_love_dk') {
+    // 028动科楼门前「I ♥ 动科」落地标牌（512×128）
+    ctx.fillStyle = '#f4f5f4';
+    ctx.fillRect(0, 0, 512, 128);
+    ctx.strokeStyle = '#c8ccce';
+    ctx.lineWidth = 5;
+    ctx.strokeRect(3, 3, 506, 122);
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillStyle = '#242c34';
+    ctx.font = 'bold 84px "Arial", sans-serif';
+    ctx.fillText('I', 110, 68);
+    ctx.fillStyle = '#d63030';
+    ctx.font = 'bold 84px "Microsoft YaHei", sans-serif';
+    ctx.fillText('♥', 214, 66);
+    ctx.fillStyle = '#242c34';
+    ctx.font = 'bold 74px "Microsoft YaHei", "PingFang SC", sans-serif';
+    ctx.fillText('动 科', 368, 66);
+  } else if (style === 'whl_dorm_garden_sign') {
+    // 北区宿舍中心绿地白字立牌（512×128）
+    ctx.fillStyle = '#2f3a36';
+    ctx.fillRect(0, 0, 512, 128);
+    ctx.strokeStyle = '#dfe6e2';
+    ctx.lineWidth = 4;
+    ctx.strokeRect(6, 6, 500, 116);
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillStyle = '#f5f7f5';
+    ctx.font = 'bold 46px "Microsoft YaHei", "PingFang SC", sans-serif';
+    ctx.fillText(text || '文汇路校区学生公寓', 256, 64, 468);
   } else {
     ctx.fillStyle = '#314954';
     ctx.fillRect(0, 0, 512, 128);
@@ -3298,6 +3828,259 @@ export function getChineseLatticeTexture() {
   for (const [x, y] of [[24, 24], [190, 24], [24, 190], [190, 190]]) {
     ctx.strokeRect(x, y, 42, 42);
   }
+  const tex = configureTexture(canvas, { repeatX: 1, repeatY: 1, srgb: true });
+  tex.wrapS = THREE.ClampToEdgeWrapping;
+  tex.wrapT = THREE.ClampToEdgeWrapping;
+  textureCache.set(key, tex);
+  return tex;
+}
+
+// 荷花池室外篮球场（对照 生活设施_篮球场.jpg：风化水泥灰地面 + 砖红三秒区 + 白线）
+export function getHehuachiBasketballTexture() {
+  const key = 'hhc:basketball_concrete';
+  if (textureCache.has(key)) return textureCache.get(key);
+  const W = 256;
+  const H = 512;
+  const canvas = document.createElement('canvas');
+  canvas.width = W;
+  canvas.height = H;
+  const ctx = canvas.getContext('2d');
+  ctx.fillStyle = '#a4a9ad';
+  ctx.fillRect(0, 0, W, H);
+  let seed = 4219;
+  const rand = () => { seed = (seed * 16807) % 2147483647; return (seed - 1) / 2147483646; };
+  for (let i = 0; i < 420; i += 1) {
+    const shade = rand() > 0.5 ? 'rgba(255,255,255,0.035)' : 'rgba(50,55,60,0.04)';
+    ctx.fillStyle = shade;
+    ctx.fillRect(rand() * W, rand() * H, 10 + rand() * 34, 4 + rand() * 16);
+  }
+  const mx = 16;
+  const my = 18;
+  const cw = W - mx * 2;
+  const ch = H - my * 2;
+  const keyW = cw * 0.34;
+  const keyH = ch * 0.20;
+  ctx.fillStyle = '#a44a3d';
+  ctx.fillRect((W - keyW) * 0.5, my, keyW, keyH);
+  ctx.fillRect((W - keyW) * 0.5, H - my - keyH, keyW, keyH);
+  ctx.strokeStyle = '#f2f4f5';
+  ctx.lineWidth = 4;
+  ctx.strokeRect(mx, my, cw, ch);
+  ctx.beginPath();
+  ctx.moveTo(mx, H * 0.5);
+  ctx.lineTo(W - mx, H * 0.5);
+  ctx.stroke();
+  ctx.beginPath();
+  ctx.arc(W * 0.5, H * 0.5, cw * 0.16, 0, Math.PI * 2);
+  ctx.stroke();
+  ctx.strokeRect((W - keyW) * 0.5, my, keyW, keyH);
+  ctx.strokeRect((W - keyW) * 0.5, H - my - keyH, keyW, keyH);
+  ctx.beginPath();
+  ctx.arc(W * 0.5, my + keyH, keyW * 0.5, 0, Math.PI);
+  ctx.stroke();
+  ctx.beginPath();
+  ctx.arc(W * 0.5, H - my - keyH, keyW * 0.5, Math.PI, Math.PI * 2);
+  ctx.stroke();
+  ctx.beginPath();
+  ctx.arc(W * 0.5, my + 24, cw * 0.43, 0.12 * Math.PI, 0.88 * Math.PI);
+  ctx.stroke();
+  ctx.beginPath();
+  ctx.arc(W * 0.5, H - my - 24, cw * 0.43, 1.12 * Math.PI, 1.88 * Math.PI);
+  ctx.stroke();
+  const tex = configureTexture(canvas, { repeatX: 1, repeatY: 1, srgb: true });
+  tex.wrapS = THREE.ClampToEdgeWrapping;
+  tex.wrapT = THREE.ClampToEdgeWrapping;
+  textureCache.set(key, tex);
+  return tex;
+}
+
+// 荷花池室外网球场（对照 生活设施_网球场.jpg：灰水泥地坪 + 清晰白线 + 球网中缝）
+export function getHehuachiTennisTexture() {
+  const key = 'hhc:tennis_concrete';
+  if (textureCache.has(key)) return textureCache.get(key);
+  const W = 256;
+  const H = 512;
+  const canvas = document.createElement('canvas');
+  canvas.width = W;
+  canvas.height = H;
+  const ctx = canvas.getContext('2d');
+  ctx.fillStyle = '#aeb2b6';
+  ctx.fillRect(0, 0, W, H);
+  let seed = 8831;
+  const rand = () => { seed = (seed * 16807) % 2147483647; return (seed - 1) / 2147483646; };
+  for (let i = 0; i < 380; i += 1) {
+    ctx.fillStyle = rand() > 0.5 ? 'rgba(255,255,255,0.03)' : 'rgba(55,60,65,0.04)';
+    ctx.fillRect(rand() * W, rand() * H, 10 + rand() * 32, 4 + rand() * 14);
+  }
+  const mx = 22;
+  const my = 32;
+  const cw = W - mx * 2;
+  const ch = H - my * 2;
+  const singleOff = cw * 0.13;
+  const svcOff = ch * 0.23;
+  ctx.strokeStyle = '#f3f5f6';
+  ctx.lineWidth = 4;
+  ctx.strokeRect(mx, my, cw, ch);
+  ctx.beginPath();
+  ctx.moveTo(mx + singleOff, my); ctx.lineTo(mx + singleOff, H - my);
+  ctx.moveTo(W - mx - singleOff, my); ctx.lineTo(W - mx - singleOff, H - my);
+  ctx.moveTo(mx + singleOff, my + svcOff); ctx.lineTo(W - mx - singleOff, my + svcOff);
+  ctx.moveTo(mx + singleOff, H - my - svcOff); ctx.lineTo(W - mx - singleOff, H - my - svcOff);
+  ctx.moveTo(W * 0.5, my + svcOff); ctx.lineTo(W * 0.5, H - my - svcOff);
+  ctx.stroke();
+  ctx.fillStyle = 'rgba(55, 62, 68, 0.35)';
+  ctx.fillRect(mx - 6, H * 0.5 - 3, cw + 12, 6);
+  const tex = configureTexture(canvas, { repeatX: 1, repeatY: 1, srgb: true });
+  tex.wrapS = THREE.ClampToEdgeWrapping;
+  tex.wrapT = THREE.ClampToEdgeWrapping;
+  textureCache.set(key, tex);
+  return tex;
+}
+
+// 荷花池田径场 2024 现况宝蓝色塑胶跑道纹理（对照 BV1q 4K 航拍）
+export function getHehuachiBlueTrackTexture() {
+  const key = 'hhc:blue_track';
+  if (textureCache.has(key)) return textureCache.get(key);
+  const canvas = document.createElement('canvas');
+  canvas.width = 128;
+  canvas.height = 128;
+  const ctx = canvas.getContext('2d');
+  ctx.fillStyle = '#1f6ec2';
+  ctx.fillRect(0, 0, 128, 128);
+  for (let i = 0; i < 420; i += 1) {
+    const x = (i * 37) % 128;
+    const y = (i * 53) % 128;
+    ctx.fillStyle = i % 2 === 0 ? 'rgba(180,220,255,0.09)' : 'rgba(12,38,84,0.12)';
+    ctx.fillRect(x, y, 2, 2);
+  }
+  ctx.strokeStyle = 'rgba(255, 255, 255, 0.58)';
+  ctx.lineWidth = 2;
+  for (let x = 16; x < 128; x += 32) {
+    ctx.beginPath(); ctx.moveTo(x, 0); ctx.lineTo(x, 128); ctx.stroke();
+  }
+  const tex = configureTexture(canvas, { repeatX: 1, repeatY: 1, srgb: true });
+  textureCache.set(key, tex);
+  return tex;
+}
+
+// 荷花池 007/008 教师公寓白底黑灰斑点干粘石/水刷石预制墙板纹理（对照 BV1tq 01:55）
+export function getHehuachiPebbledashTexture() {
+  const key = 'hhc:pebbledash_007';
+  if (textureCache.has(key)) return textureCache.get(key);
+  const canvas = document.createElement('canvas');
+  canvas.width = 256;
+  canvas.height = 256;
+  const ctx = canvas.getContext('2d');
+  ctx.fillStyle = '#d8d6d0';
+  ctx.fillRect(0, 0, 256, 256);
+  let seed = 7081;
+  const rand = () => { seed = (seed * 16807) % 2147483647; return (seed - 1) / 2147483646; };
+  for (let i = 0; i < 6500; i += 1) {
+    const x = Math.floor(rand() * 256);
+    const y = Math.floor(rand() * 256);
+    const r = rand();
+    ctx.fillStyle = r < 0.32 ? '#606366' : r < 0.62 ? '#989a9b' : r < 0.85 ? '#edece8' : '#3a3d40';
+    ctx.fillRect(x, y, r < 0.15 ? 2 : 1, r < 0.15 ? 2 : 1);
+  }
+  ctx.strokeStyle = 'rgba(92, 92, 88, 0.36)';
+  ctx.lineWidth = 2;
+  for (let p = 0; p < 256; p += 64) {
+    ctx.beginPath(); ctx.moveTo(0, p); ctx.lineTo(256, p); ctx.stroke();
+    ctx.beginPath(); ctx.moveTo(p, 0); ctx.lineTo(p, 256); ctx.stroke();
+  }
+  const tex = configureTexture(canvas, { repeatX: 1, repeatY: 1, srgb: true });
+  textureCache.set(key, tex);
+  return tex;
+}
+
+// 文汇路室外篮球场（对照 BV18_0106 & BV1e_0220：砖红边区 #c05e60 + 豆绿内场 #699d77 + 砖红三秒区与中圈 + 白线）
+export function getWenhuiluBasketballTexture() {
+  const key = 'whl:basketball_red_green';
+  if (textureCache.has(key)) return textureCache.get(key);
+  const W = 256;
+  const H = 512;
+  const canvas = document.createElement('canvas');
+  canvas.width = W;
+  canvas.height = H;
+  const ctx = canvas.getContext('2d');
+  ctx.fillStyle = '#c05e60';
+  ctx.fillRect(0, 0, W, H);
+  const mx = 16;
+  const my = 18;
+  const cw = W - mx * 2;
+  const ch = H - my * 2;
+  ctx.fillStyle = '#699d77';
+  ctx.fillRect(mx, my, cw, ch);
+  const keyW = cw * 0.34;
+  const keyH = ch * 0.20;
+  ctx.fillStyle = '#c05e60';
+  ctx.fillRect((W - keyW) * 0.5, my, keyW, keyH);
+  ctx.fillRect((W - keyW) * 0.5, H - my - keyH, keyW, keyH);
+  ctx.beginPath();
+  ctx.arc(W * 0.5, H * 0.5, cw * 0.16, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.strokeStyle = '#f4f6f5';
+  ctx.lineWidth = 4;
+  ctx.strokeRect(mx, my, cw, ch);
+  ctx.beginPath();
+  ctx.moveTo(mx, H * 0.5);
+  ctx.lineTo(W - mx, H * 0.5);
+  ctx.stroke();
+  ctx.beginPath();
+  ctx.arc(W * 0.5, H * 0.5, cw * 0.16, 0, Math.PI * 2);
+  ctx.stroke();
+  ctx.strokeRect((W - keyW) * 0.5, my, keyW, keyH);
+  ctx.strokeRect((W - keyW) * 0.5, H - my - keyH, keyW, keyH);
+  ctx.beginPath();
+  ctx.arc(W * 0.5, my + keyH, keyW * 0.5, 0, Math.PI);
+  ctx.stroke();
+  ctx.beginPath();
+  ctx.arc(W * 0.5, H - my - keyH, keyW * 0.5, Math.PI, Math.PI * 2);
+  ctx.stroke();
+  ctx.beginPath();
+  ctx.arc(W * 0.5, my + 24, cw * 0.43, 0.12 * Math.PI, 0.88 * Math.PI);
+  ctx.stroke();
+  ctx.beginPath();
+  ctx.arc(W * 0.5, H - my - 24, cw * 0.43, 1.12 * Math.PI, 1.88 * Math.PI);
+  ctx.stroke();
+  const tex = configureTexture(canvas, { repeatX: 1, repeatY: 1, srgb: true });
+  tex.wrapS = THREE.ClampToEdgeWrapping;
+  tex.wrapT = THREE.ClampToEdgeWrapping;
+  textureCache.set(key, tex);
+  return tex;
+}
+
+// 文汇路室外排球场（对照 BV18_0106 & BV1e_0220：豆绿边区 #699d77 + 砖红内场 #c05e60 + 白线中线与 3m 进攻线）
+export function getWenhuiluVolleyballTexture() {
+  const key = 'whl:volleyball_red_green';
+  if (textureCache.has(key)) return textureCache.get(key);
+  const W = 256;
+  const H = 512;
+  const canvas = document.createElement('canvas');
+  canvas.width = W;
+  canvas.height = H;
+  const ctx = canvas.getContext('2d');
+  ctx.fillStyle = '#699d77';
+  ctx.fillRect(0, 0, W, H);
+  const mx = 26;
+  const my = 48;
+  const cw = W - mx * 2;
+  const ch = H - my * 2;
+  ctx.fillStyle = '#c05e60';
+  ctx.fillRect(mx, my, cw, ch);
+  ctx.strokeStyle = '#f4f6f5';
+  ctx.lineWidth = 4;
+  ctx.strokeRect(mx, my, cw, ch);
+  ctx.beginPath();
+  ctx.moveTo(mx, H * 0.5);
+  ctx.lineTo(W - mx, H * 0.5);
+  ctx.stroke();
+  ctx.beginPath();
+  ctx.moveTo(mx, H * 0.5 - ch / 6);
+  ctx.lineTo(W - mx, H * 0.5 - ch / 6);
+  ctx.moveTo(mx, H * 0.5 + ch / 6);
+  ctx.lineTo(W - mx, H * 0.5 + ch / 6);
+  ctx.stroke();
   const tex = configureTexture(canvas, { repeatX: 1, repeatY: 1, srgb: true });
   tex.wrapS = THREE.ClampToEdgeWrapping;
   tex.wrapT = THREE.ClampToEdgeWrapping;

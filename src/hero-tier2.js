@@ -19,7 +19,7 @@ import {
   pushBox,
   ringArea,
 } from './hero-helpers.js';
-import { getStoneTexture } from './textures.js';
+import { getReflectiveWindowTexture, getStoneTexture } from './textures.js';
 
 // 1. 瘦西湖 036藤花馆（对照 036藤花馆.jpg：砖红墙体+浅灰勒脚+后段红棕四坡顶+前平挑檐门厅+三方匾额）
 export function buildShouxiTenghuaHall(bGroup, ring, obb, mats, darkPortalMat, roofPbr) {
@@ -511,41 +511,156 @@ export function buildShouxiHistoricCourtyard(bGroup, ring, obb, mats, darkPortal
   return { bodyMesh: part.bodyMesh, highlightMeshes: [part.bodyMesh], extraWallMat: brickWallMat };
 }
 
-// 4. 荷花池 003校友馆（对照 003校友馆.jpg：白瓷砖三层六跨柱网+淡黄层间带+鲜红平齐女儿墙压顶+偏右平板门厅）
-export function buildHehuachiAlumniHall(bGroup, ring, obb, mats, darkPortalMat) {
+// 4. 荷花池 003校友馆（对照 2024 BV1ws_0041 航拍：2020 平改坡后 3F 暖米黄纯实面立面 + L/T 形鲜红组合四坡顶（白脊白檐）+ 北立面红坡两柱门廊与竖排黑字「校友馆」+ 移除旧西侧黑色外挂钢梯）
+export function buildHehuachiAlumniHall(bGroup, ring, obb, mats, darkPortalMat, roofPbr) {
   const plinthH = 0.72; // 估算
-  const height = 10.8; // 估算：三层
-  const topY = plinthH + height;
-  const whiteTileMat = cloneFacadeMat(mats.wallMat, '#f2f2ee', { cellWidth: 2.6 });
-  const creamBandMat = getCachedSolidMat('#e6d9a8', 0.78);
-  const brightRedCopingMat = getCachedSolidMat('#b8352e', 0.72);
-
-  const part = createExtrudedPart(ring, [], plinthH, height, { ...mats, wallMat: whiteTileMat });
-  bGroup.add(part.plinthMesh, part.bodyMesh);
-  // 淡黄层间面砖带 + 顶部鲜红平齐女儿墙饰带（对照 003校友馆.jpg）
-  bGroup.add(createPerimeterBand(ring, plinthH + 3.45, 0.52, 0.32, creamBandMat));
-  bGroup.add(createPerimeterBand(ring, plinthH + 7.05, 0.52, 0.32, creamBandMat));
-  bGroup.add(createPerimeterBand(ring, topY - 0.12, 0.88, 0.42, brightRedCopingMat));
-
-  const wall = findWallEdgeFacing(ring, obb.cx, obb.cz, -1, 0, 8) || findWallEdgeFacing(ring, obb.cx, obb.cz, 0, 1, 6);
-  addCompactPortico(bGroup, wall, {
-    width: 6.0, depth: 2.2, canopyY: 3.5, canopyH: 0.38, steps: 2,
-    canopyMat: getCachedSolidMat('#e8e8e4', 0.75), pierMat: getCachedSolidMat('#e2e2de', 0.78), darkPortalMat,
+  const height = 10.6; // 估算：三层檐口高（红四坡顶另起 2.8m 至约 13.4m）
+  const topY = height;
+  // 纯暖米黄粉刷墙面（不用 cloneFacadeMat，避免底层叠加程序化假窗造成双层重影）
+  const creamWallMat = getCachedSolidMat('#efe5d0', 0.84);
+  const trimWhiteMat = getCachedSolidMat('#f2efe8', 0.78);
+  const redHipRoofMat = getCachedTileRoofMat('#c43f35', roofPbr);
+  const concretePlinthMat = getCachedSolidMat('#8b8d8e', 0.90);
+  const darkFrameMat = getCachedSolidMat('#3d2f28', 0.54, 0.24);
+  const rollerMat = getCachedSolidMat('#d2d6d8', 0.58, 0.26);
+  const acMat = getCachedSolidMat('#eceee9', 0.58, 0.12);
+  const glassMat = new THREE.MeshStandardMaterial({
+    map: getReflectiveWindowTexture('#466270'),
+    color: '#c9dae2',
+    roughness: 0.18,
+    metalness: 0.26,
   });
-  return { bodyMesh: part.bodyMesh, highlightMeshes: [part.bodyMesh], extraWallMat: whiteTileMat };
+  glassMat.userData.shared = true;
+
+  const part = createExtrudedPart(ring, [], plinthH, height, {
+    ...mats, wallMat: creamWallMat, plinthMat: concretePlinthMat,
+  });
+  bGroup.add(part.plinthMesh, part.bodyMesh);
+  bGroup.add(createPerimeterBand(ring, plinthH + 3.35, 0.20, 0.18, trimWhiteMat));
+  bGroup.add(createPerimeterBand(ring, plinthH + 6.75, 0.20, 0.18, trimWhiteMat));
+  bGroup.add(createPerimeterBand(ring, topY - 0.18, 0.38, 0.52, trimWhiteMat));
+
+  // 2020 平改坡：按真实 8 顶点 L/T 轮廓生成的鲜红组合四坡屋顶
+  const roof = createPolygonHipRoof(ring, obb, 2.75, redHipRoofMat);
+  roof.position.y = topY + 0.04;
+  roof.castShadow = true;
+  roof.receiveShadow = true;
+  bGroup.add(roof);
+
+  const makeWallGrp = (w) => {
+    const g = new THREE.Group();
+    g.position.set(w.mx, 0, w.mz);
+    g.rotation.y = Math.atan2(w.nx, w.nz);
+    return g;
+  };
+  const sWall = findWallEdgeFacing(ring, obb.cx, obb.cz, 0.35, 0.94, 10) || findWallEdgeFacing(ring, obb.cx, obb.cz, 0, 1, 6);
+  const nWall = findWallEdgeFacing(ring, obb.cx, obb.cz, -0.35, -0.94, 5) || findWallEdgeFacing(ring, obb.cx, obb.cz, 0, -1, 4);
+  const wWall = findWallEdgeFacing(ring, obb.cx, obb.cz, -0.94, 0.35, 4) || findWallEdgeFacing(ring, obb.cx, obb.cz, -1, 0, 4);
+  const eWall = findWallEdgeFacing(ring, obb.cx, obb.cz, 0.94, -0.35, 4) || findWallEdgeFacing(ring, obb.cx, obb.cz, 1, 0, 4);
+
+  const buildWindowBays = (wall, bays, isSouth) => {
+    if (!wall) return;
+    const wg = makeWallGrp(wall);
+    const usable = Math.max(2.0, wall.len - 1.4);
+    const safeBays = Math.max(1, Math.min(bays, Math.floor(usable / 2.2)));
+    const pitch = usable / safeBays;
+    const fGeos = [];
+    const gGeos = [];
+    const acGeos = [];
+    for (let i = 0; i < safeBays; i += 1) {
+      const bx = -usable * 0.5 + (i + 0.5) * pitch;
+      const ww = Math.min(2.1, pitch * 0.68);
+      for (let fl = 0; fl < 3; fl += 1) {
+        if (isSouth && fl === 0 && i === Math.min(safeBays - 1, 3)) {
+          const canopy = new THREE.Mesh(new THREE.BoxGeometry(ww + 0.8, 0.22, 1.35), trimWhiteMat);
+          canopy.position.set(bx, 3.45, 0.68);
+          canopy.castShadow = true;
+          const door = new THREE.Mesh(new THREE.BoxGeometry(ww * 0.92, 2.75, 0.14), rollerMat);
+          door.position.set(bx, 1.65, 0.06);
+          const stoop = new THREE.Mesh(new THREE.BoxGeometry(ww + 0.5, 0.28, 0.8), concretePlinthMat);
+          stoop.position.set(bx, 0.14, 0.4);
+          wg.add(canopy, door, stoop);
+          continue;
+        }
+        const wy = plinthH + fl * 3.35 + 1.65;
+        pushBox(fGeos, ww + 0.12, 1.88, 0.08, bx, wy, 0.03);
+        pushBox(gGeos, ww - 0.08, 1.68, 0.06, bx, wy, 0.06);
+        pushBox(fGeos, 0.05, 1.70, 0.07, bx, wy, 0.07);
+        pushBox(fGeos, ww, 0.05, 0.07, bx, wy + 0.22, 0.07);
+      }
+      if (isSouth && (i === 1 || i === 4)) {
+        pushBox(acGeos, 0.68, 0.46, 0.26, bx + ww * 0.42, plinthH + 4.1, 0.18);
+      }
+    }
+    addMerged(wg, fGeos, darkFrameMat, { castShadow: false });
+    addMerged(wg, gGeos, glassMat, { castShadow: false });
+    addMerged(wg, acGeos, acMat);
+    bGroup.add(wg);
+  };
+
+  buildWindowBays(sWall, 6, true);
+  // 东立面细节无近照（估算）
+  buildWindowBays(eWall, 3, false);
+  // 西立面：移除旧外置黑钢楼梯，替换为干净 3×3 矩形窗格
+  buildWindowBays(wWall, 3, false);
+
+  // 北立面主入口：严格收敛在 7.95m 真实墙段内，防止窗框悬空越出转角
+  if (nWall) {
+    const wg = makeWallGrp(nWall);
+    const fGeos = [];
+    const gGeos = [];
+    const sideOff = Math.min(2.45, Math.max(1.8, nWall.len * 0.30));
+    for (const bx of [-sideOff, sideOff]) {
+      for (let fl = 0; fl < 3; fl += 1) {
+        const wy = plinthH + fl * 3.35 + 1.65;
+        pushBox(fGeos, 1.55, 1.75, 0.08, bx, wy, 0.03);
+        pushBox(gGeos, 1.38, 1.56, 0.06, bx, wy, 0.06);
+      }
+    }
+    // 中央深色竖向楼梯玻璃槽
+    pushBox(fGeos, 1.65, 8.2, 0.10, 0, plinthH + 4.6, 0.04);
+    pushBox(gGeos, 1.38, 7.8, 0.08, 0, plinthH + 4.6, 0.07);
+    addMerged(wg, fGeos, darkFrameMat, { castShadow: false });
+    addMerged(wg, gGeos, glassMat, { castShadow: false });
+    for (const px of [-1.45, 1.45]) {
+      const col = new THREE.Mesh(new THREE.CylinderGeometry(0.16, 0.18, 3.3, 10), trimWhiteMat);
+      col.position.set(px, 1.90, 2.05);
+      col.castShadow = true;
+      wg.add(col);
+    }
+    const pDeck = new THREE.Mesh(new THREE.BoxGeometry(4.0, 0.32, 2.4), concretePlinthMat);
+    pDeck.position.set(0, 0.16, 1.2);
+    const pRoof = createHipRoof(4.6, 2.8, 1.05, redHipRoofMat);
+    pRoof.position.set(0, 3.55, 1.25);
+    pRoof.castShadow = true;
+    const pDoor = new THREE.Mesh(new THREE.BoxGeometry(2.0, 2.50, 0.12), darkPortalMat);
+    pDoor.position.set(0, 1.58, 0.05);
+    const vSign = createSignMesh('校友馆', 'vertical_black_gold', 0.84, 2.24, { transparent: false });
+    vSign.material.emissiveMap = vSign.material.map;
+    vSign.material.emissive = new THREE.Color('#ffdf75');
+    vSign.material.emissiveIntensity = 0.85;
+    vSign.position.set(-1.35, 7.65, 0.16);
+    wg.add(pDeck, pRoof, pDoor, vSign);
+    bGroup.add(wg);
+  }
+
+  return { bodyMesh: part.bodyMesh, highlightMeshes: [part.bodyMesh], extraWallMat: creamWallMat };
 }
 
-// 5. 文汇路 020音乐学院行政楼（对照 34_音乐楼_360.jpg：青灰砖墙+深黑小青瓦大幅飞檐坡顶+四周深褐柱廊与青灰镂空矮栏+白木双开门）
+// 5. 文汇路 020音乐学院行政楼（对照 34_音乐楼_360.jpg：青灰砖墙+深黑小青瓦大幅飞檐坡顶+四周深褐柱廊与青灰镂空矮栏+白木双开门+院内修竹与太湖石）
 export function buildWenhuiluMusicHall(bGroup, ring, obb, mats, darkPortalMat, roofPbr) {
   const plinthH = 0.68; // 估算
-  const height = 8.6; // 估算：带传统大坡顶礼乐厅高度
-  const topY = plinthH + height;
+  const totalH = plinthH + 8.6; // 估算：带传统大坡顶礼乐厅高度
+  const topY = totalH;
   const greyBrickMat = cloneFacadeMat(mats.wallMat, '#8d9296', { cellWidth: 2.1 });
   const darkColMat = getCachedSolidMat('#3d2a22', 0.75);
   const blackTileMat = getCachedTileRoofMat('#2d3339', roofPbr);
   const whiteTrimMat = getCachedSolidMat('#f0ede6', 0.78);
+  const bambooLeafMat = getCachedSolidMat('#3f7a44', 0.88);
+  const bambooStemMat = getCachedSolidMat('#5b8c48', 0.78);
+  const rockMat = getCachedSolidMat('#84888a', 0.90);
 
-  const part = createExtrudedPart(ring, [], plinthH, height, { ...mats, wallMat: greyBrickMat });
+  const part = createExtrudedPart(ring, [], plinthH, totalH, { ...mats, wallMat: greyBrickMat });
   bGroup.add(part.plinthMesh, part.bodyMesh);
   bGroup.add(createPerimeterBand(ring, topY - 0.18, 0.45, 1.15, darkColMat));
 
@@ -554,14 +669,14 @@ export function buildWenhuiluMusicHall(bGroup, ring, obb, mats, darkPortalMat, r
     ? createPolygonHipRoof(ring, obb, 3.2, blackTileMat)
     : createHipRoof(obb.length * 0.98, obb.width * 0.98, 3.4, blackTileMat);
   if (fillRatio >= 0.78) {
-    roof.position.set(obb.cx, topY + 0.15, obb.cz);
+    roof.position.set(obb.cx, topY + 0.12, obb.cz);
     roof.rotation.y = -obb.angle;
   } else {
-    roof.position.y = topY + 0.15;
+    roof.position.y = topY + 0.12;
   }
   bGroup.add(roof);
 
-  // 南向中式柱廊门厅 + 青灰矮栏 + 米白木门（合批柱列）
+  // 南向中式柱廊门厅 + 青灰矮栏 + 米白木门 + 白色山花与深色圆窗花 + 蓝白楼号牌
   const wall = findWallEdgeFacing(ring, obb.cx, obb.cz, 0, 1, 8);
   if (wall) {
     const pGroup = new THREE.Group();
@@ -591,79 +706,160 @@ export function buildWenhuiluMusicHall(bGroup, ring, obb, mats, darkPortalMat, r
     const railMesh = new THREE.Mesh(mergeTexturedGeometries(railGeos), getCachedSolidMat('#7d8388', 0.84));
     const creamDoor = new THREE.Mesh(new THREE.BoxGeometry(2.6, 2.8, 0.22), whiteTrimMat);
     creamDoor.position.set(0, 1.85, 0.16);
-    pGroup.add(colMesh, railMesh, creamDoor);
+    const doorFrame = new THREE.Mesh(new THREE.BoxGeometry(2.9, 3.0, 0.16), darkColMat);
+    doorFrame.position.set(0, 1.85, 0.10);
+    const doorSeam = new THREE.Mesh(new THREE.BoxGeometry(0.08, 2.8, 0.26), darkColMat);
+    doorSeam.position.set(0, 1.85, 0.18);
+    const paneL = new THREE.Mesh(new THREE.BoxGeometry(0.85, 1.25, 0.25), darkPortalMat);
+    paneL.position.set(-0.62, 2.25, 0.18);
+    const paneR = new THREE.Mesh(new THREE.BoxGeometry(0.85, 1.25, 0.25), darkPortalMat);
+    paneR.position.set(0.62, 2.25, 0.18);
+    // 白色山花三角形与镂空深色圆饰（34_音乐楼_360.jpg）
+    const pedShape = new THREE.Shape();
+    pedShape.moveTo(-4.2, 0); pedShape.lineTo(4.2, 0); pedShape.lineTo(0, 1.6); pedShape.closePath();
+    const pedGeo = new THREE.ExtrudeGeometry(pedShape, { depth: 0.24, bevelEnabled: false });
+    const pedMesh = new THREE.Mesh(pedGeo, whiteTrimMat);
+    pedMesh.position.set(0, topY - 0.05, 0.22);
+    const medMesh = new THREE.Mesh(new THREE.CylinderGeometry(0.42, 0.42, 0.30, 16), darkColMat);
+    medMesh.rotation.x = Math.PI / 2;
+    medMesh.position.set(0, topY + 0.56, 0.36);
+    const plate = createSignMesh('020|音乐学院', 'yzu_plate_whl', 1.25, 0.78, { transparent: false });
+    plate.position.set(span * 0.46, 2.25, 0.12);
+    pGroup.add(colMesh, railMesh, doorFrame, creamDoor, doorSeam, paneL, paneR, pedMesh, medMesh, plate);
     bGroup.add(pGroup);
   }
+
+  // C 形合院内庭修竹丛与太湖石景（估算，置于西侧开口庭院）
+  const yardX = obb.cx - 4.0;
+  const yardZ = obb.cz;
+  const rock = new THREE.Mesh(new THREE.DodecahedronGeometry(1.15, 0), rockMat);
+  rock.scale.set(1.2, 1.4, 0.85);
+  rock.position.set(yardX + 1.8, 0.95, yardZ + 0.8);
+  rock.castShadow = true;
+  const stemGeos = [];
+  const leafGeos = [];
+  for (let i = 0; i < 6; i += 1) {
+    const a = (i / 6) * Math.PI * 2;
+    const bx = yardX - 1.2 + Math.cos(a) * 1.1;
+    const bz = yardZ - 0.4 + Math.sin(a) * 1.0;
+    const bh = 3.2 + (i % 3) * 0.7;
+    const sg = new THREE.CylinderGeometry(0.05, 0.06, bh, 6);
+    sg.translate(bx, bh * 0.5, bz);
+    stemGeos.push(sg);
+    const lg = new THREE.SphereGeometry(0.72, 7, 6);
+    lg.scale(1.0, 0.8, 1.0);
+    lg.translate(bx, bh + 0.2, bz);
+    leafGeos.push(lg);
+  }
+  bGroup.add(rock);
+  addMerged(bGroup, stemGeos, bambooStemMat);
+  addMerged(bGroup, leafGeos, bambooLeafMat);
+
   return { bodyMesh: part.bodyMesh, highlightMeshes: [part.bodyMesh], extraWallMat: greyBrickMat };
 }
 
-// 6. 文汇路 034动物医院（对照 034动物医院.jpg：米黄仿石分格四层主楼+红褐瓦檐+成排深灰百叶空调罩+单层青瓦披檐入口）
+// 6. 文汇路 034动物医院（对照 034动物医院.jpg：米黄仿石分格四层主楼+暗红褐瓦檐+成排灰白卷帘盒与深灰百叶空调罩+单层青瓦披檐入口）
 export function buildWenhuiluAnimalHospital(bGroup, ring, obb, mats, darkPortalMat, roofPbr) {
   const plinthH = 0.72; // 估算
-  const height = 14.2; // 估算：四层
-  const topY = plinthH + height;
+  const totalH = plinthH + 14.2; // 四层主体真实顶标高
+  const topY = totalH;
   const khakiWallMat = cloneFacadeMat(mats.wallMat, '#dec8a2', { cellWidth: 2.3 });
-  const redEaveMat = getCachedTileRoofMat('#8b4639', roofPbr);
+  const redEaveMat = getCachedTileRoofMat('#7a312c', roofPbr);
   const darkLouverMat = getCachedSolidMat('#42484e', 0.65, 0.2);
+  const shutterBoxMat = getCachedSolidMat('#dfe2e4', 0.58, 0.14);
 
-  const part = createExtrudedPart(ring, [], plinthH, height, { ...mats, wallMat: khakiWallMat });
+  const part = createExtrudedPart(ring, [], plinthH, totalH, { ...mats, wallMat: khakiWallMat });
   bGroup.add(part.plinthMesh, part.bodyMesh);
-  bGroup.add(createPerimeterBand(ring, topY - 0.16, 0.44, 0.78, redEaveMat));
+  bGroup.add(createPerimeterBand(ring, topY - 0.16, 0.52, 0.82, redEaveMat));
 
-  const roof = createHipRoof(obb.length * 0.94, obb.width * 0.94, 2.8, redEaveMat);
-  roof.position.set(obb.cx, topY + 0.2, obb.cz);
+  const roof = createHipRoof(obb.length * 0.94, obb.width * 0.94, 2.7, redEaveMat);
+  roof.position.set(obb.cx, topY + 0.10, obb.cz);
   roof.rotation.y = -obb.angle;
   bGroup.add(roof);
 
-  // 面向主路立面合批成排深灰百叶空调罩 + 单坡披檐入口（对照 034动物医院.jpg）
+  // 面向主路立面合批卷帘窗盒 + 深灰百叶空调罩 + 单层深灰波纹披檐门厅（对照 034动物医院.jpg）
   const wall = findWallEdgeFacing(ring, obb.cx, obb.cz, -1, 0, 8) || findWallEdgeFacing(ring, obb.cx, obb.cz, 0, 1, 6);
   if (wall) {
     const fGroup = new THREE.Group();
     fGroup.position.set(wall.mx, 0, wall.mz);
     fGroup.rotation.y = wall.rotY;
     const acGeos = [];
-    const cols = Math.min(6, Math.max(3, Math.floor(wall.len / 4.2)));
+    const shutterGeos = [];
+    const cols = Math.min(6, Math.max(4, Math.floor(wall.len / 5.4)));
     for (let fl = 1; fl <= 3; fl += 1) {
       for (let ci = 0; ci < cols; ci += 1) {
         const ax = ((ci + 0.5) / cols - 0.5) * (wall.len * 0.78);
-        const ag = new THREE.BoxGeometry(0.95, 0.72, 0.48);
-        ag.translate(ax, plinthH + fl * 3.55 - 1.1, 0.26);
+        const ag = new THREE.BoxGeometry(1.12, 0.76, 0.52);
+        ag.translate(ax, plinthH + fl * 3.55 - 1.15, 0.28);
         acGeos.push(ag);
+        const sb = new THREE.BoxGeometry(2.15, 0.34, 0.30);
+        sb.translate(ax, plinthH + fl * 3.55 + 1.18, 0.18);
+        shutterGeos.push(sb);
       }
     }
-    fGroup.add(new THREE.Mesh(mergeTexturedGeometries(acGeos), darkLouverMat));
-    // 左侧单层深灰青瓦披檐入口
-    const pitchRoof = new THREE.Mesh(new THREE.BoxGeometry(5.8, 0.28, 2.6), getCachedSolidMat('#32383e', 0.8));
-    pitchRoof.position.set(-wall.len * 0.24, 3.6, 1.25);
+    addMerged(fGroup, acGeos, darkLouverMat);
+    addMerged(fGroup, shutterGeos, shutterBoxMat);
+
+    // 左侧单层接诊翼披檐（深灰波纹披檐+暗红檐边+四级石阶+蓝白楼号牌）
+    const ax0 = -wall.len * 0.24;
+    const annex = new THREE.Mesh(new THREE.BoxGeometry(7.2, 3.6, 2.8), khakiWallMat);
+    annex.position.set(ax0, 1.8, 1.35);
+    annex.castShadow = true;
+    const pitchRoof = new THREE.Mesh(new THREE.BoxGeometry(7.8, 0.26, 3.2), getCachedSolidMat('#32383e', 0.8));
+    pitchRoof.position.set(ax0, 3.82, 1.55);
     pitchRoof.rotation.x = 0.22;
-    const door = new THREE.Mesh(new THREE.BoxGeometry(2.6, 2.6, 0.22), darkPortalMat);
-    door.position.set(-wall.len * 0.24, 1.5, 0.14);
-    fGroup.add(pitchRoof, door);
+    const redTrim = new THREE.Mesh(new THREE.BoxGeometry(7.9, 0.22, 0.26), redEaveMat);
+    redTrim.position.set(ax0, 3.50, 3.06);
+    const door = new THREE.Mesh(new THREE.BoxGeometry(2.8, 2.6, 0.24), darkPortalMat);
+    door.position.set(ax0, 1.55, 2.74);
+    const steps = new THREE.Mesh(new THREE.BoxGeometry(3.8, 0.44, 1.1), getCachedSolidMat('#b8bcc0', 0.82));
+    steps.position.set(ax0, 0.22, 3.15);
+    const plate = createSignMesh('034|动物医院', 'yzu_plate_whl', 1.22, 0.76, { transparent: false });
+    plate.position.set(ax0 + 2.25, 2.15, 2.78);
+    const vBlue = createSignMesh('动物医院', 'hhc_sign_detour_vert', 0.46, 1.4, { transparent: false });
+    vBlue.position.set(ax0 - 2.35, 2.05, 2.78);
+    fGroup.add(annex, pitchRoof, redTrim, door, steps, plate, vBlue);
     bGroup.add(fGroup);
   }
   return { bodyMesh: part.bodyMesh, highlightMeshes: [part.bodyMesh], extraWallMat: khakiWallMat };
 }
 
-// 7. 文汇路 029农牧实验楼（对照 28_农牧实验楼_360.jpg：浅灰白五层+淡粉层间与壁柱饰带+平挑檐+正中拱券门廊与四级台阶）
+// 7. 文汇路 029农牧实验楼（对照 28_农牧实验楼_360.jpg：米白五层+淡粉竖柱与层间饰带+浅灰石基座+宽弧形拱券门廊+四级石阶）
 export function buildWenhuiluAgriLab(bGroup, ring, obb, mats, darkPortalMat) {
   const plinthH = 0.85; // 估算
-  const height = 17.6; // 估算：五层
-  const topY = plinthH + height;
-  const lightWallMat = cloneFacadeMat(mats.wallMat, '#eceae4', { cellWidth: 2.3 });
+  const totalH = plinthH + 17.6; // 五层主体真实顶标高
+  const topY = totalH;
+  const lightWallMat = cloneFacadeMat(mats.wallMat, '#ece8e3', { cellWidth: 2.3 });
   const pinkAccentMat = getCachedSolidMat('#d9b2b4', 0.76);
-  const whiteTrimMat = getCachedSolidMat('#e6e4de', 0.76);
+  const whiteTrimMat = getCachedSolidMat('#ecebe6', 0.76);
+  const stonePlinthMat = getCachedSolidMat('#96999c', 0.86);
 
-  const part = createExtrudedPart(ring, [], plinthH, height, { ...mats, wallMat: lightWallMat });
+  const part = createExtrudedPart(ring, [], plinthH, totalH, { ...mats, wallMat: lightWallMat, plinthMat: stonePlinthMat });
   bGroup.add(part.plinthMesh, part.bodyMesh);
-  bGroup.add(createPerimeterBand(ring, topY - 0.14, 0.42, 0.68, whiteTrimMat));
-  // 淡粉色层间水平饰带（对照 28_农牧实验楼_360.jpg）
-  bGroup.add(createPerimeterBand(ring, plinthH + 3.5, 0.28, 0.34, pinkAccentMat));
-  bGroup.add(createPerimeterBand(ring, plinthH + 10.6, 0.28, 0.34, pinkAccentMat));
-  bGroup.add(createPerimeterBand(ring, topY + 0.28, 0.72, 0.4, whiteTrimMat));
+  bGroup.add(createPerimeterBand(ring, topY - 0.14, 0.48, 0.68, whiteTrimMat));
+  // 淡粉色四道层间水平饰带（对照 28_农牧实验楼_360.jpg）
+  for (const fy of [3.5, 7.05, 10.6, 14.15]) {
+    bGroup.add(createPerimeterBand(ring, plinthH + fy, 0.28, 0.34, pinkAccentMat));
+  }
+  bGroup.add(createPerimeterBand(ring, topY + 0.28, 0.76, 0.42, whiteTrimMat));
 
   const wall = findWallEdgeFacing(ring, obb.cx, obb.cz, 0, 1, 8);
+  if (wall) {
+    const pGeos = [];
+    const fg = new THREE.Group();
+    fg.position.set(wall.mx, 0, wall.mz);
+    fg.rotation.y = wall.rotY;
+    for (const px of [-4.6, -2.3, 2.3, 4.6]) {
+      pushBox(pGeos, 0.46, totalH - plinthH - 0.4, 0.34, px, plinthH + (totalH - plinthH - 0.4) * 0.5, 0.18);
+    }
+    addMerged(fg, pGeos, pinkAccentMat);
+    const plate = createSignMesh('029|农牧实验楼', 'yzu_plate_whl', 1.25, 0.78, { transparent: false });
+    plate.position.set(5.6, 2.25, 0.16);
+    fg.add(plate);
+    bGroup.add(fg);
+  }
   addCompactPortico(bGroup, wall, {
-    width: 8.2, depth: 2.8, canopyY: 4.1, canopyH: 0.46, steps: 4,
+    width: 9.2, depth: 3.1, canopyY: 4.15, canopyH: 0.48, steps: 4,
     canopyMat: whiteTrimMat, pierMat: pinkAccentMat, stepMat: getCachedSolidMat('#b5b3ac', 0.84),
     darkPortalMat, arched: true,
   });

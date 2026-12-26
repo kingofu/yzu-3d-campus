@@ -1650,8 +1650,9 @@ export async function createCampusLife(parentGroup, data, pickables, bounds = nu
     if (t.位置) solidCircles.push([t.位置[0], t.位置[1], 2.8]);
   }
   for (const l of data.地标 || []) {
-    if ((l.类型 === 'statue' || l.类型 === 'cauldron' || l.类型 === 'motto_stone' || l.类型 === 'abstract_sculpture') && l.位置) {
-      solidCircles.push([l.位置[0], l.位置[1], l.类型 === 'abstract_sculpture' ? 4.8 : 2.9]);
+    if ((l.类型 === 'statue' || l.类型 === 'cauldron' || l.类型 === 'motto_stone' || l.类型 === 'abstract_sculpture' || l.类型 === 'eternal_song') && l.位置) {
+      const r = l.类型 === 'abstract_sculpture' ? 4.8 : l.类型 === 'motto_stone' && data.元信息?.校区id === 'hehuachi' ? 4.9 : l.类型 === 'eternal_song' ? 3.2 : 2.9;
+      solidCircles.push([l.位置[0], l.位置[1], r]);
     }
   }
   for (const g of data.校门 || []) {
@@ -1689,6 +1690,20 @@ export async function createCampusLife(parentGroup, data, pickables, bounds = nu
       const cosY = Math.cos(yaw);
       const sinY = Math.sin(yaw);
       for (const [lx, lz, cr] of [[-6.9, -0.4, 2.0], [5.4, 0, 1.3], [10.8, -0.35, 1.2]]) {
+        solidCircles.push([gx + lx * cosY + lz * sinY, gz - lx * sinY + lz * cosY, cr]);
+      }
+    } else if (g.北门精修 && g.位置) {
+      // 荷花池北门五段式碰撞圆（朝向 180°：保留东西双向车道畅通，仅注册传达室、中景墙花坛岛与道闸岛）
+      const [gx, gz] = g.位置;
+      const yaw = (-(g.朝向度 || 0) * Math.PI) / 180;
+      const cosY = Math.cos(yaw);
+      const sinY = Math.sin(yaw);
+      for (const [lx, lz, cr] of [
+        [15.0, -0.6, 2.8], [21.0, -0.6, 2.8],   // 西传达室
+        [-2.2, 0.2, 2.4], [2.2, 0.2, 2.4],      // 正中校名景墙与花坛岛
+        [-8.0, -0.4, 1.35],                     // 东车道道闸亭岛
+        [-15.5, -0.6, 2.8], [-22.5, -0.6, 2.8], [-29.0, -0.6, 2.8], // 东传达室
+      ]) {
         solidCircles.push([gx + lx * cosY + lz * sinY, gz - lx * sinY + lz * cosY, cr]);
       }
     }

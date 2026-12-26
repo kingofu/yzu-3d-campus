@@ -45,12 +45,14 @@ function loadHeroModule(specifier) {
 
 export async function loadCampusHeroBuilders(campusId) {
   const specs = campusId === 'hehuachi'
-    ? ['./hero-hehuachi.js', './hero-tier2.js', './hero-tier3.js']
+    ? ['./hero-hehuachi.js', './hero-tier2.js', './hero-tier3.js', './hero-hehuachi-extra.js']
     : campusId === 'shouxi'
       ? ['./hero-yangzijin-shouxi.js', './hero-tier2.js', './hero-tier3.js', './hero-shouxi-extra.js']
       : campusId === 'yangzijin'
         ? ['./hero-yangzijin-shouxi.js', './hero-tier3.js']
-        : ['./hero-wenhuilu-jiangyang.js', './hero-tier2.js', './hero-tier3.js'];
+        : campusId === 'wenhuilu'
+          ? ['./hero-wenhuilu-jiangyang.js', './hero-tier2.js', './hero-tier3.js', './hero-wenhuilu-extra.js']
+          : ['./hero-wenhuilu-jiangyang.js', './hero-tier2.js', './hero-tier3.js'];
   const mods = await Promise.all(specs.map(loadHeroModule));
   return Object.assign({}, ...mods);
 }
@@ -649,16 +651,16 @@ export async function buildBuildings(parentGroup, data, heroBuilders = {}) {
     } else if (campusId === 'hehuachi') {
       if (bName.includes('005教学主楼')) {
         heroRes = heroBuilders.buildHehuachiMainTowerComplex(bGroup, ring, mats, darkPortalMat, roofPbr, stoneBump);
-        heroTopY = 54.0;
+        heroTopY = 63.0;
       } else if (bName.includes('002逸夫图书馆')) {
         heroRes = heroBuilders.buildHehuachiYifuLibrary(bGroup, ring, mats, darkPortalMat, roofPbr, stoneBump);
-        heroTopY = 29.0;
+        heroTopY = 32.0;
       } else if (bName.includes('001大学生活动中心')) {
         heroRes = heroBuilders.buildHehuachiActivityCenter(bGroup, ring, mats, darkPortalMat, roofPbr, stoneBump);
         heroTopY = 25.0;
       } else if (bName.includes('004行政楼')) {
         heroRes = heroBuilders.buildHehuachiAdminBuilding(bGroup, ring, mats, darkPortalMat, roofPbr, stoneBump);
-        heroTopY = 25.5;
+        heroTopY = 26.5;
       } else if (bName.includes('018体育馆')) {
         heroRes = heroBuilders.buildHehuachiGymComplex(bGroup, ring, mats, darkPortalMat, stoneBump);
         heroTopY = 24.0;
@@ -666,11 +668,50 @@ export async function buildBuildings(parentGroup, data, heroBuilders = {}) {
         heroRes = heroBuilders.buildHehuachiCenterCanteen(bGroup, ring, obb, mats, darkPortalMat, stoneBump);
         heroTopY = 16.0;
       } else if (bName.includes('003校友馆')) {
-        heroRes = heroBuilders.buildHehuachiAlumniHall(bGroup, ring, obb, mats, darkPortalMat);
-        heroTopY = 12.2;
+        heroRes = heroBuilders.buildHehuachiAlumniHall(bGroup, ring, obb, mats, darkPortalMat, roofPbr);
+        heroTopY = 14.2;
       } else if (bName.includes('012学生宿舍1#')) {
-        heroRes = heroBuilders.buildHehuachiDorm012(bGroup, ring, obb, mats, darkPortalMat);
-        heroTopY = 22.0;
+        heroRes = heroBuilders.buildHehuachiDorm(bGroup, ring, obb, mats, darkPortalMat, roofPbr, { code: '012', label: '012 学生宿舍 1#', entrySide: 'west' });
+        heroTopY = 20.8;
+      } else if (bName.includes('013学生宿舍2#')) {
+        heroRes = heroBuilders.buildHehuachiDorm(bGroup, ring, obb, mats, darkPortalMat, roofPbr, { code: '013', label: '013 学生宿舍 2#', entrySide: 'east' });
+        heroTopY = 20.8;
+      } else if (bName.includes('014学生宿舍3#')) {
+        heroRes = heroBuilders.buildHehuachiDorm(bGroup, ring, obb, mats, darkPortalMat, roofPbr, { code: '014', label: '014 学生宿舍 3#', entrySide: 'west' });
+        heroTopY = 20.8;
+      } else if (bName.includes('015学生宿舍4#')) {
+        heroRes = heroBuilders.buildHehuachiDorm(bGroup, ring, obb, mats, darkPortalMat, roofPbr, { code: '015', label: '015 学生宿舍 4#', entrySide: 'east' });
+        heroTopY = 20.8;
+      } else if (bName.includes('007教师公寓')) {
+        heroRes = heroBuilders.buildHehuachiFacultyApt(bGroup, ring, obb, mats, darkPortalMat, { code: '007' });
+        heroTopY = 17.5;
+      } else if (bName.includes('008教师公寓')) {
+        heroRes = heroBuilders.buildHehuachiFacultyApt(bGroup, ring, obb, mats, darkPortalMat, { code: '008' });
+        heroTopY = 17.5;
+      } else if (bName.includes('009点式楼')) {
+        heroRes = heroBuilders.buildHehuachiPointApt009(bGroup, ring, obb, mats, darkPortalMat);
+        heroTopY = 20.5;
+      } else if (bName.includes('010教育超市')) {
+        heroRes = heroBuilders.buildHehuachiSupermarket010(bGroup, ring, obb, mats, darkPortalMat);
+        heroTopY = 5.6;
+      } else if (bName.includes('011食堂锅炉房及办公室')) {
+        heroRes = heroBuilders.buildHehuachiBoiler011(bGroup, ring, obb, mats, darkPortalMat, roofPbr);
+        heroTopY = 7.8;
+      } else if (bName.includes('019体育器材室')) {
+        heroRes = heroBuilders.buildHehuachiSportsEquip019(bGroup, ring, obb, mats, darkPortalMat);
+        heroTopY = 4.2;
+      } else if (bName.includes('运输中心办公楼')) {
+        heroRes = heroBuilders.buildHehuachiTransportOffice(bGroup, ring, obb, mats, darkPortalMat);
+        heroTopY = 8.2;
+      } else if (bName.includes('运输中心驾校')) {
+        heroRes = heroBuilders.buildHehuachiTransportShed(bGroup, ring, obb, mats, darkPortalMat, roofPbr, { variant: 'driving' });
+        heroTopY = 5.6;
+      } else if (bName.includes('运输中心仓库')) {
+        heroRes = heroBuilders.buildHehuachiTransportShed(bGroup, ring, obb, mats, darkPortalMat, roofPbr, { variant: 'warehouse' });
+        heroTopY = 5.6;
+      } else if (bName.includes('运输中心修理厂')) {
+        heroRes = heroBuilders.buildHehuachiTransportShed(bGroup, ring, obb, mats, darkPortalMat, roofPbr, { variant: 'garage' });
+        heroTopY = 6.4;
       }
     } else if (campusId === 'yangzijin') {
       if (bName.includes('014昭文图书馆')) {
@@ -826,7 +867,7 @@ export async function buildBuildings(parentGroup, data, heroBuilders = {}) {
         heroTopY = 12.5;
       } else if (bName.includes('023教学楼')) {
         heroRes = heroBuilders.buildWenhuiluTeaching023(bGroup, ring, obb, mats, darkPortalMat, roofPbr);
-        heroTopY = 17.5;
+        heroTopY = 21.5;
       } else if (bName.includes('056食堂')) {
         heroRes = heroBuilders.buildWenhuiluCanteen056(bGroup, ring, obb, mats, darkPortalMat);
         heroTopY = 11.5;
@@ -835,28 +876,76 @@ export async function buildBuildings(parentGroup, data, heroBuilders = {}) {
         heroTopY = 12.0;
       } else if (bName.includes('015原图书馆南楼')) {
         heroRes = heroBuilders.buildWenhuiluOldLibSouth015(bGroup, ring, obb, mats, darkPortalMat, roofPbr);
-        heroTopY = 12.0;
+        heroTopY = 14.5;
       } else if (bName.includes('020音乐学院行政楼')) {
         heroRes = heroBuilders.buildWenhuiluMusicHall(bGroup, ring, obb, mats, darkPortalMat, roofPbr);
-        heroTopY = 12.6;
+        heroTopY = 12.8;
       } else if (bName.includes('034动物医院')) {
         heroRes = heroBuilders.buildWenhuiluAnimalHospital(bGroup, ring, obb, mats, darkPortalMat, roofPbr);
         heroTopY = 17.8;
       } else if (bName.includes('029农牧实验楼')) {
         heroRes = heroBuilders.buildWenhuiluAgriLab(bGroup, ring, obb, mats, darkPortalMat);
-        heroTopY = 19.2;
+        heroTopY = 21.0;
       } else if (bName.includes('021生技科研楼')) {
         heroRes = heroBuilders.buildWenhuiluBiotech021(bGroup, ring, obb, mats, darkPortalMat);
         heroTopY = 21.5;
       } else if (bName.includes('028动科楼')) {
         heroRes = heroBuilders.buildWenhuiluAnimalSci028(bGroup, ring, obb, mats, darkPortalMat, roofPbr);
-        heroTopY = 18.0;
+        heroTopY = 11.8;
       } else if (bName.includes('071牛奶加工厂')) {
         heroRes = heroBuilders.buildWenhuiluDairy071(bGroup, ring, obb, mats, darkPortalMat);
         heroTopY = 11.2;
       } else if (bName.includes('标本馆')) {
         heroRes = heroBuilders.buildWenhuiluSpecimenHall(bGroup, ring, obb, mats, darkPortalMat, stoneBump);
         heroTopY = 10.6;
+      } else if (bName.includes('003南门邮局')) {
+        heroRes = heroBuilders.buildWenhuiluPostOffice003(bGroup, ring, obb, mats, darkPortalMat, roofPbr);
+        heroTopY = 6.8;
+      } else if (bName.includes('005幼儿园')) {
+        heroRes = heroBuilders.buildWenhuiluKindergarten005(bGroup, ring, obb, mats, darkPortalMat);
+        heroTopY = 12.8;
+      } else if (bName.includes('007国际联合实验楼')) {
+        heroRes = heroBuilders.buildWenhuiluIntlLab007(bGroup, ring, obb, mats, darkPortalMat);
+        heroTopY = 26.2;
+      } else if (bName.includes('008生技楼')) {
+        heroRes = heroBuilders.buildWenhuiluBiotech008(bGroup, ring, obb, mats, darkPortalMat);
+        heroTopY = 26.8;
+      } else if (bName.includes('010植保楼')) {
+        heroRes = heroBuilders.buildWenhuiluPlantProt010(bGroup, ring, obb, mats, darkPortalMat, roofPbr);
+        heroTopY = 17.2;
+      } else if (bName.includes('016院士楼')) {
+        heroRes = heroBuilders.buildWenhuiluAcademicianLiu016(bGroup, ring, obb, mats, darkPortalMat, roofPbr);
+        heroTopY = 10.6;
+      } else if (bName.includes('022推广楼')) {
+        heroRes = heroBuilders.buildWenhuiluExtension022(bGroup, ring, obb, mats, darkPortalMat, roofPbr);
+        heroTopY = 12.6;
+      } else if (bName.includes('025测试中心楼')) {
+        heroRes = heroBuilders.buildWenhuiluTestingCenter025(bGroup, ring, obb, mats, darkPortalMat);
+        heroTopY = 27.8;
+      } else if (bName.includes('026农学楼')) {
+        heroRes = heroBuilders.buildWenhuiluAgronomy026(bGroup, ring, obb, mats, darkPortalMat, roofPbr);
+        heroTopY = 11.6;
+      } else if (bName.includes('027院士楼')) {
+        heroRes = heroBuilders.buildWenhuiluAcademicianZhang027(bGroup, ring, obb, mats, darkPortalMat);
+        heroTopY = 12.0;
+      } else if (bName.includes('078禽业楼')) {
+        heroRes = heroBuilders.buildWenhuiluPoultry078(bGroup, ring, obb, mats, darkPortalMat, roofPbr);
+        heroTopY = 10.6;
+      } else if (bName.includes('045田径场看台')) {
+        heroRes = heroBuilders.buildWenhuiluTrackStand045(bGroup, ring, obb, mats);
+        heroTopY = 15.8;
+      } else if (bName.includes('043智能温室') || bName.includes('常温温室')) {
+        heroRes = heroBuilders.buildWenhuiluGreenhouse043(bGroup, ring, obb, mats);
+        heroTopY = 5.4;
+      } else if (/^(047|048|049|050|051|052|053|054|055|058|079|080|081|082|083|084|085|086|087|088|089)/.test(bName)) {
+        heroRes = heroBuilders.buildWenhuiluDormCluster(bGroup, ring, obb, mats, darkPortalMat, roofPbr, bName);
+        heroTopY = 24.5;
+      } else if (bName.includes('苏农五村')) {
+        heroRes = heroBuilders.buildWenhuiluSunongBlock(bGroup, ring, obb, mats, darkPortalMat, roofPbr, bName);
+        heroTopY = 21.8;
+      } else if (bName.includes('032方定一') || bName.includes('033微生物') || bName.includes('038P2') || bName.includes('065水泵实验室') || bName.includes('090科技产业') || bName.includes('植保楼东实验室')) {
+        heroRes = heroBuilders.buildWenhuiluMinorLab(bGroup, ring, obb, mats, darkPortalMat, roofPbr, bName);
+        heroTopY = bName.includes('065') ? 21.8 : 12.4;
       }
     } else if (campusId === 'jiangyangbei') {
       if (bName.includes('005新教学楼')) {

@@ -3,7 +3,7 @@
 本目录保留的本地静态 GLB 为：**Quaternius 低模人物 11 套（含 3 个共用动画库）**、**Low Poly Brazil Props Kit 街景道具 6 件**、**Polyfork 既有动物模型 2 个**、**梗人物固定 NPC 5 个（`meme/`，图生 3D 减面）**。  
 `assets/hdri/qwantani_afternoon_puresky_1k.hdr` 为 Poly Haven CC0 HDRI（见第 4 节）。  
 电瓶车与淡水鱼已改为运行时程序化几何/配色（`src/scooters.js`、`src/campus-assets.js`），不再使用外部电瓶车 GLB；写实道具与 Rocketbox 写实人物已按评审撤除（不保留文件与许可依赖）。  
-所有文件均为本地静态资源，无外网运行时依赖；开发期原始下载文件保留在开发目录 `_diag/raw_assets/`，不进入发布目录。  
+所有文件均为本地静态资源，无外网运行时依赖；开发期原始下载文件曾存于开发目录 `_diag/raw_assets/`（已清理），不进入发布目录。  
 旧有 `cat.glb`、`waterfowl.glb` 的来源见同目录 `LICENSE.txt` 与第 2 节；白鸽模型 `pigeon.glb` 已随白鸽群功能一并移除。
 
 ## 处理说明
@@ -44,7 +44,7 @@ https://github.com/kayquer/kit-props-brasil-lowpoly （许可：CC0 1.0，仓库
 ### 3. Quaternius 低模人物（11 个角色 + 3 个共用动画库；CC0 1.0 / Suit 为 CC-BY 3.0）
 
 来源：**Quaternius**（https://quaternius.com ，Ultimate Modular / HumanArmature 系列低模角色；经 Poly Pizza 免费下载页取得原始 GLB）。
-原始下载文件保留在开发目录 `_diag/raw_assets/quaternius/`，不进入发布目录。  
+原始下载文件曾存于开发目录 `_diag/raw_assets/quaternius/`（已清理），不进入发布目录。  
 不纳入本次人物系统的原始文件（仍保留在 `_diag` 原始目录，不发布）：`worker`（安全帽）、`adventurer`（奇幻户外装）、`animated_woman`（旧贴图版）、`woman_dress`、`woman_tank`（季节性强，易与冬季冲突）、`man_suit2`（满脸络腮胡，与东亚校园人物不符）。
 
 | 发布文件（`assets/models/people/`） | 原模型 / Poly Pizza 页面 | 作者 | 许可 | 面数 | 发布大小 |
@@ -77,19 +77,19 @@ https://github.com/kayquer/kit-props-brasil-lowpoly （许可：CC0 1.0，仓库
 | :--- | :--- | ---: | :--- |
 | `assets/hdri/qwantani_afternoon_puresky_1k.hdr` | Radiance RGBE `.hdr`，1024×512（1K 等距柱状投影），32-bit 浮点 | 1,086,770 B | 仅作「午后暖阳」时段的 IBL 环境反射来源（`scene.environment`），由 `vendor/loaders/HDRLoader.js`（Three.js r187，MIT，随 `vendor/LICENSE-three.txt`）解码并烘焙 PMREM 一次后释放源纹理；**不替换可见程序化天空**，时段/季节/天气/雾/阴影/画质逻辑不变；默认开启，`?hdri=0` 可关闭。`src/hdri.js` 以 0.28 强度系数校准亮度（实测午后画面平均亮度 171.6 vs 未接入时 172.1）。 |
 
-> HDRI 合计 **1,086,770 B（约 1.04 MiB）**；原始 1K `.hdr` 同时保留在 `_diag/raw_assets/third/`。许可 CC0 1.0 无需署名（以上为来源记录）。
+> HDRI 合计 **1,086,770 B（约 1.04 MiB）**；原始 1K `.hdr` 曾存于 `_diag/raw_assets/third/`（已清理）。许可 CC0 1.0 无需署名（以上为来源记录）。
 
 ### 5. 梗人物固定 NPC 模型（`meme/`，5 个，图生 3D + 减面）
 
 | 文件 | 角色 | 面数 | 发布大小 | 来源 |
 | :--- | :--- | ---: | ---: | :--- |
-| `meme/miaocuijiao.glb` | 妙脆角猫 | 20,000 | 638,000 B | 参考图经 Hunyuan 图生 3D（原 40k 面），`_diag/glb_decimate.py` 减面 + 贴图 1024 JPEG |
+| `meme/miaocuijiao.glb` | 妙脆角猫 | 20,000 | 638,000 B | 参考图经 Hunyuan 图生 3D（原 40k 面），`scripts/glb_decimate.py` 减面 + 贴图 1024 JPEG |
 | `meme/gugugaga.glb` | 咕咕嘎嘎 | 20,000 | 867,380 B | 同上 |
 | `meme/daodungou.glb` | 刀盾狗（补耳版参考图） | 20,000 | 793,868 B | 同上 |
 | `meme/nailong.glb` | 奶龙 | 20,000 | 647,192 B | 同上 |
 | `meme/naiwa.glb` | 奶蛙 | 22,982 | 897,272 B | 用户提供 46 万面 GLB（pygltflib 导出），减面 + 贴图 1024 JPEG（保留 UV 接缝边界） |
 
-> 5 个模型均为**静态单网格单材质**（无骨骼、无动画、无表情形变），运行时仅做整体待机浮动/移动弹跳；参考图为网络梗图（`_diag/meme_refs/`、`searched-images/`，仅开发期参照，不同步发布目录）。角色形象源自 2026 年网络热梗（妙脆角猫 / 咕咕嘎嘎 / 刀盾狗 / 奶龙为商业 IP，仅作校园玩梗内部演示；如对外发布请替换为原创造型）。
+> 5 个模型均为**静态单网格单材质**（无骨骼、无动画、无表情形变），运行时仅做整体待机浮动/移动弹跳；参考图为网络梗图（开发期参考图已清理，不同步发布目录）。角色形象源自 2026 年网络热梗（妙脆角猫 / 咕咕嘎嘎 / 刀盾狗 / 奶龙为商业 IP，仅作校园玩梗内部演示；如对外发布请替换为原创造型）。
 
 ## 外部数据服务
 

@@ -236,17 +236,37 @@ export async function createCampus(scene, data, bounds, onProgress = null, optio
   // 雕像/校门/方鼎/景石等非建筑地物的地面高亮与悬停光圈
   const selectRing = new THREE.Mesh(
     new THREE.RingGeometry(2.1, 2.75, 32),
-    new THREE.MeshBasicMaterial({ color: '#e6b84c', transparent: true, opacity: 0.88, side: THREE.DoubleSide })
+    new THREE.MeshBasicMaterial({
+      color: '#e6b84c',
+      transparent: true,
+      opacity: 0.88,
+      side: THREE.DoubleSide,
+      depthWrite: false,
+      polygonOffset: true,
+      polygonOffsetFactor: -3,
+      polygonOffsetUnits: -3,
+    })
   );
   selectRing.rotation.x = -Math.PI / 2;
+  selectRing.renderOrder = 225;
   selectRing.visible = false;
   campus.add(selectRing);
 
   const hoverRing = new THREE.Mesh(
     new THREE.RingGeometry(2.0, 2.55, 32),
-    new THREE.MeshBasicMaterial({ color: '#58b89d', transparent: true, opacity: 0.62, side: THREE.DoubleSide })
+    new THREE.MeshBasicMaterial({
+      color: '#58b89d',
+      transparent: true,
+      opacity: 0.62,
+      side: THREE.DoubleSide,
+      depthWrite: false,
+      polygonOffset: true,
+      polygonOffsetFactor: -3,
+      polygonOffsetUnits: -3,
+    })
   );
   hoverRing.rotation.x = -Math.PI / 2;
+  hoverRing.renderOrder = 226;
   hoverRing.visible = false;
   campus.add(hoverRing);
 
@@ -255,8 +275,9 @@ export async function createCampus(scene, data, bounds, onProgress = null, optio
       ringMesh.visible = false;
       return;
     }
-    const sc = meta.focusDist ? 1.45 : Math.min(2.6, Math.max(1.0, (meta.span || 14) / 14));
-    ringMesh.position.set(meta.center.x, 0.26, meta.center.z);
+    const sc = meta.ringScale ?? (meta.focusDist ? 1.45 : Math.min(2.6, Math.max(1.0, (meta.span || 14) / 14)));
+    const y = ringMesh === hoverRing ? 0.315 : 0.30;
+    ringMesh.position.set(meta.center.x, y, meta.center.z);
     ringMesh.scale.setScalar(sc);
     ringMesh.visible = true;
   }
