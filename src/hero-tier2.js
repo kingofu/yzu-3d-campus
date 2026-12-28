@@ -18,8 +18,10 @@ import {
   mergeTexturedGeometries,
   pushBox,
   ringArea,
+  getCachedSnowRoofMat,
+  applyRoofSnow,
 } from './hero-helpers.js';
-import { getReflectiveWindowTexture, getStoneTexture } from './textures.js';
+import { getReflectiveWindowTexture, getRoofTexture, getStoneTexture } from './textures.js';
 
 // 1. 瘦西湖 036藤花馆（对照 036藤花馆.jpg：砖红墙体+浅灰勒脚+后段红棕四坡顶+前平挑檐门厅+三方匾额）
 export function buildShouxiTenghuaHall(bGroup, ring, obb, mats, darkPortalMat, roofPbr) {
@@ -117,7 +119,7 @@ export function buildShouxiHongqiaoHotel(bGroup, ring, obb, mats, darkPortalMat,
   const lightGreyPlinthMat = getCachedSolidMat('#a6a8aa', 0.84);
   const whiteCorniceMat = getCachedSolidMat('#eeece6', 0.72);
   const darkSlateTileMat = getCachedTileRoofMat('#33383e', roofPbr);
-  const darkRoofDeckMat = getCachedSolidMat('#3c4147', 0.90);
+  const darkRoofDeckMat = getCachedSnowRoofMat('#3c4147', 0.90);
   const hvacGreyMat = getCachedSolidMat('#b8bec4', 0.62, 0.22);
   const crimsonBeamMat = getCachedSolidMat('#8c2620', 0.68);
   const blueBrickMat = getCachedSolidMat('#5b6168', 0.86);
@@ -888,22 +890,34 @@ export function buildJybAnatomyHall(bGroup, ring, obb, mats, darkPortalMat, roof
   roof.rotation.y = -obb.angle;
   bGroup.add(roof);
 
-  const wall = findWallEdgeFacing(ring, obb.cx, obb.cz, 0, 1, 6);
+  const wall = findWallEdgeFacing(ring, obb.cx, obb.cz, -1, 0, 6);
   if (wall) {
     const eGroup = new THREE.Group();
     eGroup.position.set(wall.mx, 0, wall.mz);
     eGroup.rotation.y = wall.rotY;
-    const canopy = new THREE.Mesh(new THREE.BoxGeometry(3.4, 0.22, 1.6), lightEaveMat);
-    canopy.position.set(0, 3.2, 0.85);
-    const door = new THREE.Mesh(new THREE.BoxGeometry(2.1, 2.6, 0.2), darkPortalMat);
+    const canopy = new THREE.Mesh(new THREE.BoxGeometry(4.2, 0.24, 1.8), lightEaveMat);
+    canopy.position.set(0, 3.2, 0.9);
+    canopy.castShadow = true;
+    const door = new THREE.Mesh(new THREE.BoxGeometry(2.2, 2.7, 0.22), getCachedSolidMat('#4c3328', 0.78));
     door.position.set(0, 1.6, 0.12);
-    // 二层圆形浅灰浮雕徽记 + 蓝底白字“011号楼”牌（对照 011解剖楼.jpg）
-    const medallion = new THREE.Mesh(new THREE.CylinderGeometry(0.55, 0.55, 0.12, 14), lightEaveMat);
+    const doorFrame = new THREE.Mesh(new THREE.BoxGeometry(2.5, 2.9, 0.16), darkPortalMat);
+    doorFrame.position.set(0, 1.65, 0.08);
+    // 二层木格窗 + 圆形浅灰浮雕徽记 + 左右双黑板报 + 无障碍坡道 + 蓝底白字“011号楼”牌（对照 011解剖楼.jpg）
+    const woodWin = new THREE.Mesh(new THREE.BoxGeometry(2.4, 1.65, 0.18), getCachedSolidMat('#5b4032', 0.76));
+    woodWin.position.set(0, 4.75, 0.10);
+    const medallion = new THREE.Mesh(new THREE.CylinderGeometry(0.56, 0.56, 0.12, 16), lightEaveMat);
     medallion.rotation.x = Math.PI * 0.5;
-    medallion.position.set(0, 5.8, 0.12);
+    medallion.position.set(0, 6.25, 0.14);
+    const boardMat = getCachedSolidMat('#2d3a34', 0.85);
+    const bGeos = [];
+    pushBox(bGeos, 1.65, 1.1, 0.12, -2.9, 1.9, 0.12);
+    pushBox(bGeos, 1.65, 1.1, 0.12, 2.9, 1.9, 0.12);
+    addMerged(eGroup, bGeos, boardMat);
+    const ramp = new THREE.Mesh(new THREE.BoxGeometry(2.4, 0.48, 2.2), getCachedSolidMat('#9a9c9a', 0.86));
+    ramp.position.set(0, 0.24, 1.2);
     const numSign = createSignMesh('011号楼', 'dorm_blue_plaque', 1.5, 0.45, { transparent: false });
-    numSign.position.set(Math.min(wall.len * 0.36, 5.0), 2.8, 0.22);
-    eGroup.add(canopy, door, medallion, numSign);
+    numSign.position.set(Math.min(wall.len * 0.36, 4.4), 2.9, 0.22);
+    eGroup.add(canopy, doorFrame, door, woodWin, medallion, ramp, numSign);
     bGroup.add(eGroup);
   }
   return { bodyMesh: part.bodyMesh, highlightMeshes: [part.bodyMesh], extraWallMat: greyBrickMat };
@@ -918,15 +932,35 @@ export function buildJybPharmacyLab(bGroup, ring, obb, mats, darkPortalMat) {
   const trimMat = getCachedSolidMat('#dcdad4', 0.78);
   const darkPlinthMat = getCachedSolidMat('#686a6b', 0.88);
 
+  const darkRoofMat = getCachedSnowRoofMat('#2d3034', 0.90);
   const part = createExtrudedPart(ring, [], plinthH, height, {
     ...mats,
     wallMat: creamWallMat,
+    roofCapMat: darkRoofMat,
     plinthMat: darkPlinthMat,
   });
   bGroup.add(part.plinthMesh, part.bodyMesh);
   bGroup.add(createPerimeterBand(ring, topY - 0.14, 0.42, 0.72, trimMat));
   bGroup.add(createPerimeterBand(ring, plinthH + 3.55, 0.24, 0.36, trimMat));
   bGroup.add(createPerimeterBand(ring, plinthH + 7.15, 0.24, 0.36, trimMat));
+  // 实际轮廓外角浅灰壁柱（避免 OBB 矩形角悬空穿缝）+ 3 组屋顶白色通风排烟风管（估算尺寸）
+  const pilGeos = [];
+  const cs = Math.cos(-obb.angle);
+  const sn = Math.sin(-obb.angle);
+  const c2 = Math.cos(obb.angle);
+  const s2 = Math.sin(obb.angle);
+  for (const [vx, vz] of ring.slice(0, 4)) {
+    pushBox(pilGeos, 0.58, height - 0.1, 0.58, vx, plinthH + (height - 0.1) * 0.5, vz, 0, -obb.angle);
+  }
+  addMerged(bGroup, pilGeos, trimMat);
+  const ductGeos = [];
+  for (const dx of [-obb.length * 0.26, 0, obb.length * 0.24]) {
+    const wx = obb.cx + dx * c2;
+    const wz = obb.cz + dx * s2;
+    pushBox(ductGeos, 2.2, 1.35, 1.35, wx, topY + 0.68, wz, 0, -obb.angle);
+    pushBox(ductGeos, 0.55, 0.85, 0.55, wx + 0.9 * cs, topY + 1.55, wz - 0.9 * sn, 0, -obb.angle);
+  }
+  addMerged(bGroup, ductGeos, getCachedSolidMat('#e8e9e6', 0.62, 0.12));
 
   const wall = findWallEdgeFacing(ring, obb.cx, obb.cz, 0, 1, 8);
   addCompactPortico(bGroup, wall, {
@@ -942,16 +976,21 @@ export function buildJybPharmacyLab(bGroup, ring, obb, mats, darkPortalMat) {
   return { bodyMesh: part.bodyMesh, highlightMeshes: [part.bodyMesh], extraWallMat: creamWallMat };
 }
 
-// 10. 江阳路南 021水工试验大厅（对照 021水工试验大厅.jpg：浅灰白竖向压型彩钢大跨厂房+深灰石勒脚+轻钢双坡人字顶+通长高侧窗+竖排黑字）
+// 10. 江阳路南 021水工试验大厅（修正 createExtrudedPart 顶面 height 对齐消除屋檐透缝 + 压型天蓝双坡顶 + 带窗北附房 + 东偏北清晰竖排牌）
 export function buildJynHydraulicHall(bGroup, ring, obb, mats, darkPortalMat) {
   const plinthH = 1.1; // 估算：深灰仿石砌块勒脚
-  const height = 9.4; // 估算：高大单层试验厂房
-  const topY = plinthH + height;
+  const height = 9.4; // 估算：高大单层试验厂房（createExtrudedPart 顶面精确位于 y=height）
   const steelWallMat = cloneFacadeMat(mats.wallMat, '#e2e6ea', { cellWidth: 3.4, coolRatio: 0.45 });
+  const annexWallMat = cloneFacadeMat(mats.wallMat, '#eff0ec', { cellWidth: 2.2, coolRatio: 0.36 });
   const darkBlockMat = getCachedSolidMat('#5d6268', 0.88);
-  const steelRoofMat = getCachedSolidMat('#cfd8e0', 0.56, 0.28);
+  const skyBlueRoofMat = applyRoofSnow(new THREE.MeshStandardMaterial({
+    map: getRoofTexture('#7baed6'),
+    roughness: 0.52,
+    metalness: 0.25,
+  }), { minUp: 0.44, maxUp: 0.82, strength: 0.92 });
   const clerestoryMat = getCachedSolidMat('#324858', 0.22, 0.35);
   const whiteTrimMat = getCachedSolidMat('#eef1f4', 0.72);
+  const darkFlatMat = getCachedSolidMat('#34373c', 0.90);
 
   const part = createExtrudedPart(ring, [], plinthH, height, {
     ...mats,
@@ -959,83 +998,190 @@ export function buildJynHydraulicHall(bGroup, ring, obb, mats, darkPortalMat) {
     plinthMat: darkBlockMat,
   });
   bGroup.add(part.plinthMesh, part.bodyMesh);
-  // 通长高侧采光窗带 + 白色彩钢收边
-  bGroup.add(createPerimeterBand(ring, topY - 2.35, 1.55, 0.26, clerestoryMat));
-  bGroup.add(createPerimeterBand(ring, topY - 0.16, 0.32, 0.42, whiteTrimMat));
+  // 严格贴合 bodyMesh 顶面 height=9.4（白檐上沿止于 9.42 低于坡顶底面 9.48，彻底消除穿模楔形板）
+  bGroup.add(createPerimeterBand(ring, height - 2.2, 1.45, 0.24, clerestoryMat));
+  bGroup.add(createPerimeterBand(ring, height - 0.36, 0.36, 0.42, whiteTrimMat));
 
-  const roof = createGableRoof(obb.length * 0.98, obb.width * 0.98, 2.9, steelRoofMat, whiteTrimMat);
-  roof.position.set(obb.cx, topY + 0.14, obb.cz);
+  const roof = createGableRoof(obb.length * 1.01, obb.width * 1.01, 2.9, skyBlueRoofMat, whiteTrimMat);
+  roof.position.set(obb.cx, height + 0.08, obb.cz);
   roof.rotation.y = -obb.angle;
   bGroup.add(roof);
 
-  const wall = findWallEdgeFacing(ring, obb.cx, obb.cz, 0, -1, 10) || findWallEdgeFacing(ring, obb.cx, obb.cz, -1, 0, 10);
+  // 北端 2F 带窗白色平顶附房（H≈7.2m，估算尺寸）
+  const nWall = findWallEdgeFacing(ring, obb.cx, obb.cz, 0, -1, 10);
+  if (nWall) {
+    const annex = addUvBox(bGroup, nWall.mx + nWall.nx * 3.0, nWall.mz + nWall.nz * 3.0, Math.min(20, nWall.len * 0.72), 6.0, 0, 7.2, annexWallMat, darkFlatMat, darkBlockMat);
+    annex.rotation.y = nWall.rotY;
+  }
+
+  const wall = nWall || findWallEdgeFacing(ring, obb.cx, obb.cz, -1, 0, 10);
   addCompactPortico(bGroup, wall, {
     width: 6.8, depth: 2.2, canopyY: 3.8, canopyH: 0.28, steps: 1,
     canopyMat: whiteTrimMat, pierMat: whiteTrimMat, darkPortalMat,
   });
-  if (wall) {
-    // 右侧转角竖排黑色“水工试验大厅”大字（对照 021水工试验大厅.jpg）
-    const tx = -wall.nz;
-    const tz = wall.nx;
-    const vSign = createSignMesh('水工试验大厅', 'transparent_dark_vert', 1.45, 6.2, { transparent: true });
-    vSign.position.set(
-      wall.mx + tx * Math.min(wall.len * 0.36, 14) + wall.nx * 0.32,
-      plinthH + height * 0.54,
-      wall.mz + tz * Math.min(wall.len * 0.36, 14) + wall.nz * 0.32
-    );
-    vSign.rotation.y = wall.rotY;
-    bGroup.add(vSign);
+  // 将竖排“水工试验大厅”移至东侧无遮挡墙段并加浅灰衬底板，避免被北附房遮挡“厅”字且确保“水”字高对比
+  const eWall = findWallEdgeFacing(ring, obb.cx, obb.cz, 1, 0, 10) || wall;
+  if (eWall) {
+    const tx = -eWall.nz;
+    const tz = eWall.nx;
+    const sx = eWall.mx + tx * Math.min(eWall.len * 0.34, 10) + eWall.nx * 0.30;
+    const sz = eWall.mz + tz * Math.min(eWall.len * 0.34, 10) + eWall.nz * 0.30;
+    const backing = new THREE.Mesh(new THREE.BoxGeometry(1.75, 5.8, 0.08), whiteTrimMat);
+    backing.position.set(sx - eWall.nx * 0.06, 5.4, sz - eWall.nz * 0.06);
+    backing.rotation.y = eWall.rotY;
+    const vSign = createSignMesh('水工试验大厅', 'transparent_dark_vert', 1.45, 5.5, { transparent: true });
+    vSign.position.set(sx, 5.4, sz);
+    vSign.rotation.y = eWall.rotY;
+    bGroup.add(backing, vSign);
   }
-  return { bodyMesh: part.bodyMesh, highlightMeshes: [part.bodyMesh], extraWallMat: steelWallMat };
+  const sWall = findWallEdgeFacing(ring, obb.cx, obb.cz, 0, 1, 8);
+  if (sWall) {
+    const sBack = new THREE.Mesh(new THREE.BoxGeometry(1.75, 5.8, 0.08), whiteTrimMat);
+    sBack.position.set(sWall.mx + sWall.nx * 0.28, 5.4, sWall.mz + sWall.nz * 0.28);
+    sBack.rotation.y = sWall.rotY;
+    const sSign = createSignMesh('水工试验大厅', 'transparent_dark_vert', 1.45, 5.5, { transparent: true });
+    sSign.position.set(sWall.mx + sWall.nx * 0.35, 5.4, sWall.mz + sWall.nz * 0.35);
+    sSign.rotation.y = sWall.rotY;
+    bGroup.add(sBack, sSign);
+  }
+  return { bodyMesh: part.bodyMesh, highlightMeshes: [part.bodyMesh, roof], extraWallMat: steelWallMat };
 }
 
-// 11. 江阳路南 022水利行政楼（对照 022水利行政楼_01.jpg：洁白分格墙体+深灰蘑菇石勒脚+深蓝灰平齐女儿墙压顶+厚重白色悬挑入口门厅）
+// 11. 江阳路南 022水利行政楼（修正 createExtrudedPart height 对齐 + 放射状扇顶拱肋贴面 + NW 玻璃门框）
 export function buildJynHydraulicAdmin(bGroup, ring, obb, mats, darkPortalMat) {
-  const plinthH = 0.95; // 估算：深灰蘑菇石勒脚
-  const height = 14.6; // 估算：四层行政主楼
-  const topY = plinthH + height;
+  const plinthH = 0.95; // 估算
   const pureWhiteMat = cloneFacadeMat(mats.wallMat, '#f6f7f8', { cellWidth: 2.5 });
   const darkStoneMat = getCachedSolidMat('#5b6066', 0.88);
   const slateBlueCopingMat = getCachedSolidMat('#344c63', 0.68, 0.16);
-  const whiteSlabMat = getCachedSolidMat('#f2f4f6', 0.7);
+  const whiteSlabMat = getCachedSolidMat('#f2f4f6', 0.70);
+  const fanRoofMat = getCachedSnowRoofMat('#b6cad8', 0.44, 0.32);
+  const fanRibMat = getCachedSolidMat('#8ba8be', 0.48, 0.36);
 
-  const part = createExtrudedPart(ring, [], plinthH, height, {
-    ...mats,
-    wallMat: pureWhiteMat,
-    plinthMat: darkStoneMat,
-  });
-  bGroup.add(part.plinthMesh, part.bodyMesh);
-  // 顶部一圈深蓝灰色水平女儿墙压顶带（对照 022水利行政楼_01.jpg）
-  bGroup.add(createPerimeterBand(ring, topY - 0.12, 0.92, 0.48, slateBlueCopingMat));
-  bGroup.add(createPerimeterBand(ring, plinthH + 3.55, 0.22, 0.32, whiteSlabMat));
+  const canSplit = ring.length >= 20;
+  const northPoly = canSplit
+    ? [...ring.slice(0, 5), ...ring.slice(13, 17)]
+    : ring;
+  const fanPoly = canSplit ? ring.slice(4, 14) : null;
 
-  const wall = findWallEdgeFacing(ring, obb.cx, obb.cz, -1, 0, 8) || findWallEdgeFacing(ring, obb.cx, obb.cz, 0, 1, 8);
-  addCompactPortico(bGroup, wall, {
-    width: 8.6, depth: 3.1, canopyY: 4.0, canopyH: 0.68, steps: 4,
-    canopyMat: whiteSlabMat, pierMat: whiteSlabMat, stepMat: darkStoneMat, darkPortalMat,
+  const mainH = 14.6;
+  const darkRoofCapMat = getCachedSnowRoofMat('#34383d', 0.90);
+  const mainPart = createExtrudedPart(northPoly, [], plinthH, mainH, {
+    ...mats, wallMat: pureWhiteMat, plinthMat: darkStoneMat, roofCapMat: darkRoofCapMat,
   });
-  return { bodyMesh: part.bodyMesh, highlightMeshes: [part.bodyMesh], extraWallMat: pureWhiteMat };
+  bGroup.add(mainPart.plinthMesh, mainPart.bodyMesh);
+  // 严格贴合 mainPart 顶面 mainH=14.6，消除多余悬空盖板与空框
+  bGroup.add(createPerimeterBand(northPoly, mainH - 0.16, 0.56, 0.30, slateBlueCopingMat));
+  bGroup.add(createPerimeterBand(northPoly, plinthH + 3.55, 0.22, 0.30, whiteSlabMat));
+  const highlightMeshes = [mainPart.bodyMesh];
+
+  if (fanPoly && fanPoly.length >= 4) {
+    const fanH = 7.4;
+    const fanPart = createExtrudedPart(fanPoly, [], 0.68, fanH, {
+      ...mats, wallMat: pureWhiteMat, plinthMat: darkStoneMat, roofCapMat: fanRoofMat,
+    });
+    bGroup.add(fanPart.plinthMesh, fanPart.bodyMesh);
+    bGroup.add(createPerimeterBand(fanPoly, fanH - 0.12, 0.42, 0.28, slateBlueCopingMat));
+    // 紧贴 fanPoly 顶面 (y=fanH+0.04) 合批 6 条放射状浅蓝灰屋面拱肋，杜绝悬空圆柱与拐角毛刺
+    const pivot = fanPoly[0];
+    const ribGeos = [];
+    for (let i = 1; i < fanPoly.length - 2; i += 1) {
+      const [px, pz] = fanPoly[i];
+      const dx = px - pivot[0];
+      const dz = pz - pivot[1];
+      const len = Math.hypot(dx, dz) * 0.88;
+      if (len < 2) continue;
+      const g = new THREE.BoxGeometry(0.45, 0.22, len);
+      g.rotateY(Math.atan2(dx, dz));
+      g.translate(pivot[0] + dx * 0.48, fanH + 0.11, pivot[1] + dz * 0.48);
+      ribGeos.push(g);
+    }
+    if (ribGeos.length) bGroup.add(new THREE.Mesh(mergeTexturedGeometries(ribGeos), fanRibMat));
+    highlightMeshes.push(fanPart.bodyMesh);
+  }
+
+  // NW 悬挑主门廊：严格贴合 4F 西立面 edge 13（[-197.76,-76.24]->[-200.52,-94.27]），消除倾斜穿墙与悬浮字
+  const nwGrp = new THREE.Group();
+  nwGrp.position.set(-199.14, 0, -85.25);
+  nwGrp.rotation.y = Math.atan2(-0.988, 0.151);
+  const nwCanopy = new THREE.Mesh(new THREE.BoxGeometry(10.8, 0.72, 3.4), whiteSlabMat);
+  nwCanopy.position.set(0, 4.55, 1.7);
+  nwCanopy.castShadow = true;
+  const nwFascia = new THREE.Mesh(new THREE.BoxGeometry(10.8, 0.84, 0.12), slateBlueCopingMat);
+  nwFascia.position.set(0, 4.55, 3.38);
+  const nwSign = createSignMesh('水利科学与工程学院', 'transparent_gold_horiz', 7.4, 0.78, { transparent: true });
+  nwSign.position.set(0, 4.58, 3.48);
+  const nwLanding = new THREE.Mesh(new THREE.BoxGeometry(8.2, 0.30, 4.8), darkStoneMat);
+  nwLanding.position.set(0, 0.15, 2.4);
+  nwLanding.receiveShadow = true;
+  const nwMotto = createSignMesh('坚苦自立', 'sign_wall_maroon', 4.2, 1.05, { transparent: false });
+  nwMotto.position.set(5.6, 1.48, 2.4);
+  const mottoBaseGeos = [];
+  pushBox(mottoBaseGeos, 0.38, 1.05, 0.38, 4.0, 0.52, 2.32);
+  pushBox(mottoBaseGeos, 0.38, 1.05, 0.38, 7.2, 0.52, 2.32);
+  pushBox(mottoBaseGeos, 4.4, 0.22, 0.52, 5.6, 0.11, 2.32);
+  addMerged(nwGrp, mottoBaseGeos, darkStoneMat);
+  const nwDoor = new THREE.Mesh(new THREE.BoxGeometry(6.8, 3.4, 0.26), getCachedSolidMat('#4a7284', 0.22, 0.42));
+  nwDoor.position.set(0, 1.98, 0.14);
+  const nwMulGeos = [];
+  for (const mx of [-2.2, 0, 2.2]) pushBox(nwMulGeos, 0.10, 3.4, 0.32, mx, 1.98, 0.16);
+  pushBox(nwMulGeos, 6.8, 0.12, 0.32, 0, 2.75, 0.16);
+  pushBox(nwMulGeos, 6.8, 0.12, 0.32, 0, 3.68, 0.16);
+  addMerged(nwGrp, nwMulGeos, whiteSlabMat);
+  nwGrp.add(nwCanopy, nwFascia, nwSign, nwLanding, nwMotto, nwDoor);
+  bGroup.add(nwGrp);
+
+  return { bodyMesh: mainPart.bodyMesh, highlightMeshes, extraWallMat: pureWhiteMat };
 }
 
-// 12. 江阳路南 017美术学院设计楼（对照 017美术学院设计楼.jpg：白色竖条瓷砖高层柱网+平齐女儿墙+外凸白柱红褐砖厚平板雨篷门厅+红砖四级台阶）
+// 12. 江阳路南 017美术学院设计楼（修正压顶带 y=lowH-0.12 / mainH-0.12，彻底消除悬空空心白框与空心投影）
 export function buildJynArtDesignHall(bGroup, ring, obb, mats, darkPortalMat) {
-  const plinthH = 0.78; // 估算
-  const height = 18.6; // 估算：五至六层柱网教学楼
-  const topY = plinthH + height;
+  const plinthH = 0.78;
+  const lowH = 14.0; // 西附翼 4F（估算）
+  const mainH = 20.4; // 东主楼 6F（估算）
   const whiteTileMat = cloneFacadeMat(mats.wallMat, '#f3f2ee', { cellWidth: 2.4 });
-  const redBrickCanopyMat = getCachedSolidMat('#8b3b34', 0.76);
+  const redBrickCanopyMat = getCachedSnowRoofMat('#8b3b34', 0.76);
   const whitePierMat = getCachedSolidMat('#efeee9', 0.76);
+  const darkRoofMat = getCachedSnowRoofMat('#323539', 0.90);
 
-  const part = createExtrudedPart(ring, [], plinthH, height, { ...mats, wallMat: whiteTileMat });
-  bGroup.add(part.plinthMesh, part.bodyMesh);
-  bGroup.add(createPerimeterBand(ring, topY - 0.12, 0.85, 0.45, whitePierMat));
-  bGroup.add(createPerimeterBand(ring, plinthH + 3.6, 0.24, 0.34, whitePierMat));
+  const lowPart = createExtrudedPart(ring, [], plinthH, lowH, { ...mats, wallMat: whiteTileMat, roofCapMat: darkRoofMat });
+  bGroup.add(lowPart.plinthMesh, lowPart.bodyMesh);
+  bGroup.add(createPerimeterBand(ring, lowH - 0.12, 0.55, 0.36, whitePierMat));
+  const highlightMeshes = [lowPart.bodyMesh];
 
-  const wall = findWallEdgeFacing(ring, obb.cx, obb.cz, 0, 1, 8) || findWallEdgeFacing(ring, obb.cx, obb.cz, 1, 0, 8);
-  addCompactPortico(bGroup, wall, {
-    width: 8.8, depth: 3.2, canopyY: 4.1, canopyH: 0.72, steps: 4,
-    canopyMat: redBrickCanopyMat, pierMat: whitePierMat, stepMat: redBrickCanopyMat,
-    darkPortalMat, bannerText: '扬州大学美术与设计学院', bannerStyle: 'sign_wall_maroon',
-  });
-  return { bodyMesh: part.bodyMesh, highlightMeshes: [part.bodyMesh], extraWallMat: whiteTileMat };
+  const eastPoly = ring.length >= 15 ? ring.slice(3, 15) : ring;
+  const mainPart = createExtrudedPart(eastPoly, [], plinthH, mainH, { ...mats, wallMat: whiteTileMat, roofCapMat: darkRoofMat });
+  bGroup.add(mainPart.bodyMesh);
+  bGroup.add(createPerimeterBand(eastPoly, mainH - 0.12, 0.85, 0.42, whitePierMat));
+  bGroup.add(createPerimeterBand(eastPoly, plinthH + 3.6, 0.24, 0.34, whitePierMat));
+  highlightMeshes.push(mainPart.bodyMesh);
+
+  // 东南角红砖色门廊（x≈-316..-306, z≈-148）
+  const seGrp = new THREE.Group();
+  seGrp.position.set(-309.5, 0, -146.5);
+  seGrp.rotation.y = 0.14;
+  const canopy = new THREE.Mesh(new THREE.BoxGeometry(9.2, 0.72, 3.4), redBrickCanopyMat);
+  canopy.position.set(0, 4.1, 1.6);
+  canopy.castShadow = true;
+  const door = new THREE.Mesh(new THREE.BoxGeometry(6.2, 3.2, 0.28), darkPortalMat);
+  door.position.set(0, 1.7, 0.14);
+  const banner = createSignMesh('扬州大学美术与设计学院', 'sign_wall_maroon', 7.6, 0.85, { transparent: false });
+  banner.position.set(0, 4.88, 3.28);
+  seGrp.add(canopy, door, banner);
+  bGroup.add(seGrp);
+
+  // 东山墙 2F–5F 4 个竖排圆形舷窗
+  const east = findWallEdgeFacing(eastPoly, -330, -149, 1, 0, 8);
+  if (east) {
+    const eg = new THREE.Group();
+    eg.position.set(east.mx, 0, east.mz);
+    eg.rotation.y = east.rotY;
+    for (const py of [5.4, 8.8, 12.2, 15.6]) {
+      const port = new THREE.Mesh(new THREE.CylinderGeometry(0.76, 0.76, 0.28, 16), darkPortalMat);
+      port.rotation.x = Math.PI * 0.5;
+      port.position.set(0, py, 0.14);
+      eg.add(port);
+    }
+    bGroup.add(eg);
+  }
+  return { bodyMesh: mainPart.bodyMesh, highlightMeshes, extraWallMat: whiteTileMat };
 }

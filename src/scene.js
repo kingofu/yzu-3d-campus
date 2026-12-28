@@ -355,17 +355,23 @@ export function createScene(container, campusCenter = { x: -48, z: 15 }, span = 
     }
     if (!isCombatTime && currentWeatherKey === 'rain') {
       const isDusk = currentPresetKey === 'dusk';
-      const rainAmt = isDusk ? 0.42 : 1.0;
+      const rainAmt = isDusk ? 0.52 : 1.0;
       p = {
         ...p,
-        skyTop: blendHex(p.skyTop, '#687d92', 0.50 * rainAmt),
-        skyMid: blendHex(p.skyMid, '#8da0b0', 0.54 * rainAmt),
-        skyHorizon: blendHex(p.skyHorizon, '#bcc9d2', 0.58 * rainAmt),
-        fogColor: blendHex(p.fogColor, '#b4c2cb', 0.60 * rainAmt),
-        sunIntensity: p.sunIntensity * (isDusk ? 0.72 : 0.64),
-        cloudDensity: Math.max(0.76, p.cloudDensity || 0.5),
-        cloudColor: isDusk ? '#989eb0' : '#d0dae0',
-        fogScale: p.fogScale ? [p.fogScale[0] * 0.72, p.fogScale[1] * 0.70] : [0.78, 1.85],
+        skyTop: blendHex(p.skyTop, '#526578', 0.72 * rainAmt),
+        skyMid: blendHex(p.skyMid, '#788b9c', 0.76 * rainAmt),
+        skyHorizon: blendHex(p.skyHorizon, '#a4b4bf', 0.80 * rainAmt),
+        fogColor: blendHex(p.fogColor, '#9baab5', 0.82 * rainAmt),
+        sunColor: blendHex(p.sunColor, '#c4d2de', 0.78 * rainAmt),
+        sunIntensity: p.sunIntensity * (isDusk ? 0.48 : 0.28),
+        hemiSky: blendHex(p.hemiSky, '#94a8b8', 0.68 * rainAmt),
+        hemiGround: blendHex(p.hemiGround, '#4a5856', 0.55 * rainAmt),
+        hemiIntensity: (p.hemiIntensity ?? 0.5) * (isDusk ? 1.10 : 1.28),
+        gradeTint: blendHex(p.gradeTint || '#ffffff', '#d2dee8', 0.64 * rainAmt),
+        exposure: (p.exposure ?? 1.04) * (isDusk ? 0.96 : 0.88),
+        cloudDensity: Math.max(0.90, p.cloudDensity || 0.5),
+        cloudColor: isDusk ? '#848da0' : '#b4c2cc',
+        fogScale: p.fogScale ? [p.fogScale[0] * 0.58, p.fogScale[1] * 0.54] : [0.64, 1.52],
         rain: true,
       };
     } else if (!isCombatTime && currentWeatherKey === 'fog') {
@@ -615,6 +621,7 @@ export function createScene(container, campusCenter = { x: -48, z: 15 }, span = 
       exposure: p.exposure ?? 1.04,
       vignette: p.vignette ?? 0.16,
       gradeTint: p.gradeTint ?? '#ffffff',
+      saturation: p.saturation ?? 0.92,
     });
 
     for (const cb of listeners) cb(p, key, currentSeasonKey);

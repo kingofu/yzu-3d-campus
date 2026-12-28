@@ -60,6 +60,7 @@ const COMPOSITE_FRAG = `
   uniform float uExposure;
   uniform float uVignette;
   uniform vec3 uGradeTint;
+  uniform float uSaturation;
   uniform vec2 uUvScale;
   uniform vec2 uUvMax;
   varying vec2 vUv;
@@ -99,9 +100,9 @@ const COMPOSITE_FRAG = `
 
     col = acesFilmic(max(col * uExposure, vec3(0.0)));
 
-    // 建筑模型微润色：轻度拉升自然通透度，暗部略带青蓝空气感，高光微暖
+    // 建筑模型微润色：饱和度由预设驱动（默认 <1 压低塑料感），暗部略带青蓝空气感，高光微暖
     float luma = dot(col, vec3(0.2126, 0.7152, 0.0722));
-    col = mix(vec3(luma), col, 1.07);
+    col = mix(vec3(luma), col, uSaturation);
     col = clamp(col, 0.0, 1.0);
 
     gl_FragColor = vec4(linearToSrgb(col), 1.0);
@@ -240,6 +241,7 @@ export function createPostProcessor(renderer) {
       uExposure: { value: 1.04 },
       uVignette: { value: 0.16 },
       uGradeTint: { value: new THREE.Color('#ffffff') },
+      uSaturation: { value: 0.92 },
       uUvScale: { value: new THREE.Vector2(1, 1) },
       uUvMax: { value: new THREE.Vector2(1, 1) },
     },
@@ -364,6 +366,7 @@ export function createPostProcessor(renderer) {
     exposure = 1.04,
     vignette = 0.16,
     gradeTint = '#ffffff',
+    saturation = 0.92,
   } = {}) {
     exposureVal = exposure;
     baseBloomStrength = bloomStrength;
@@ -372,6 +375,7 @@ export function createPostProcessor(renderer) {
     compositeMat.uniforms.uExposure.value = exposure;
     compositeMat.uniforms.uVignette.value = vignette;
     compositeMat.uniforms.uGradeTint.value.set(gradeTint);
+    compositeMat.uniforms.uSaturation.value = saturation;
   }
 
   // 分批预热单帧：只把当前可见子集渲染进真实场景离屏缓冲（与 render() 同目标、同线性输出空间、同无色调映射状态），

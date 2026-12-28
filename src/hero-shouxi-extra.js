@@ -18,6 +18,7 @@ import {
   getCachedTileRoofMat,
   pushBox,
   ringArea,
+  getCachedSnowRoofMat,
 } from './hero-helpers.js';
 import {
   getCrispTileRoofTexture,
@@ -578,7 +579,7 @@ export function buildShouxiAdmin005(bGroup, ring, obb, mats, darkPortalMat, ston
   const porchBrownMat = getCachedSolidMat('#b88458', 0.84);
   const whiteMullionMat = getCachedSolidMat('#f6f7fa', 0.36, 0.16);
   const huiwenMat = getCachedSolidMat('#e2dfd8', 0.86);
-  const roofDeckMat = getCachedSolidMat('#6e7276', 0.92);
+  const roofDeckMat = getCachedSnowRoofMat('#6e7276', 0.92);
   const apronMat = getCachedSolidMat('#c4c1ba', 0.90);
   const stepMat = getCachedSolidMat('#b0ada6', 0.88);
   const curtainMat = new THREE.MeshStandardMaterial({

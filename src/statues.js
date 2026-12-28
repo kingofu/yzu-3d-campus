@@ -7,6 +7,7 @@ import {
   getBronzeRoughnessMap,
   getBronzeTexture,
   getGraniteTexture,
+  getSignTexture,
   getStatuePlaqueTexture,
   getStoneTilePadTexture,
 } from './textures.js';
@@ -3105,4 +3106,338 @@ export function buildEternalSongMesh(item) {
   group.add(hitProxy);
 
   return { group, pickMesh: hitProxy, topY: 5.6, frontYaw: 0.0 };
+}
+
+// 扬子津校区《朗月湖书法雕塑》（对照 BV1q_1340 高精核查：黑色抛光花岗岩方墩 + 淡金铭文 + 4 段深古铜做旧抽象行草飘带造型；尺寸估算）
+export function buildYzjCalligraphySculptureMesh(item) {
+  const [sx, sz] = item.位置;
+  const group = new THREE.Group();
+  group.position.set(sx, 0.04, sz);
+  const frontYaw = -1.15; // 正面朝西偏南面向西岸环湖步道，正视碑文时背后为西南朗月湖、左后方隔西北湖湾见 008立学楼西翼
+  group.rotation.y = frontYaw;
+
+  const apronMat = new THREE.MeshStandardMaterial({ color: '#c2c4be', roughness: 0.88 });
+  const subStoneMat = new THREE.MeshStandardMaterial({ color: '#7a7d78', roughness: 0.82 });
+  const darkGraniteMat = makeMat('granite', 'black', { roughness: 0.24, metalness: 0.16 });
+  const bronzeRibbonMat = new THREE.MeshStandardMaterial({
+    color: '#9c8662',
+    roughness: 0.26,
+    metalness: 0.56,
+    emissive: '#342916',
+    emissiveIntensity: 0.32,
+  });
+
+  // 浅灰条石草坪承台与紧贴底座的薄倒角基石（加宽遮净周边草地微凸，错开高度防与选中光环共面）
+  const apron = new THREE.Mesh(new THREE.BoxGeometry(3.2, 0.12, 2.8), apronMat);
+  apron.position.y = 0.06;
+  apron.receiveShadow = true;
+  const subBase = new THREE.Mesh(new THREE.BoxGeometry(1.36, 0.16, 1.36), subStoneMat);
+  subBase.position.y = 0.18;
+  subBase.castShadow = true;
+  subBase.receiveShadow = true;
+  group.add(apron, subBase);
+
+  // 黑色抛光花岗岩方墩基座（1.14×0.78×1.14）+ 正面淡金捐赠铭文
+  const plinth = new THREE.Mesh(new THREE.BoxGeometry(1.14, 0.78, 1.14), darkGraniteMat);
+  plinth.position.y = 0.64;
+  plinth.castShadow = true;
+  plinth.receiveShadow = true;
+  const plaqueTex = getSignTexture('善  水', 'yzj_calligraphy_plaque');
+  const plaque = new THREE.Mesh(
+    new THREE.PlaneGeometry(0.98, 0.46),
+    new THREE.MeshStandardMaterial({
+      map: plaqueTex,
+      roughness: 0.30,
+      metalness: 0.12,
+      emissive: '#2c2210',
+      emissiveIntensity: 0.28,
+      polygonOffset: true,
+      polygonOffsetFactor: -2,
+    })
+  );
+  plaque.position.set(0, 0.65, 0.576);
+  group.add(plinth, plaque);
+
+  // 雕塑本体 4 段拓扑（基座顶 y=1.03，本体高约 1.98m，总高约 3.01m，尺寸估算）
+  // 1) 底层倾斜扁带椭圆环座
+  const baseRing = new THREE.Mesh(new THREE.TorusGeometry(0.42, 0.078, 12, 36), bronzeRibbonMat);
+  baseRing.scale.set(1.05, 0.58, 0.52);
+  baseRing.position.set(0.0, 1.18, 0.0);
+  baseRing.rotation.set(0.18, 0.15, -0.22);
+  baseRing.castShadow = true;
+  group.add(baseRing);
+
+  // 2) 中段扭转莫比乌斯草书回环 + 向右横扫
+  addSweptSteelBlade(
+    group,
+    [
+      [-0.24, 1.10, -0.08],
+      [-0.44, 1.60, 0.16],
+      [-0.14, 1.94, 0.12],
+      [0.16, 1.66, 0.02],
+      [0.46, 1.68, -0.02],
+    ],
+    0.11,
+    0.09,
+    0.34,
+    bronzeRibbonMat
+  );
+
+  // 3) 右侧双竖直平行圆顶短柱（平滑嵌合横弧）
+  for (const px of [0.16, 0.29]) {
+    const pillar = new THREE.Mesh(new THREE.CapsuleGeometry(0.044, 0.40, 8, 12), bronzeRibbonMat);
+    pillar.position.set(px, 1.88, 0.0);
+    pillar.castShadow = true;
+    group.add(pillar);
+  }
+
+  // 4) 高耸飞扬大弯钩/镰刀笔划 + 圆滑收笔端盖
+  addSweptSteelBlade(
+    group,
+    [
+      [0.46, 1.68, -0.02],
+      [0.58, 2.14, 0.02],
+      [0.36, 2.70, 0.04],
+      [-0.12, 2.98, 0.02],
+      [-0.46, 2.86, -0.02],
+    ],
+    0.09,
+    0.055,
+    0.34,
+    bronzeRibbonMat
+  );
+  const brushTip = new THREE.Mesh(new THREE.SphereGeometry(0.06, 10, 8), bronzeRibbonMat);
+  brushTip.scale.set(1.2, 0.9, 0.65);
+  brushTip.position.set(-0.46, 2.86, -0.02);
+  brushTip.castShadow = true;
+  group.add(brushTip);
+
+  const hitProxy = new THREE.Mesh(
+    new THREE.CylinderGeometry(1.6, 1.6, 3.2, 12),
+    new THREE.MeshBasicMaterial({ transparent: true, opacity: 0, depthWrite: false })
+  );
+  hitProxy.position.y = 1.6;
+  group.add(hitProxy);
+
+  return { group, pickMesh: hitProxy, topY: 3.1, frontYaw };
+}
+
+// 江阳路南校区《马克思恩格斯铜像》（019马院行政楼北庭院：花岗岩宽基座 + 一坐一立双人青铜雕像 + 混凝土紫藤花架，尺寸估算）
+export function buildJynMarxEngelsStatueMesh(item) {
+  const [sx, sz] = item.位置;
+  const group = new THREE.Group();
+  group.position.set(sx, 0, sz);
+  const frontYaw = ((item.朝向度 || 0) * Math.PI) / 180;
+  group.rotation.y = frontYaw;
+
+  const graniteMat = makeMat('granite', 'gray', { roughness: 0.42, metalness: 0.08 });
+  const darkGraniteMat = makeMat('granite', 'black', { roughness: 0.28, metalness: 0.14 });
+  const bronzeMat = new THREE.MeshStandardMaterial({ color: '#594a38', roughness: 0.56, metalness: 0.42 });
+  const scrollMat = new THREE.MeshStandardMaterial({ color: '#78654b', roughness: 0.44, metalness: 0.52 });
+  const concreteMat = new THREE.MeshStandardMaterial({ color: '#b4b2aa', roughness: 0.86 });
+  const vineMat = new THREE.MeshStandardMaterial({ color: '#3b6a38', roughness: 0.90 });
+
+  // 双级花岗岩台基 + 宽基座（3.6×1.6×1.8m，估算）
+  const step1 = new THREE.Mesh(new THREE.BoxGeometry(5.0, 0.24, 3.2), graniteMat);
+  step1.position.y = 0.12;
+  step1.receiveShadow = true;
+  const plinth = new THREE.Mesh(new THREE.BoxGeometry(3.6, 1.56, 1.8), darkGraniteMat);
+  plinth.position.y = 1.02;
+  plinth.castShadow = true;
+  plinth.receiveShadow = true;
+  const cap = new THREE.Mesh(new THREE.BoxGeometry(3.84, 0.16, 2.02), graniteMat);
+  cap.position.y = 1.86;
+  group.add(step1, plinth, cap);
+
+  const plaqueTex = getSignTexture('马克思 · 恩格斯', 'stone_black_horiz');
+  const plaque = new THREE.Mesh(
+    new THREE.PlaneGeometry(2.2, 0.52),
+    new THREE.MeshStandardMaterial({ map: plaqueTex, roughness: 0.34, polygonOffset: true, polygonOffsetFactor: -2 })
+  );
+  plaque.position.set(0, 1.02, 0.92);
+  group.add(plaque);
+
+  const addLimb = (p1, p2, r1, r2, mat) => {
+    const a = new THREE.Vector3(...p1);
+    const b = new THREE.Vector3(...p2);
+    const d = new THREE.Vector3().subVectors(b, a);
+    const len = d.length();
+    const cyl = new THREE.Mesh(new THREE.CylinderGeometry(r2, r1, len, 12), mat);
+    cyl.position.copy(a).addScaledVector(d, 0.5);
+    cyl.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), d.normalize());
+    group.add(cyl);
+    const j = new THREE.Mesh(new THREE.SphereGeometry(r2 * 1.06, 10, 8), mat);
+    j.position.copy(b);
+    group.add(j);
+  };
+
+  // 精细匀质青铜群像（颈部/翻领衔接，圆润雕琢须发，关节连贯持书持卷）
+  const baseTop = 1.94;
+  // 左侧：坐姿马克思
+  const chairBase = new THREE.Mesh(new THREE.BoxGeometry(0.98, 0.66, 0.78), bronzeMat);
+  chairBase.position.set(-0.76, baseTop + 0.33, -0.10);
+  const chairBack = new THREE.Mesh(new THREE.BoxGeometry(0.94, 0.96, 0.14), bronzeMat);
+  chairBack.position.set(-0.76, baseTop + 1.08, -0.44);
+  const chairCap = new THREE.Mesh(new THREE.BoxGeometry(0.98, 0.10, 0.18), bronzeMat);
+  chairCap.position.set(-0.76, baseTop + 1.56, -0.44);
+  const mCoatSkirt = new THREE.Mesh(new THREE.CylinderGeometry(0.36, 0.44, 0.56, 18), bronzeMat);
+  mCoatSkirt.scale.set(1.12, 1.0, 0.94);
+  mCoatSkirt.position.set(-0.76, baseTop + 0.80, -0.04);
+  const mChest = new THREE.Mesh(new THREE.CylinderGeometry(0.32, 0.36, 0.72, 18), bronzeMat);
+  mChest.scale.set(1.20, 1.0, 0.84);
+  mChest.position.set(-0.76, baseTop + 1.28, -0.06);
+  const mShoulders = new THREE.Mesh(new THREE.SphereGeometry(0.36, 18, 12), bronzeMat);
+  mShoulders.scale.set(1.30, 0.46, 0.78);
+  mShoulders.position.set(-0.76, baseTop + 1.60, -0.06);
+  const mCollar = new THREE.Mesh(new THREE.CylinderGeometry(0.17, 0.27, 0.16, 16), bronzeMat);
+  mCollar.position.set(-0.76, baseTop + 1.64, -0.04);
+  const mNeck = new THREE.Mesh(new THREE.CylinderGeometry(0.105, 0.125, 0.30, 14), bronzeMat);
+  mNeck.position.set(-0.76, baseTop + 1.82, -0.02);
+  const drapeShape = new THREE.Shape();
+  drapeShape.moveTo(-0.18, 0.92);
+  drapeShape.quadraticCurveTo(0.08, 0.88, 0.26, 0.84);
+  drapeShape.quadraticCurveTo(0.42, 0.80, 0.42, 0.68);
+  drapeShape.lineTo(0.40, 0.40);
+  drapeShape.lineTo(0.18, 0.40);
+  drapeShape.lineTo(-0.18, 0.54);
+  drapeShape.closePath();
+  const drapeGeo = new THREE.ExtrudeGeometry(drapeShape, {
+    depth: 0.54, bevelEnabled: true, bevelThickness: 0.06, bevelSize: 0.05, bevelSegments: 4,
+  });
+  drapeGeo.rotateY(-Math.PI * 0.5);
+  drapeGeo.translate(-0.76 + 0.27, baseTop, 0);
+  const mLapDrape = new THREE.Mesh(drapeGeo, bronzeMat);
+  group.add(mLapDrape);
+  // 大衣前摆两条柔和的大腿垂褶隆起，避免整块等宽平板（平滑胶囊体，无锐边）
+  for (const rx of [-0.17, 0.17]) {
+    const thighRidge = new THREE.Mesh(new THREE.CapsuleGeometry(0.10, 0.28, 8, 14), bronzeMat);
+    thighRidge.rotation.x = -0.12;
+    thighRidge.position.set(-0.76 + rx, baseTop + 0.63, 0.35);
+    group.add(thighRidge);
+  }
+  for (const sx of [-0.16, 0.16]) {
+    const shin = new THREE.Mesh(new THREE.CylinderGeometry(0.095, 0.082, 0.42, 14), bronzeMat);
+    shin.position.set(-0.76 + sx, baseTop + 0.27, 0.34);
+    const shoe = new THREE.Mesh(new THREE.BoxGeometry(0.16, 0.12, 0.28), bronzeMat);
+    shoe.position.set(-0.76 + sx, baseTop + 0.06, 0.44);
+    group.add(shin, shoe);
+  }
+  addLimb([-1.14, baseTop + 1.56, -0.04], [-1.16, baseTop + 1.24, 0.12], 0.10, 0.085, bronzeMat);
+  addLimb([-1.16, baseTop + 1.24, 0.12], [-0.92, baseTop + 1.04, 0.34], 0.085, 0.072, bronzeMat);
+  addLimb([-0.38, baseTop + 1.56, -0.04], [-0.36, baseTop + 1.24, 0.12], 0.10, 0.085, bronzeMat);
+  addLimb([-0.36, baseTop + 1.24, 0.12], [-0.60, baseTop + 1.04, 0.34], 0.085, 0.072, bronzeMat);
+  const mBook = new THREE.Mesh(new THREE.BoxGeometry(0.38, 0.07, 0.28), bronzeMat);
+  mBook.rotation.x = 0.28;
+  mBook.position.set(-0.76, baseTop + 1.01, 0.35);
+  const mHead = new THREE.Mesh(new THREE.SphereGeometry(0.195, 18, 16), bronzeMat);
+  mHead.scale.set(0.94, 1.08, 0.98);
+  mHead.position.set(-0.76, baseTop + 2.03, -0.01);
+  const mHairTop = new THREE.Mesh(new THREE.SphereGeometry(0.215, 16, 12), bronzeMat);
+  mHairTop.scale.set(1.06, 0.94, 1.08);
+  mHairTop.position.set(-0.76, baseTop + 2.06, -0.06);
+  const mBeardTop = new THREE.Mesh(new THREE.SphereGeometry(0.155, 14, 12), bronzeMat);
+  mBeardTop.scale.set(0.92, 1.12, 0.50);
+  mBeardTop.position.set(-0.76, baseTop + 1.88, 0.07);
+  const mBeardLow = new THREE.Mesh(new THREE.SphereGeometry(0.13, 14, 12), bronzeMat);
+  mBeardLow.scale.set(0.86, 1.10, 0.44);
+  mBeardLow.position.set(-0.76, baseTop + 1.76, 0.08);
+  group.add(chairBase, chairBack, chairCap, mCoatSkirt, mChest, mShoulders, mCollar, mNeck, mBook, mHead, mHairTop, mBeardTop, mBeardLow);
+
+  // 右侧：立姿恩格斯（挺拔长摆大衣、圆润胡须、左臂扶椅背、右臂曲肘紧握书卷）
+  for (const sx of [-0.15, 0.15]) {
+    addLimb([0.76 + sx, baseTop + 0.94, -0.02], [0.76 + sx, baseTop + 0.10, 0.02], 0.115, 0.095, bronzeMat);
+    const boot = new THREE.Mesh(new THREE.BoxGeometry(0.16, 0.12, 0.28), bronzeMat);
+    boot.position.set(0.76 + sx, baseTop + 0.06, 0.09);
+    group.add(boot);
+  }
+  const eCoatLower = new THREE.Mesh(new THREE.CylinderGeometry(0.30, 0.38, 0.92, 18), bronzeMat);
+  eCoatLower.scale.set(1.12, 1.0, 0.80);
+  eCoatLower.position.set(0.76, baseTop + 1.08, -0.02);
+  const eChest = new THREE.Mesh(new THREE.CylinderGeometry(0.34, 0.30, 0.82, 18), bronzeMat);
+  eChest.scale.set(1.20, 1.0, 0.82);
+  eChest.position.set(0.76, baseTop + 1.66, -0.02);
+  const eShoulders = new THREE.Mesh(new THREE.SphereGeometry(0.36, 18, 12), bronzeMat);
+  eShoulders.scale.set(1.28, 0.46, 0.78);
+  eShoulders.position.set(0.76, baseTop + 2.00, -0.02);
+  const eCollar = new THREE.Mesh(new THREE.CylinderGeometry(0.17, 0.26, 0.18, 16), bronzeMat);
+  eCollar.position.set(0.76, baseTop + 2.07, -0.01);
+  const eNeck = new THREE.Mesh(new THREE.CylinderGeometry(0.10, 0.12, 0.26, 14), bronzeMat);
+  eNeck.position.set(0.76, baseTop + 2.18, 0.0);
+  addLimb([0.42, baseTop + 1.97, -0.02], [0.14, baseTop + 1.72, -0.18], 0.10, 0.082, bronzeMat);
+  addLimb([0.14, baseTop + 1.72, -0.18], [-0.26, baseTop + 1.59, -0.40], 0.082, 0.070, bronzeMat);
+  addLimb([1.14, baseTop + 1.98, -0.02], [1.22, baseTop + 1.64, 0.06], 0.10, 0.082, bronzeMat);
+  addLimb([1.22, baseTop + 1.64, 0.06], [1.18, baseTop + 1.38, 0.28], 0.082, 0.070, bronzeMat);
+  const eScroll = new THREE.Mesh(new THREE.CylinderGeometry(0.052, 0.052, 0.56, 14), scrollMat);
+  eScroll.rotation.set(Math.PI * 0.44, 0, -0.26);
+  eScroll.position.set(1.22, baseTop + 1.36, 0.36);
+  const eHead = new THREE.Mesh(new THREE.SphereGeometry(0.19, 18, 16), bronzeMat);
+  eHead.scale.set(0.92, 1.08, 0.96);
+  eHead.position.set(0.76, baseTop + 2.37, 0.0);
+  const eHair = new THREE.Mesh(new THREE.SphereGeometry(0.194, 16, 12), bronzeMat);
+  eHair.scale.set(1.04, 0.84, 1.08);
+  eHair.position.set(0.76, baseTop + 2.46, -0.06);
+  const eBeardTop = new THREE.Mesh(new THREE.SphereGeometry(0.14, 14, 12), bronzeMat);
+  eBeardTop.scale.set(1.02, 1.06, 0.82);
+  eBeardTop.position.set(0.76, baseTop + 2.26, 0.09);
+  const eBeardLow = new THREE.Mesh(new THREE.SphereGeometry(0.11, 12, 10), bronzeMat);
+  eBeardLow.scale.set(0.95, 1.08, 0.72);
+  eBeardLow.position.set(0.76, baseTop + 2.16, 0.11);
+  group.add(eCoatLower, eChest, eShoulders, eCollar, eNeck, eScroll, eHead, eHair, eBeardTop, eBeardLow);
+  group.traverse((obj) => { if (obj.isMesh && obj.material === bronzeMat) obj.castShadow = true; });
+
+  // 后方镂空混凝土紫藤花架（圆润细碎叶片簇 + 叠加圆球淡紫紫藤花穗，关闭柱底重黑方块阴影）
+  for (const px of [-3.6, -1.2, 1.2, 3.6]) {
+    for (const pz of [-2.2, -4.0]) {
+      const col = new THREE.Mesh(new THREE.BoxGeometry(0.22, 3.05, 0.22), concreteMat);
+      col.position.set(px, 1.52, pz);
+      group.add(col);
+    }
+  }
+  for (const pz of [-2.2, -4.0]) {
+    const beam = new THREE.Mesh(new THREE.BoxGeometry(8.2, 0.20, 0.20), concreteMat);
+    beam.position.set(0, 3.08, pz);
+    group.add(beam);
+  }
+  for (let bx = -3.8; bx <= 3.8; bx += 0.65) {
+    const purlin = new THREE.Mesh(new THREE.BoxGeometry(0.10, 0.14, 2.5), concreteMat);
+    purlin.position.set(bx, 3.24, -3.1);
+    group.add(purlin);
+  }
+  for (const lz of [-3.6, -3.1, -2.6]) {
+    const slat = new THREE.Mesh(new THREE.BoxGeometry(8.2, 0.08, 0.08), concreteMat);
+    slat.position.set(0, 3.32, lz);
+    group.add(slat);
+  }
+  const leafLightMat = new THREE.MeshStandardMaterial({ color: '#588c48', roughness: 0.90 });
+  const leafDeepMat = new THREE.MeshStandardMaterial({ color: '#2e592d', roughness: 0.92 });
+  const wisteriaMat = new THREE.MeshStandardMaterial({ color: '#a584c4', roughness: 0.78, emissive: '#382246', emissiveIntensity: 0.22 });
+  const wisteriaLightMat = new THREE.MeshStandardMaterial({ color: '#c4a6df', roughness: 0.76, emissive: '#3a264d', emissiveIntensity: 0.18 });
+  for (let li = 0; li < 90; li += 1) {
+    const vx = -3.85 + (li % 15) * 0.55 + ((li * 17) % 5 - 2) * 0.08;
+    const vz = -2.26 - Math.floor(li / 15) * 0.35 + ((li * 11) % 3 - 1) * 0.08;
+    const lf = new THREE.Mesh(new THREE.SphereGeometry(0.13 + (li % 4) * 0.025, 7, 6), li % 3 === 0 ? leafDeepMat : (li % 2 === 0 ? vineMat : leafLightMat));
+    lf.scale.set(1.35, 0.50, 1.15);
+    lf.position.set(vx, 3.34 + (li % 3) * 0.055, vz);
+    group.add(lf);
+  }
+  for (let fi = 0; fi < 14; fi += 1) {
+    const fx = -3.65 + fi * 0.56;
+    const fz = -2.38 - (fi % 3) * 0.52;
+    for (let bi = 0; bi < 5; bi += 1) {
+      const r = 0.098 - bi * 0.015;
+      const bead = new THREE.Mesh(new THREE.SphereGeometry(r, 8, 6), bi % 2 === 0 ? wisteriaMat : wisteriaLightMat);
+      bead.scale.set(1.0, 1.35, 1.0);
+      bead.position.set(fx + (bi % 2) * 0.02, 3.12 - bi * 0.165, fz);
+      group.add(bead);
+    }
+  }
+
+  const hitProxy = new THREE.Mesh(
+    new THREE.BoxGeometry(4.6, 4.6, 3.0),
+    new THREE.MeshBasicMaterial({ transparent: true, opacity: 0, depthWrite: false })
+  );
+  hitProxy.position.y = 2.3;
+  group.add(hitProxy);
+
+  return { group, pickMesh: hitProxy, topY: 4.8, frontYaw };
 }

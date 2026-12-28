@@ -458,7 +458,8 @@ export async function createCampusEBikes({ parentGroup, data, bounds, life, pick
   // --- 生成停放与 NPC 骑行电瓶车 ---
   const parkedSpots = [];
   const tryAddParked = (tx, tz, look, yaw = 0) => {
-    const [sx, sz] = findSafeSpot(tx, tz, 1.0, false);
+    // 避让建筑外挑门廊与台阶（约 3.5–4.0m），防止路侧停放电瓶车压入台阶踏面
+    const [sx, sz] = isWalkable(tx, tz, 4.2, false) ? [tx, tz] : findSafeSpot(tx, tz, 4.0, false);
     if (parkedSpots.some((p) => Math.hypot(p.x - sx, p.z - sz) < 3.6)) return null;
     const gy = getGroundY(sx, sz);
     const model = buildScooterModel(look, false);

@@ -22,6 +22,7 @@ import {
   getCachedSolidMat,
   getCachedTileRoofMat,
   pushBox,
+  getCachedSnowRoofMat,
 } from './hero-helpers.js';
 
 // OBB 局部坐标方向对齐助手：组 rotation.y = -obb.angle
@@ -778,7 +779,7 @@ export function buildHehuachiTransportOffice(bGroup, ring, obb, mats, darkPortal
   // 西北角天蓝单坡雨棚车棚（对照 BV1ws_0041 航拍，尺寸估算）
   if (westWall) {
     const cg = makeEdgeGroup(westWall);
-    const blueCanopyMat = getCachedSolidMat('#3d9be0', 0.48, 0.16);
+    const blueCanopyMat = getCachedSnowRoofMat('#3d9be0', 0.48, 0.16);
     const postMat = getCachedSolidMat('#d2d8de', 0.42, 0.24);
     const cRoof = new THREE.Mesh(new THREE.BoxGeometry(5.6, 0.14, 3.6), blueCanopyMat);
     cRoof.position.set(-westWall.len * 0.26, 2.95, 1.85);

@@ -13,6 +13,7 @@ import {
   createPolygonHipRoof,
   createSignMesh,
   findWallEdgeFacing,
+  getCachedSnowRoofMat,
   getCachedSolidMat,
   getCachedTileRoofMat,
   pushBox,
@@ -100,7 +101,7 @@ export function buildWenhuiluKindergarten005(bGroup, ring, obb, mats, darkPortal
   const turfMat = getCachedSolidMat('#3f9b3a', 0.90);
   const whiteMat = getCachedSolidMat('#f2f3ef', 0.72);
   const darkPlinthMat = getCachedSolidMat('#5e6266', 0.88);
-  const roofCapMat = getCachedSolidMat('#d6d4cc', 0.84);
+  const roofCapMat = getCachedSnowRoofMat('#d6d4cc', 0.84);
 
   const part = createExtrudedPart(ring, null, plinthH, totalH, { ...mats, wallMat: creamWall, roofCapMat, plinthMat: darkPlinthMat });
   bGroup.add(part.plinthMesh, part.bodyMesh);
@@ -335,7 +336,7 @@ export function buildWenhuiluPlantProt010(bGroup, ring, obb, mats, darkPortalMat
   const creamWall = cloneFacadeMat(mats.wallMat, '#ece4d0', { cellWidth: 2.3, coolRatio: 0.22 });
   const creamSolidMat = getCachedSolidMat('#ece4d0', 0.78);
   const plinthStoneMat = getCachedSolidMat('#8c9094', 0.88);
-  const roofCapMat = getCachedSolidMat('#6c7278', 0.86);
+  const roofCapMat = getCachedSnowRoofMat('#6c7278', 0.86);
   const darkGreyTileMat = getCachedTileRoofMat('#3e464e', roofPbr);
   const mullionMat = getCachedSolidMat('#464e54', 0.62, 0.28);
   const brassMat = getCachedSolidMat('#c89c46', 0.30, 0.76);
@@ -521,7 +522,7 @@ export function buildWenhuiluTestingCenter025(bGroup, ring, obb, mats, darkPorta
   const whiteWall = cloneFacadeMat(mats.wallMat, '#eceee9', { cellWidth: 2.3, coolRatio: 0.38 });
   const whiteMat = getCachedSolidMat('#f2f3f0', 0.72);
   const pinkBeigeBandMat = getCachedSolidMat('#cfb0a2', 0.76);
-  const brownTileMat = getCachedSolidMat('#9e745c', 0.78);
+  const brownTileMat = getCachedSnowRoofMat('#9e745c', 0.78);
 
   const part = createExtrudedPart(ring, null, plinthH, totalH, { ...mats, wallMat: whiteWall });
   bGroup.add(part.plinthMesh, part.bodyMesh);
@@ -908,7 +909,7 @@ export function buildWenhuiluDormCluster(bGroup, ring, obb, mats, darkPortalMat,
   const redEaveMat = getCachedTileRoofMat('#a6503c', roofPbr);
   const blueCyanRoofMat = getCachedTileRoofMat('#4d7482', roofPbr);
   const darkGreyRoofMat = getCachedTileRoofMat('#50565c', roofPbr);
-  const darkFlatCapMat = getCachedSolidMat('#525860', 0.86);
+  const darkFlatCapMat = getCachedSnowRoofMat('#525860', 0.86);
   const blueBoardMat = getCachedSolidMat('#2c66a8', 0.62);
 
   const part = createExtrudedPart(ring, null, plinthH, totalH, {
@@ -1223,7 +1224,7 @@ export function buildWenhuiluMinorLab(bGroup, ring, obb, mats, darkPortalMat, ro
     // 对照 BV18_0248/0254/0306：与 029 平行的 5F 纯白长条实验楼 + 深灰平屋顶 + 西端凸起 6F 电梯塔
     const whiteWall = cloneFacadeMat(mats.wallMat, '#f2f3f0', { cellWidth: 2.3, coolRatio: 0.42 });
     const trimMat = getCachedSolidMat('#eceee9', 0.74);
-    const roofCapMat = getCachedSolidMat('#565c62', 0.86);
+    const roofCapMat = getCachedSnowRoofMat('#565c62', 0.86);
     const totalH = 17.8;
     const part = createExtrudedPart(ring, null, 0.75, totalH, { ...mats, wallMat: whiteWall, roofCapMat });
     bGroup.add(part.plinthMesh, part.bodyMesh);
@@ -1268,7 +1269,7 @@ export function buildWenhuiluMinorLab(bGroup, ring, obb, mats, darkPortalMat, ro
   if (bName.includes('038P2')) {
     // 2.5D 底图：2F 浅灰墙 + 亮蓝坡顶动物房
     const greyWall = cloneFacadeMat(mats.wallMat, '#dcdfe0', { cellWidth: 2.4, coolRatio: 0.35 });
-    const blueRoofMat = getCachedSolidMat('#2e6ca8', 0.48, 0.28);
+    const blueRoofMat = getCachedSnowRoofMat('#2e6ca8', 0.48, 0.28);
     const totalH = 7.2;
     const part = createExtrudedPart(ring, null, 0.55, totalH, { ...mats, wallMat: greyWall });
     bGroup.add(part.plinthMesh, part.bodyMesh);
@@ -1291,7 +1292,7 @@ export function buildWenhuiluMinorLab(bGroup, ring, obb, mats, darkPortalMat, ro
   }
   // 植保楼东实验室：同 010 水刷石 3F 平顶
   const washedWall = cloneFacadeMat(mats.wallMat, '#b5b9b4', { cellWidth: 2.3, coolRatio: 0.30 });
-  const roofMat = getCachedSolidMat('#8e9294', 0.88);
+  const roofMat = getCachedSnowRoofMat('#8e9294', 0.88);
   const totalH = 11.4;
   const part = createExtrudedPart(ring, null, 0.75, totalH, { ...mats, wallMat: washedWall, roofCapMat: roofMat });
   bGroup.add(part.plinthMesh, part.bodyMesh);

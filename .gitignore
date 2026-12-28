@@ -338,3 +338,10 @@ campuses/**/*.webp
 
 # 2026-12-26 新增引用图放行
 !campuses/wenhuilu/assets/官方360全景参考/31_文汇路校区南门_360.jpg
+
+# 开发工具与街景下载报告（不提交）
+/tools/
+/campuses/*/assets/百度街景参考/
+
+# 2026-12-28 新增引用图放行
+!campuses/yangzijin/assets/补充实拍/P0_008立学楼_湖畔书法雕塑_BV1q_1340.jpg

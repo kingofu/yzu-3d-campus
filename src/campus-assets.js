@@ -852,7 +852,7 @@ export async function createCampusAssets({ campus, data, bounds, life, pickables
   let bestNearScore = Infinity;
   for (const c of nearCandidates) {
     if (c.__used) continue;
-    if (!ctx.openGround(c.x, c.z, { roadPad: 2.6, wallPad: 2.4, waterPad: 1.6 })) continue;
+    if (!ctx.openGround(c.x, c.z, { roadPad: 2.6, wallPad: 3.0, waterPad: 1.6 })) continue;
     if (ctx.roadClearance(c.x, c.z) <= 2.2) continue;
     if (!placer.isFree(c.x, c.z, 2.6)) continue;
     const d = nearestPropDist(c);
@@ -880,7 +880,7 @@ export async function createCampusAssets({ campus, data, bounds, life, pickables
   // 远景电瓶车：按目标数成排（每排 ≤4 辆、间距 0.88m；文汇路/扬子津各 2 排）
   const farPref = pools.building.filter((c) => /公寓|宿舍|教学|食堂|活动/.test(c.label || ''));
   const farPool = shuffle([...farPref, ...pools.building.filter((c) => !farPref.includes(c))], rng);
-  function tryFarRow(k, rowCenters, minRowSep) {
+  function tryFarRow(k, rowCenters, minRowSep, wallPad = 3.0) {
     for (const base of farPool) {
       if (base.__used) continue;
       if (Math.hypot(base.x - nearSpot.x, base.z - nearSpot.z) < 11) continue;
@@ -894,7 +894,7 @@ export async function createCampusAssets({ campus, data, bounds, life, pickables
         const z = base.z + sideZ * off;
         if (Math.hypot(x - nearSpot.x, z - nearSpot.z) < 3.2) continue;
         if (!placer.isFree(x, z, 0.72)) continue;
-        if (!ctx.openGround(x, z, { roadPad: 1.5, wallPad: 1.3, waterPad: 1.2 })) continue;
+        if (!ctx.openGround(x, z, { roadPad: 1.5, wallPad, waterPad: 1.2 })) continue;
         slots.push({ x, z });
       }
       if (slots.length < k) continue;
@@ -910,9 +910,13 @@ export async function createCampusAssets({ campus, data, bounds, life, pickables
   let farRemaining = farTarget;
   while (farRemaining > 0) {
     const want = Math.min(perRow, farRemaining);
-    let row = tryFarRow(want, rowCenters, 18) || tryFarRow(want, rowCenters, 11);
-    if (!row && want > 3) row = tryFarRow(3, rowCenters, 11);
-    if (!row && want > 2) row = tryFarRow(2, rowCenters, 11);
+    let row = null;
+    for (const wp of [3.0, 2.2]) {
+      row = tryFarRow(want, rowCenters, 18, wp) || tryFarRow(want, rowCenters, 11, wp);
+      if (!row && want > 3) row = tryFarRow(3, rowCenters, 11, wp);
+      if (!row && want > 2) row = tryFarRow(2, rowCenters, 11, wp);
+      if (row) break;
+    }
     if (!row) break;
     rowCenters.push({ x: row.cx, z: row.cz });
     for (const s of row.slots) {

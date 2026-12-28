@@ -32,6 +32,7 @@ import {
   pushBox,
   shapeFromRing,
   getCachedSolidMat,
+  getCachedSnowRoofMat,
 } from './hero-helpers.js';
 
 function makeBrickRedRoofMat(roofPbr, color = '#b84838') {
@@ -777,7 +778,7 @@ export function buildHehuachiYifuLibrary(bGroup, ring, mats, darkPortalMat, roof
     map: getSmoothPanelTexture('#c2c7ce', '#9da4ad', { cols: 5, rows: 5 }),
     roughness: 0.84,
   });
-  const flatRoofDarkMat = getCachedSolidMat('#686c70', 0.88);
+  const flatRoofDarkMat = getCachedSnowRoofMat('#686c70', 0.88);
   const tealGlassMat = new THREE.MeshStandardMaterial({
     map: getReflectiveTealCurtainTexture('#2aa2a8'),
     emissive: '#10585c',
@@ -1315,11 +1316,11 @@ export function buildHehuachiActivityCenter(bGroup, ring, mats, darkPortalMat, r
     emissiveIntensity: mats.wallMat.emissiveIntensity,
     roughnessMap: cleanFac.roughnessMap,
     roughness: 1.0,
-    bumpMap: cleanFac.bumpMap,
-    bumpScale: 0.08,
+    normalMap: cleanFac.normalMap,
+    normalScale: new THREE.Vector2(0.9, 0.9),
     color: '#eff2ef',
     metalness: 0.04,
-    envMapIntensity: 1.2,
+    envMapIntensity: 1.4,
   }), 2.6, 0.66, { interiorMapping: true, cellWidth: 2.2, coolRatio: 0.42 });
   const trimWhiteMat = getCachedSolidMat('#eceee9', 0.68, 0.04);
   const darkFlatRoofMat = applyRoofSnow(getCachedSolidMat('#34393e', 0.90, 0.04), { minUp: 0.55, maxUp: 0.85, strength: 0.92 });

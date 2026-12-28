@@ -5,10 +5,36 @@ import { ringBounds } from './data.js';
 import { mergeGeometries } from '../vendor/utils/BufferGeometryUtils.js';
 
 const sharedSolidMatCache = new Map();
+const sharedSnowRoofMatCache = new Map();
 const sharedTileRoofMatCache = new Map();
 
 // 全局屋顶积雪进度 uniform（冬季设为 0.92，其余季节 0.0；共享引用实现 0ms 无重编译切换）
 export const GLOBAL_SNOW_UNIFORM = { value: 0.0 };
+// 全局建筑/校门招牌夜间自发光强度 uniform（白天 0.0，暮色/凌晨自动点亮，避免暗夜招牌死黑）
+export const GLOBAL_SIGN_NIGHT_UNIFORM = { value: 0.0 };
+
+export function applySignNightGlow(material, boost = 0.58) {
+  material.customProgramCacheKey = () => 'yzu_sign_night_v1';
+  material.onBeforeCompile = (shader) => {
+    shader.uniforms.uSignNightGlow = GLOBAL_SIGN_NIGHT_UNIFORM;
+    shader.uniforms.uSignBoost = { value: boost };
+    shader.fragmentShader = shader.fragmentShader
+      .replace(
+        '#include <common>',
+        `#include <common>
+        uniform float uSignNightGlow;
+        uniform float uSignBoost;`
+      )
+      .replace(
+        '#include <emissivemap_fragment>',
+        `#include <emissivemap_fragment>
+        if (uSignNightGlow > 0.01) {
+          totalEmissiveRadiance += diffuseColor.rgb * (uSignNightGlow * uSignBoost);
+        }`
+      );
+  };
+  return material;
+}
 
 // 为屋顶、檐口、女儿墙等朝上表面注入基于法线的自然积雪（dot(worldNormal, up)）
 // 注意：仅用于未挂载 applyGroundContactAO 的材质，避免覆盖 onBeforeCompile 钩子
@@ -74,6 +100,17 @@ export function getCachedSolidMat(color, roughness = 0.78, metalness = 0.04, env
     sharedSolidMatCache.set(key, mat);
   }
   return sharedSolidMatCache.get(key);
+}
+
+// 共享覆雪屋顶纯色材质池（与墙体 getCachedSolidMat 隔离，避免墙面误挂积雪）
+export function getCachedSnowRoofMat(color, roughness = 0.88, metalness = 0.04, { minUp = 0.48, maxUp = 0.84, strength = 0.92 } = {}) {
+  const key = `${color}|${roughness}|${metalness}|${minUp}|${maxUp}|${strength}`;
+  if (!sharedSnowRoofMatCache.has(key)) {
+    const mat = applyRoofSnow(new THREE.MeshStandardMaterial({ color, roughness, metalness }), { minUp, maxUp, strength });
+    mat.userData.shared = true;
+    sharedSnowRoofMatCache.set(key, mat);
+  }
+  return sharedSnowRoofMatCache.get(key);
 }
 
 export function getCachedTileRoofMat(colorHex, roofPbr) {
@@ -775,14 +812,18 @@ export function addUvBox(parent, cx, cz, w, d, y0, h, wallMat, roofMat, plinthMa
 // 透明或实底建筑题字/校徽牌匾平面
 export function createSignMesh(text, style, width, height, { transparent = true, doubleSide = false } = {}) {
   const tex = getSignTexture(text, style);
-  const mat = new THREE.MeshStandardMaterial({
+  const isBrightGold = style === 'yzj_gold_header' || style === 'transparent_gold_vert';
+  const isBrightRedRoof = style === 'jyb_roof_red';
+  const mat = applySignNightGlow(new THREE.MeshStandardMaterial({
     map: tex,
     transparent,
     alphaTest: transparent ? 0.08 : 0,
-    roughness: 0.28,
-    metalness: style.includes('gold') ? 0.42 : 0.12,
+    roughness: isBrightGold ? 0.30 : 0.28,
+    metalness: isBrightGold ? 0.12 : (style.includes('gold') ? 0.42 : 0.12),
+    emissive: isBrightGold ? '#9a7420' : (isBrightRedRoof ? '#a81814' : '#000000'),
+    emissiveIntensity: isBrightGold ? 0.72 : (isBrightRedRoof ? 0.32 : 0),
     side: doubleSide ? THREE.DoubleSide : THREE.FrontSide,
-  });
+  }), isBrightGold ? 0.45 : (isBrightRedRoof ? 0.58 : 0.62));
   return new THREE.Mesh(new THREE.PlaneGeometry(width, height), mat);
 }
 

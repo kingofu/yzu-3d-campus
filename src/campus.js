@@ -7,6 +7,7 @@ import { createCampusLife } from './life.js';
 import { mergeStaticMeshes } from './static-merge.js';
 import { createCampusAssets } from './campus-assets.js';
 import { yieldFrame } from './frame-yield.js';
+import { GLOBAL_SIGN_NIGHT_UNIFORM } from './hero-helpers.js';
 
 function drawPill(ctx, x, y, w, h, r) {
   ctx.beginPath();
@@ -25,45 +26,49 @@ function drawPill(ctx, x, y, w, h, r) {
 // 创建清爽精致的胶囊铭牌（自适应长建筑名留白，避免首尾汉字贴边裁切）
 function createPillLabel(text, accentColor, position, priority = 2) {
   const canvas = document.createElement('canvas');
-  canvas.width = 448;
-  canvas.height = 84;
+  canvas.width = 512;
+  canvas.height = 96;
   const ctx = canvas.getContext('2d');
 
-  ctx.fillStyle = 'rgba(20, 31, 38, 0.78)';
-  drawPill(ctx, 10, 12, 428, 60, 30);
+  ctx.fillStyle = 'rgba(12, 22, 30, 0.92)';
+  drawPill(ctx, 10, 12, 492, 72, 36);
   ctx.fill();
-  ctx.strokeStyle = 'rgba(255, 255, 255, 0.28)';
-  ctx.lineWidth = 2.5;
+  ctx.strokeStyle = 'rgba(255, 255, 255, 0.42)';
+  ctx.lineWidth = 3;
   ctx.stroke();
 
   // 左侧分类小圆点
   ctx.fillStyle = accentColor;
   ctx.beginPath();
-  ctx.arc(44, 42, 9.5, 0, Math.PI * 2);
+  ctx.arc(48, 48, 11, 0, Math.PI * 2);
   ctx.fill();
 
-  const fontSize = text.length >= 10 ? 25 : text.length >= 8 ? 27 : 29;
+  const fontSize = text.length >= 10 ? 29 : text.length >= 8 ? 31 : 34;
   ctx.font = `600 ${fontSize}px "Microsoft YaHei", "PingFang SC", sans-serif`;
-  ctx.fillStyle = '#f6faf8';
+  ctx.fillStyle = '#ffffff';
   ctx.textAlign = 'center';
   ctx.textBaseline = 'middle';
-  ctx.fillText(text, 236, 43, 340);
+  ctx.fillText(text, 270, 49, 396);
 
   const texture = new THREE.CanvasTexture(canvas);
   texture.colorSpace = THREE.SRGBColorSpace;
+  texture.anisotropy = 4;
   const material = new THREE.SpriteMaterial({
     map: texture,
     transparent: true,
-    depthTest: true,
+    depthTest: false,
     depthWrite: false,
   });
   const sprite = new THREE.Sprite(material);
-  // 估算：标签牌宽度约 17–28 米，依字数平滑扩展。
-  const baseWidth = Math.max(17.5, Math.min(29, text.length * 2.5 + 10.5));
-  sprite.scale.set(baseWidth, baseWidth * (84 / 448), 1);
+  // 估算：标签牌宽度约 17.5–28 米，依字数平滑扩展。
+  const baseWidth = Math.max(17.5, Math.min(28, text.length * 2.4 + 10.2));
+  const baseHeight = baseWidth * (96 / 512);
+  sprite.scale.set(baseWidth, baseHeight, 1);
   sprite.position.copy(position);
-  sprite.renderOrder = 15;
+  sprite.renderOrder = 220;
   sprite.userData.priority = priority;
+  sprite.userData.baseWidth = baseWidth;
+  sprite.userData.baseHeight = baseHeight;
   return sprite;
 }
 
@@ -123,11 +128,12 @@ export async function createCampus(scene, data, bounds, onProgress = null, optio
     if (!meta || !meta.name || addedNames.has(meta.name) || !meta.major) continue;
     addedNames.add(meta.name);
     const catInfo = CATEGORY_META[meta.category] || { color: '#4c8f83' };
+    const isWater = meta.kind === 'water' || /水系|池水|湖区/.test(meta.name);
     const label = createPillLabel(
       meta.name,
       catInfo.color,
       new THREE.Vector3(meta.center.x, meta.topY + 2.5, meta.center.z),
-      1
+      isWater ? 2 : 1
     );
     labelGroup.add(label);
     labels.push(label);
@@ -155,9 +161,10 @@ export async function createCampus(scene, data, bounds, onProgress = null, optio
       const litFactor = mat.userData?.isDormLit ? factor.dormRatio : factor.facadeRatio;
       mat.emissiveIntensity = preset.windowEmissive * (presetKey === 'dusk' ? litFactor : 1);
     }
-    const nightEmissive = (presetKey === 'dusk' ? 3.2 : (presetKey === 'apocalypse' || presetKey === 'dawn') ? 2.5 : 0.02) * (active ? factor.windowRatio : 1);
-    const haloOpacity = (presetKey === 'dusk' ? 0.42 : (presetKey === 'apocalypse' || presetKey === 'dawn') ? 0.48 : 0) * (active ? factor.windowRatio : 1);
-    const pointIntensity = (presetKey === 'dusk' ? 3.2 : (presetKey === 'apocalypse' || presetKey === 'dawn') ? 2.8 : 0) * (active ? factor.pointRatio : 1);
+    const nightEmissive = (presetKey === 'dusk' ? 3.0 : (presetKey === 'apocalypse' || presetKey === 'dawn') ? 2.4 : 0.02) * (active ? factor.windowRatio : 1);
+    const haloOpacity = (presetKey === 'dusk' ? 0.26 : (presetKey === 'apocalypse' || presetKey === 'dawn') ? 0.30 : 0) * (active ? factor.windowRatio : 1);
+    const pointIntensity = (presetKey === 'dusk' ? 1.45 : (presetKey === 'apocalypse' || presetKey === 'dawn') ? 1.25 : 0) * (active ? factor.pointRatio : 1);
+    GLOBAL_SIGN_NIGHT_UNIFORM.value = presetKey === 'dusk' ? 0.56 : (presetKey === 'dawn' || presetKey === 'apocalypse') ? 0.66 : 0.0;
     for (const mat of nightLightMats || []) mat.emissiveIntensity = nightEmissive;
     for (const mat of nightLightHalos || []) mat.opacity = haloOpacity;
     for (const pl of nightPointLights || []) pl.intensity = pointIntensity;
@@ -212,23 +219,53 @@ export async function createCampus(scene, data, bounds, onProgress = null, optio
     env.update(elapsed, playerPos || camera?.position || null, dt);
     life.update(dt, elapsed, playerPos, camera?.position || null);
     assets.update(elapsed, camera, dt);
-    // 人视漫步与战斗模式下自动隐藏空中 3D 悬浮铭牌，保持画面纯净不遮挡雕像与建筑；鸟瞰模式正常显示
+    // 人视漫步与战斗模式下自动隐藏空中 3D 悬浮铭牌，保持画面纯净不遮挡雕像与建筑；鸟瞰模式启用屏幕空间防重叠与边距裁剪
     labelGroup.visible = labelsEnabled && !isFirstPerson;
     if (labelGroup.visible && camera) {
+      const tanHalfFov = Math.tan(((camera.fov || 45) * Math.PI) / 360);
+      const aspect = camera.aspect || 1.6;
+      const proj = new THREE.Vector3();
+      const candidates = [];
       for (const sp of labels) {
+        sp.visible = false;
         const dist = camera.position.distanceTo(sp.position);
-        const maxDist = sp.userData.priority === 1 ? 1150 : 340;
-        const minDist = 20;
-        const visible = dist < maxDist && dist > minDist;
-        sp.visible = visible;
-        if (visible) {
-          const fadeStart = maxDist * 0.72;
-          const farAlpha = dist > fadeStart
-            ? Math.max(0, 1 - (dist - fadeStart) / (maxDist - fadeStart))
-            : 0.94;
-          const nearAlpha = dist < 38 ? Math.max(0, (dist - minDist) / (38 - minDist)) : 1.0;
-          sp.material.opacity = farAlpha * nearAlpha;
+        const maxDist = sp.userData.priority === 1 ? 1280 : 380;
+        const minDist = 24;
+        if (dist >= maxDist || dist <= minDist) continue;
+        // 近景防过大 + 远景高空鸟瞰温和放大，保证全景与近景均清晰可读
+        const distScale = dist < 115
+          ? Math.max(0.42, dist / 115)
+          : (dist > 340 ? Math.min(2.2, dist / 340) : 1.0);
+        const w = (sp.userData.baseWidth || 20) * distScale;
+        const h = (sp.userData.baseHeight || 3.8) * distScale;
+        sp.scale.set(w, h, 1);
+        proj.copy(sp.position).project(camera);
+        if (proj.z < -1 || proj.z > 1) continue;
+        const halfH = (h * 0.5) / (dist * tanHalfFov);
+        const halfW = (w * 0.5) / (dist * tanHalfFov * aspect);
+        // 避让屏幕左右边缘与顶部/底部 HUD 工具栏，防止胶囊被截断
+        if (proj.x - halfW < -0.92 || proj.x + halfW > 0.92 || proj.y - halfH < -0.76 || proj.y + halfH > 0.86) continue;
+        candidates.push({ sp, dist, maxDist, minDist, prio: sp.userData.priority || 1, x0: proj.x - halfW - 0.018, x1: proj.x + halfW + 0.018, y0: proj.y - halfH - 0.016, y1: proj.y + halfH + 0.016 });
+      }
+      candidates.sort((a, b) => (a.prio - b.prio) || (a.dist - b.dist));
+      const accepted = [];
+      const camH = camera.position.y || 0;
+      const MAX_LABELS = camH > 260 ? 10 : 12;
+      for (const c of candidates) {
+        if (accepted.length >= MAX_LABELS) break;
+        let hit = false;
+        for (const a of accepted) {
+          if (c.x0 < a.x1 && c.x1 > a.x0 && c.y0 < a.y1 && c.y1 > a.y0) { hit = true; break; }
         }
+        if (hit) continue;
+        accepted.push(c);
+        c.sp.visible = true;
+        const fadeStart = c.maxDist * 0.72;
+        const farAlpha = c.dist > fadeStart
+          ? Math.max(0, 1 - (c.dist - fadeStart) / (c.maxDist - fadeStart))
+          : 0.96;
+        const nearAlpha = c.dist < 42 ? Math.max(0, (c.dist - c.minDist) / (42 - c.minDist)) : 1.0;
+        c.sp.material.opacity = farAlpha * nearAlpha;
       }
     }
   }

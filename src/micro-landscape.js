@@ -124,7 +124,13 @@ export function addCampusMicroLandscape(parentGroup, data, junctions, isStreetPr
     const rad = (jp.r || 4.5) + 2.1;
     const sx = jp.x + Math.cos(ang) * rad;
     const sz = jp.z + Math.sin(ang) * rad;
-    if (!isStreetPropClear(sx, sz, 1.8) || pointNearAnyRoad(sx, sz, roads, 0.7) || nearTree(sx, sz, 2.8) || nearPlaced(sx, sz, 22)) continue;
+    if (
+      !isStreetPropClear(sx, sz, 1.8)
+      || pointNearAnyRoad(sx, sz, roads, 0.7)
+      || nearTree(sx, sz, 2.8)
+      || nearPlaced(sx, sz, 22)
+      || (data.校门 || []).some((g) => g.位置 && Math.hypot(sx - g.位置[0], sz - g.位置[1]) < 24)
+    ) continue;
 
     // 牌面朝向路口中心，行人走到路口抬头即见
     const yaw = Math.atan2(jp.x - sx, jp.z - sz);
@@ -248,7 +254,7 @@ export function addCampusMicroLandscape(parentGroup, data, junctions, isStreetPr
 
   // 校门左右两侧对称迎宾花箱与石球（避让正中车行与人行通道 >= 5.8m）
   for (const gate of data.校门 || []) {
-    if (!gate.位置) continue;
+    if (!gate.位置 || gate.门房样式 === 'yzj_sw_brick') continue;
     const [gx, gz] = gate.位置;
     const rad = (-(gate.朝向度 || 0) * Math.PI) / 180;
     const rightX = Math.cos(rad);
@@ -393,10 +399,12 @@ export function addCampusMicroLandscape(parentGroup, data, junctions, isStreetPr
       const px = wx + (vx / vl) * 7.8;
       const pz = wz + (vz / vl) * 7.8;
       if (
-        !isStreetPropClear(px, pz, 5.2)
+        (data.元信息?.校区id === 'yangzijin' && px > -360 && px < -80 && pz > 345 && pz < 475)
+        || !isStreetPropClear(px, pz, 5.2)
         || pointNearAnyRoad(px, pz, roads, 4.4)
         || nearTree(px, pz, 6.4)
         || nearPlaced(px, pz, 50)
+        || (data.地标 || []).some((lm) => lm.位置 && Math.hypot(px - lm.位置[0], pz - lm.位置[1]) < 20)
       ) continue;
 
       const yaw = Math.atan2(-vx, -vz);
