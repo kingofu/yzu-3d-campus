@@ -95,18 +95,6 @@ https://github.com/kayquer/kit-props-brasil-lowpoly （许可：CC0 1.0，仓库
 
 - **扬州实时天气**：由 [Open-Meteo](https://open-meteo.com/) 免费天气 API 提供（`api.open-meteo.com`，无需 API Key），实时天气数据结构基于 WMO 天气码；Open-Meteo 数据采用 **CC BY 4.0** 许可，本项目在天气选项与相关文档中注明来源「扬州实时天气 · Open-Meteo」。仅发送扬州坐标（32.393°N, 119.413°E）请求，不上传任何用户数据；请求失败/离线时自动回退本地缓存或手动天气。
 
-## 树冠叶片图集（Poly Haven CC0）
-
-`assets/textures/trees/` 下两张带透明通道的叶簇图集，用于近景树冠叶片卡面（`src/foliage-cards.js`）：
-
-| 发布文件 | 来源模型 | 原始贴图 |
-| :--- | :--- | :--- |
-| `broadleaf_atlas.webp` | Poly Haven `jacaranda_tree`（CC0 1.0） | `jacaranda_tree_leaves_diff_1k.jpg` + `jacaranda_tree_leaves_alpha_1k.jpg` |
-| `conifer_atlas.webp` | Poly Haven `fir_tree_01`（CC0 1.0） | `fir_tree_01_twig_diff_1k.jpg` + `fir_tree_01_twig_alpha_1k.jpg` |
-
-处理：合并漫反射与 alpha → 颜色向透明区扩散 + 透明区填平均叶色（消除 mip 黑边）→ 亮度归一化到 0.78（色相交由 `InstancedMesh.instanceColor` 做四季换色）→ 1024×1024 WebP（quality 84）。
-原始下载与处理脚本曾存于开发目录 `_diag/tree_dl/`（可随时删除，不进入发布目录）。
-
 ## 体积汇总
 - 外部模型 GLB 共 **27 个**：`assets/models/` 下 12,471,540 B（人物 14 个 5,926,652 B、梗人物 5 个 3,843,708 B、动物 3 个 3,507,308 B、街景道具 6 个 63,092 B；另含 CREDITS/LICENSE 文本）；HDRI 1 个 **1,086,770 B**；`assets/textures/` 既有纹理约 0.29 MiB。
 - `assets/` 累计资源约 **13.23 MiB**。淡水鱼与电瓶车为程序化几何，无额外文件；写实道具/Rocketbox 人物与旧电瓶车 GLB 已移除。
