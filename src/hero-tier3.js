@@ -33,6 +33,12 @@ import {
   getStoneTexture,
   getWindowNightEmissiveTexture,
 } from './textures.js';
+import {
+  buildBranchTrunkGeometry,
+  buildBroadleafCanopyCardsGeo,
+  getBarkMaterial,
+  getHeroFoliageMaterial,
+} from './foliage-cards.js';
 
 function makeYzjCleanWall(baseWallMat, tintHex, cellWidth = 2.3, coolRatio = 0.34) {
   const cleanFac = getFacadeTextures('modern_cream');
@@ -623,7 +629,7 @@ export function buildShouxiTeaching008(bGroup, ring, obb, mats, darkPortalMat, r
   const photiniaRedMat = getCachedSolidMat('#6e2630', 0.88);
   const pineTrunkMat = getCachedSolidMat('#5b4636', 0.92);
   const pineLeafMat = getCachedSolidMat('#345e32', 0.88);
-  const shrubMat = getCachedSolidMat('#3e6e36', 0.90);
+  const shrubMat = getCachedSnowRoofMat('#3e6e36', 0.90, 0.02, { minUp: 0.32, maxUp: 0.74, strength: 0.88 });
   const boardFrameMat = getCachedSolidMat('#dfe3e8', 0.42, 0.35);
   const highlightMeshes = [];
 
@@ -1815,10 +1821,10 @@ export function buildYangzijinDuxue009(bGroup, ring, obb, mats, darkPortalMat, r
   const railMat = getCachedSolidMat('#424648', 0.52, 0.42);
   const woodPlanterMat = getCachedSolidMat('#7a4836', 0.84);
   const bambooStemMat = getCachedSolidMat('#4e7d3c', 0.88);
-  const bambooLeafDarkMat = getCachedSolidMat('#3a6d2e', 0.90);
-  const bambooLeafLightMat = getCachedSolidMat('#4c823b', 0.90);
-  const shrubGoldMat = getCachedSolidMat('#6e8c32', 0.90);
-  const shrubPhotiniaMat = getCachedSolidMat('#7e3a38', 0.90);
+  const bambooLeafDarkMat = getCachedSnowRoofMat('#3a6d2e', 0.90, 0.02, { minUp: 0.30, maxUp: 0.74, strength: 0.88 });
+  const bambooLeafLightMat = getCachedSnowRoofMat('#4c823b', 0.90, 0.02, { minUp: 0.30, maxUp: 0.74, strength: 0.88 });
+  const shrubGoldMat = getCachedSnowRoofMat('#6e8c32', 0.90, 0.02, { minUp: 0.30, maxUp: 0.74, strength: 0.88 });
+  const shrubPhotiniaMat = getCachedSnowRoofMat('#7e3a38', 0.90, 0.02, { minUp: 0.30, maxUp: 0.74, strength: 0.88 });
   const glassMat = makeYzjGlassMat('#4a7284');
   const recessWinMat = new THREE.MeshStandardMaterial({
     color: '#1b2932',
@@ -2243,21 +2249,30 @@ export function buildYangzijinDuxue009(bGroup, ring, obb, mats, darkPortalMat, r
   cPath.position.set(-44.0, 0.06, 52.0);
   cPath.receiveShadow = true;
   mainWrap.add(cPath);
-  const stemGeos = [];
-  const leafDarkGeos = [];
-  const leafLightGeos = [];
   const courtTrees = [[-54, 42], [-44, 35], [-35, 43], [-54, 53], [-42, 54]];
+  const courtTrunkGeo = buildBranchTrunkGeometry({ trunkH: 3.1, trunkR: 0.22, baseY: 0, branches: 5, branchStartY: 2.2, branchLen: 1.4, seed: 909 });
+  const courtCrownGeo = buildBroadleafCanopyCardsGeo(910);
+  const courtTrunkInst = new THREE.InstancedMesh(courtTrunkGeo, getBarkMaterial('platanus'), courtTrees.length);
+  const courtCrownInst = new THREE.InstancedMesh(courtCrownGeo, getHeroFoliageMaterial('broadleaf', { color: '#547840', deciduous: true }), courtTrees.length);
+  courtTrunkInst.castShadow = true;
+  courtTrunkInst.frustumCulled = false;
+  courtCrownInst.castShadow = true;
+  courtCrownInst.receiveShadow = true;
+  courtCrownInst.frustumCulled = false;
+  const courtDummy = new THREE.Object3D();
   courtTrees.forEach(([tx, tz], ti) => {
     const th = 5.4 + (ti % 3) * 1.1;
-    const tg = new THREE.CylinderGeometry(0.14, 0.22, th * 0.55, 6);
-    tg.translate(tx, th * 0.275, tz);
-    stemGeos.push(tg);
-    const cg = new THREE.IcosahedronGeometry(2.1 + (ti % 2) * 0.45, 1);
-    cg.scale(1.12, 0.78, 1.05);
-    cg.translate(tx, th * 0.72, tz);
-    if (ti % 2 === 0) leafDarkGeos.push(cg);
-    else leafLightGeos.push(cg);
+    const sc = th / 7.0;
+    courtDummy.position.set(tx, 0, tz);
+    courtDummy.rotation.set(0, 0, 0);
+    courtDummy.scale.setScalar(sc);
+    courtDummy.updateMatrix();
+    courtTrunkInst.setMatrixAt(ti, courtDummy.matrix);
+    courtCrownInst.setMatrixAt(ti, courtDummy.matrix);
   });
+  courtTrunkInst.instanceMatrix.needsUpdate = true;
+  courtCrownInst.instanceMatrix.needsUpdate = true;
+  mainWrap.add(courtTrunkInst, courtCrownInst);
 
   // 4 组红棕木质花箱坐凳
   const planterGeos = [];
@@ -2275,9 +2290,6 @@ export function buildYangzijinDuxue009(bGroup, ring, obb, mats, darkPortalMat, r
   addMerged(mainWrap, podDarkRoof, darkPodiumRoofMat, { castShadow: false });
   addMerged(mainWrap, podRail, railMat, { castShadow: false });
   addMerged(mainWrap, railGeos, railMat, { castShadow: false });
-  addMerged(mainWrap, stemGeos, getCachedSolidMat('#5b4636', 0.92), { castShadow: false });
-  addMerged(mainWrap, leafDarkGeos, bambooLeafDarkMat, { castShadow: false });
-  addMerged(mainWrap, leafLightGeos, bambooLeafLightMat, { castShadow: false });
   addMerged(mainWrap, planterGeos, woodPlanterMat);
   addMerged(mainWrap, shrubRedGeos, shrubPhotiniaMat, { castShadow: false });
   addMerged(mainWrap, shrubGreenGeos, shrubGoldMat, { castShadow: false });

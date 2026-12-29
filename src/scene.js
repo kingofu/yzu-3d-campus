@@ -2,7 +2,23 @@
 import * as THREE from 'three';
 import { LIGHTING_PRESETS, SEASON_PRESETS, WEATHER_PRESETS } from './config.js';
 import { createPostProcessor } from './postprocess.js';
-import { isHdriEnabled, isHdriPreset, getHdriEnvTarget, preloadHdriEnv, HDRI_ENV_SCALE } from './hdri.js';
+import {
+  isHdriEnabled,
+  isHdriPreset,
+  getHdriEnvTarget,
+  getHdriEnvScale,
+  preloadHdriEnv,
+  getSkyTexture,
+  preloadSkyTexture,
+} from './hdri.js';
+
+function createFallbackSkyPixel() {
+  const tex = new THREE.DataTexture(new Uint8Array([128, 160, 200, 255]), 1, 1);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.needsUpdate = true;
+  tex.userData.shared = true;
+  return tex;
+}
 
 function createSkyDome(radius = 2800, enableClouds = true) {
   const geometry = new THREE.SphereGeometry(radius, 40, 24);
@@ -23,6 +39,11 @@ function createSkyDome(radius = 2800, enableClouds = true) {
       uCloudLow: { value: 0.0 },
       uCloudColor: { value: new THREE.Color('#ffffff') },
       uCloudShadowColor: { value: new THREE.Color('#8ba9cc') },
+      uSkyTex: { value: createFallbackSkyPixel() },
+      uSkyTexMix: { value: 0.0 },
+      uSkyRotY: { value: 0.0 },
+      uSkyExposure: { value: 1.0 },
+      uSkyTint: { value: new THREE.Color('#ffffff') },
     },
     vertexShader: `
       varying vec3 vWorldPos;
@@ -45,6 +66,11 @@ function createSkyDome(radius = 2800, enableClouds = true) {
       uniform float uCloudLow;
       uniform vec3 uCloudColor;
       uniform vec3 uCloudShadowColor;
+      uniform sampler2D uSkyTex;
+      uniform float uSkyTexMix;
+      uniform float uSkyRotY;
+      uniform float uSkyExposure;
+      uniform vec3 uSkyTint;
       varying vec3 vWorldPos;
 
       float hash21(vec2 p) {
@@ -127,6 +153,27 @@ function createSkyDome(radius = 2800, enableClouds = true) {
           col = mix(col, cloudCol, cloudMask * horizonFade * 0.86);
         }
 
+        // 实拍 2K 全景云层天空混合（地平线自然溶入大气雾色，水面倒影同步呈现真实云层）
+        if (uSkyTexMix > 0.005) {
+          float cs = cos(uSkyRotY);
+          float sn = sin(uSkyRotY);
+          vec3 rdir = vec3(dir.x * cs - dir.z * sn, dir.y, dir.x * sn + dir.z * cs);
+          float eu = atan(rdir.z, rdir.x) / 6.28318530718 + 0.5;
+          float ev = asin(clamp(rdir.y, -1.0, 1.0)) / 3.14159265359 + 0.5;
+          vec3 photoSrgb = texture2D(uSkyTex, vec2(eu, ev)).rgb;
+          vec3 photoLin = pow(max(photoSrgb, vec3(0.0)), vec3(2.2)) * uSkyTint * uSkyExposure;
+          // 柔和提亮暗云底并微降天顶宝蓝饱和度，呈现通透暖润的建筑漫游天空质感
+          float pLuma = dot(photoLin, vec3(0.2126, 0.7152, 0.0722));
+          photoLin = mix(vec3(pLuma), photoLin, 0.74);
+          photoLin = mix(photoLin, photoLin * 0.82 + vec3(0.18, 0.19, 0.20), 0.26);
+          // 叠加柔和太阳方向晕光以匹配主光方位
+          photoLin += sunColor * pow(sunAmt, 14.0) * 0.18 * sunBoost;
+          // 地平线大气雾过渡，避免生硬切线
+          float horBlend = smoothstep(0.0, 0.22, max(dir.y, 0.0));
+          photoLin = mix(horizonColor, photoLin, horBlend);
+          col = mix(col, photoLin, uSkyTexMix);
+        }
+
         // 地平线以下与雾色平滑融合，消除生硬天际切缝
         float below = smoothstep(-0.02, 0.05, dir.y);
         col = mix(horizonColor, col, below);
@@ -137,6 +184,7 @@ function createSkyDome(radius = 2800, enableClouds = true) {
   });
   const mesh = new THREE.Mesh(geometry, material);
   mesh.renderOrder = -100;
+  mesh.layers.enable(1);
   return mesh;
 }
 
@@ -246,7 +294,7 @@ export function createScene(container, campusCenter = { x: -48, z: 15 }, span = 
   renderer.toneMapping = THREE.ACESFilmicToneMapping;
   renderer.toneMappingExposure = 1.04;
   renderer.shadowMap.enabled = true;
-  renderer.shadowMap.type = THREE.PCFShadowMap;
+  renderer.shadowMap.type = THREE.PCFSoftShadowMap;
   // 阴影更新降频（全档生效）：关闭逐帧自动重绘，改由 updateShadowFocus / applyLightingAndSeason / setQuality
   // 按「视锥变化、时段/季节/画质切换」即时触发，鸟瞰低频、人视隔帧刷新动态投影，省去每帧整场景阴影通道
   renderer.shadowMap.autoUpdate = false;
@@ -297,11 +345,11 @@ export function createScene(container, campusCenter = { x: -48, z: 15 }, span = 
   sun.shadow.camera.bottom = -shadowHalf;
   sun.shadow.camera.near = 20;
   sun.shadow.camera.far = Math.max(1400, shadowHalf * 3);
-  // 阴影贴图常驻 2048，避免切换画质时反复销毁重建显存与卡顿
-  const maxShadowTex = Math.min(2048, renderer.capabilities?.maxTextureSize || 2048);
+  // 高画质 4096 阴影贴图（独显可显著锐化窗框/屋檐/树叶镂空投影，且按需更新不耗逐帧算力）
+  const maxShadowTex = Math.min(4096, renderer.capabilities?.maxTextureSize || 2048);
   sun.shadow.mapSize.set(maxShadowTex, maxShadowTex);
-  sun.shadow.bias = -0.00032;
-  sun.shadow.normalBias = 0.032;
+  sun.shadow.bias = -0.00028;
+  sun.shadow.normalBias = 0.038;
   scene.add(sun);
 
   // 柔和补光，提升建筑背阴面层次感
@@ -518,12 +566,12 @@ export function createScene(container, campusCenter = { x: -48, z: 15 }, span = 
         applyFogRange(false);
       }
       if (qualityTier === 'low') return;
-      const distMul = qualityTier === 'medium' ? 1.15 : 0.92;
+      const distMul = qualityTier === 'medium' ? 1.15 : 0.76;
       // 鸟瞰缩放自适应阴影视锥：拉近至建筑/雕像时自动收紧阴影覆盖半径，提高中近景阴影锐度
       if (orbitTarget) {
         const camDist = camera.position.distanceTo(orbitTarget);
-        const desiredHalf = camDist < 340
-          ? Math.max(96, Math.min(campusShadowHalf, Math.round((camDist * distMul) / 16) * 16))
+        const desiredHalf = camDist < 360
+          ? Math.max(72, Math.min(campusShadowHalf, Math.round((camDist * distMul) / 16) * 16))
           : campusShadowHalf;
         const tx = desiredHalf < campusShadowHalf ? Math.round(orbitTarget.x / 8) * 8 : center.x;
         const tz = desiredHalf < campusShadowHalf ? Math.round(orbitTarget.z / 8) * 8 : center.z;
@@ -556,10 +604,49 @@ export function createScene(container, campusCenter = { x: -48, z: 15 }, span = 
     fillLight.position.set(center.x - 240, 180, center.z - 260);
   }
 
-  // 统一环境反射强度：HDRI 仅午后生效时按实测校准系数缩放，其余时段/关闭时与原逻辑完全一致
+  // 统一环境反射强度：按当前时段实拍 HDRI 系数校准，提供清晰天空云层反射
   function envIntensityFor(preset) {
-    const hdriActive = isHdriEnabled() && isHdriPreset(currentPresetKey) && Boolean(getHdriEnvTarget());
-    return (preset.envIntensity ?? 0.7) * qualityEnvScale * (hdriActive ? HDRI_ENV_SCALE : 1);
+    const hdriActive = isHdriEnabled() && isHdriPreset(currentPresetKey) && Boolean(getHdriEnvTarget(currentPresetKey));
+    return (preset.envIntensity ?? 0.7) * qualityEnvScale * (hdriActive ? getHdriEnvScale(currentPresetKey) : 1);
+  }
+
+  function resolvePhotoSkyKey() {
+    if (!isHdriEnabled()) return null;
+    if (currentPresetKey === 'dawn' || currentPresetKey === 'apocalypse') return null;
+    if (currentWeatherKey === 'overcast' || currentWeatherKey === 'rain' || currentWeatherKey === 'snow') {
+      return 'overcast';
+    }
+    return currentPresetKey === 'morning' || currentPresetKey === 'dusk' ? currentPresetKey : 'afternoon';
+  }
+
+  function syncSkyDomePhoto() {
+    const u = skyDome.material.uniforms;
+    const skyKey = resolvePhotoSkyKey();
+    if (!skyKey) {
+      u.uSkyTexMix.value = 0.0;
+      return;
+    }
+    const tex = getSkyTexture(skyKey);
+    const rotByKey = { afternoon: 1.05, morning: -0.65, dusk: 2.35, overcast: 0.4 };
+    const expByKey = { afternoon: 1.32, morning: 1.18, dusk: 1.04, overcast: 0.96 };
+    const tintByKey = {
+      afternoon: currentWeatherKey === 'fog' ? '#e2e8ee' : '#fff7ec',
+      morning: '#fafcff',
+      dusk: '#ffead8',
+      overcast: currentWeatherKey === 'rain' ? '#a6b4c2' : '#d2dce4',
+    };
+    if (tex) {
+      u.uSkyTex.value = tex;
+      u.uSkyTexMix.value = currentWeatherKey === 'fog' ? 0.55 : 0.94;
+      u.uSkyRotY.value = rotByKey[skyKey] ?? 0.0;
+      u.uSkyExposure.value = expByKey[skyKey] ?? 1.0;
+      u.uSkyTint.value.set(tintByKey[skyKey] || '#ffffff');
+    } else {
+      u.uSkyTexMix.value = 0.0;
+      preloadSkyTexture(skyKey).then((loaded) => {
+        if (loaded && resolvePhotoSkyKey() === skyKey) syncSkyDomePhoto();
+      });
+    }
   }
 
   function applyLightingAndSeason() {
@@ -597,13 +684,21 @@ export function createScene(container, campusCenter = { x: -48, z: 15 }, span = 
     u.uCloudSpeed.value = p.cloudSpeed ?? 1.0;
     u.uCloudColor.value.set(p.cloudColor || '#ffffff');
     u.uCloudShadowColor.value.set(p.cloudShadowColor || '#8ba9cc');
+    syncSkyDomePhoto();
 
     // PMREM 按时段缓存复用，切换四季不重烘培，保持零卡顿
-    // 可选 HDRI（仅午后预设，层级 A）：只替换 IBL 环境来源，可见天空/雾/时段/季节/天气逻辑不变；
-    // 未就绪或关闭（?hdri=0）时回退原程序化 PMREM，且全天候选只烘焙一次。
+    // 实拍 HDRI（午后 / 晨光 / 霞光）：按时段加载并烘焙一次 PMREM，未就绪或关闭（?hdri=0）时无缝回退程序化 PMREM
     let envRt = null;
     if (isHdriEnabled() && isHdriPreset(key)) {
-      envRt = getHdriEnvTarget();
+      envRt = getHdriEnvTarget(key);
+      if (!envRt) {
+        preloadHdriEnv(pmremGenerator, key).then((rt) => {
+          if (rt && currentPresetKey === key) {
+            scene.environment = rt.texture;
+            scene.environmentIntensity = envIntensityFor(getEffectivePreset());
+          }
+        });
+      }
     }
     if (!envRt) {
       envRt = envCache.get(key);
@@ -677,12 +772,13 @@ export function createScene(container, campusCenter = { x: -48, z: 15 }, span = 
 
   setTimeOfDay(LIGHTING_PRESETS[initialPresetKey] ? initialPresetKey : 'afternoon');
 
-  // HDRI 仅作 IBL：等首屏加载遮罩隐藏后再异步加载+烘焙（不占冷启动关键路径，也不与首屏资源抢带宽）；
-  // 就绪时若仍处午后预设则只切换环境反射（不重设天空/雾/雾色），未就绪/失败均自动使用原程序化 PMREM。
+  // 2K 实拍天空与 1K HDRI 预热：天空 WebP 极小（~70KB）立即加载，HDRI 在加载遮罩隐藏后异步烘焙
   if (isHdriEnabled()) {
+    preloadSkyTexture(resolvePhotoSkyKey() || 'afternoon').then(() => syncSkyDomePhoto());
     const startHdri = () => {
-      preloadHdriEnv(pmremGenerator).then((rt) => {
-        if (rt && isHdriPreset(currentPresetKey)) {
+      const k = isHdriPreset(currentPresetKey) ? currentPresetKey : 'afternoon';
+      preloadHdriEnv(pmremGenerator, k).then((rt) => {
+        if (rt && currentPresetKey === k) {
           scene.environment = rt.texture;
           scene.environmentIntensity = envIntensityFor(getEffectivePreset());
         }
@@ -693,12 +789,12 @@ export function createScene(container, campusCenter = { x: -48, z: 15 }, span = 
       const observer = new MutationObserver(() => {
         if (loaderMask.hidden) {
           observer.disconnect();
-          window.setTimeout(startHdri, 450);
+          window.setTimeout(startHdri, 250);
         }
       });
       observer.observe(loaderMask, { attributes: true, attributeFilter: ['hidden'] });
     } else {
-      window.setTimeout(startHdri, 450);
+      window.setTimeout(startHdri, 250);
     }
   }
 

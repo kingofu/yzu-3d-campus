@@ -68,8 +68,73 @@ function addTube(parent, ax, ay, az, bx, by, bz, radius, mat, radial = 6) {
   return m;
 }
 
+const sharedScooterBakedMat = new THREE.MeshStandardMaterial({
+  vertexColors: true,
+  roughness: 0.44,
+  metalness: 0.20,
+});
+sharedScooterBakedMat.userData.shared = true;
+
+function mergeScooterStaticChildren(container, excludeObjs, keepMats) {
+  container.updateMatrixWorld(true);
+  const invRoot = new THREE.Matrix4().copy(container.matrixWorld).invert();
+  const rel = new THREE.Matrix4();
+  const parts = [];
+  const toRemove = [];
+  const col = new THREE.Color();
+  const walk = (obj) => {
+    if (excludeObjs.has(obj)) return;
+    if (obj.isMesh && !obj.userData.noBake && !keepMats.has(obj.material)) {
+      rel.multiplyMatrices(invRoot, obj.matrixWorld);
+      const g = obj.geometry.clone();
+      g.applyMatrix4(rel);
+      for (const k of Object.keys(g.attributes)) {
+        if (k !== 'position' && k !== 'normal') g.deleteAttribute(k);
+      }
+      if (!g.attributes.normal) g.computeVertexNormals();
+      if (obj.material?.color) col.copy(obj.material.color);
+      else col.set('#888888');
+      const n = g.attributes.position.count;
+      const colors = new Float32Array(n * 4);
+      for (let i = 0; i < n; i += 1) {
+        colors[i * 4] = col.r;
+        colors[i * 4 + 1] = col.g;
+        colors[i * 4 + 2] = col.b;
+        colors[i * 4 + 3] = 1;
+      }
+      g.setAttribute('color', new THREE.BufferAttribute(colors, 4));
+      if (!g.index) {
+        const idx = new Uint32Array(n);
+        for (let i = 0; i < n; i += 1) idx[i] = i;
+        g.setIndex(new THREE.BufferAttribute(idx, 1));
+      }
+      parts.push(g);
+      toRemove.push(obj);
+      return;
+    }
+    for (const ch of obj.children) walk(ch);
+  };
+  for (const ch of container.children) walk(ch);
+  if (parts.length < 2) {
+    for (const g of parts) g.dispose();
+    return;
+  }
+  const merged = mergeGeometries(parts, false);
+  for (const g of parts) g.dispose();
+  if (!merged) return;
+  merged.computeBoundingSphere();
+  for (const m of toRemove) {
+    if (m.parent) m.parent.remove(m);
+    m.geometry?.dispose?.();
+  }
+  const baked = new THREE.Mesh(merged, sharedScooterBakedMat);
+  baked.castShadow = true;
+  baked.receiveShadow = true;
+  container.add(baked);
+}
+
 // 构建一辆电瓶车（估算：车长约 1.72–1.78m、车宽含后视镜约 0.62m、车把高约 1.06m，前向 -Z）
-export function buildScooterModel(lookOrVariant = 'mint', withRider = false) {
+export function buildScooterModel(lookOrVariant = 'mint', withRider = false, { bake = true } = {}) {
   const look = normalizeLook(lookOrVariant);
   const pal = SCOOTER_PALETTES[look.paletteId] || SCOOTER_PALETTES.mint;
   const style = look.style;
@@ -445,6 +510,15 @@ export function buildScooterModel(lookOrVariant = 'mint', withRider = false) {
       ? { seatTop: 0.73, seatZ: 0.36, footX: 0.115, footY: 0.315, footZ: 0.0 }
       : { seatTop: 0.7675, seatZ: 0.33, footX: 0.22, footY: 0.325, footZ: 0.04 };
 
+  // 将每辆电瓶车内部数十个静态零配件按活动部件合并为 4 个顶点色网格（单车 DrawCall 从 ~60 降至 ~6，完整保留转向/轮转/脚撑/夜灯与警灯）
+  if (bake) {
+    const dynamicMats = new Set([headlightMat, taillightMat, beaconRedMat, beaconBlueMat].filter(Boolean));
+    mergeScooterStaticChildren(frontWheel, new Set(), dynamicMats);
+    mergeScooterStaticChildren(rearWheel, new Set(), dynamicMats);
+    mergeScooterStaticChildren(steerPivot, new Set([frontWheel, headlightBeam]), dynamicMats);
+    mergeScooterStaticChildren(bodyGroup, new Set([rearWheel, steerPivot, kickstand, riderGroup]), dynamicMats);
+  }
+
   return {
     root, bodyGroup, steerPivot, frontWheel, rearWheel, kickstand, riderGroup, riderSeat,
     headlightMat, headlightBeam, taillightMat, beaconRedMat, beaconBlueMat, pickMesh,
@@ -459,7 +533,7 @@ export function getParkedScooterGeometry(style, paletteId = 'mint') {
   const key = `${style}|${paletteId}`;
   if (parkedCache.has(key)) return parkedCache.get(key);
   const look = normalizeLook({ style, paletteId });
-  const model = buildScooterModel(look, false);
+  const model = buildScooterModel(look, false, { bake: false });
   model.bodyGroup.rotation.z = 0.11;
   model.kickstand.rotation.z = 0.32;
   model.root.updateMatrixWorld(true);

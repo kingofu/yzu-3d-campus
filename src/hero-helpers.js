@@ -38,9 +38,10 @@ export function applySignNightGlow(material, boost = 0.58) {
 
 // 为屋顶、檐口、女儿墙等朝上表面注入基于法线的自然积雪（dot(worldNormal, up)）
 // 注意：仅用于未挂载 applyGroundContactAO 的材质，避免覆盖 onBeforeCompile 钩子
-export function applyRoofSnow(material, { minUp = 0.50, maxUp = 0.84, strength = 1.0 } = {}) {
+export function applyRoofSnow(material, opts = {}) {
+  const { minUp = 0.50, maxUp = 0.84, strength = 1.0 } = typeof opts === 'number' ? { strength: opts } : (opts || {});
   // 阈值与强度改走 uniform（每个材质各自持有，仅结构相同即共用同一着色器程序），避免每组参数裂变一个程序
-  material.customProgramCacheKey = () => 'yzu_roof_snow_v2';
+  material.customProgramCacheKey = () => 'yzu_roof_snow_v4';
   material.onBeforeCompile = (shader) => {
     shader.uniforms.uGlobalSnow = GLOBAL_SNOW_UNIFORM;
     shader.uniforms.uSnowMinUp = { value: minUp };
@@ -56,9 +57,15 @@ export function applyRoofSnow(material, { minUp = 0.50, maxUp = 0.84, strength =
       .replace(
         '#include <project_vertex>',
         `#include <project_vertex>
-        vec4 snowWp = modelMatrix * vec4(transformed, 1.0);
+        vec4 snowLocal = vec4(transformed, 1.0);
+        vec3 snowNLocal = objectNormal;
+        #ifdef USE_INSTANCING
+          snowLocal = instanceMatrix * snowLocal;
+          snowNLocal = mat3(instanceMatrix) * snowNLocal;
+        #endif
+        vec4 snowWp = modelMatrix * snowLocal;
         vSnowWorldPos = snowWp.xyz;
-        vSnowWorldNorm = normalize(mat3(modelMatrix) * objectNormal);`
+        vSnowWorldNorm = normalize(mat3(modelMatrix) * snowNLocal);`
       );
     shader.fragmentShader = shader.fragmentShader
       .replace(
@@ -79,9 +86,11 @@ export function applyRoofSnow(material, { minUp = 0.50, maxUp = 0.84, strength =
           float upMask = smoothstep(uSnowMinUp, uSnowMaxUp, sN.y);
           float driftA = sin(vSnowWorldPos.x * 0.17 + vSnowWorldPos.z * 0.13) * 0.5 + 0.5;
           float driftB = sin(vSnowWorldPos.x * 0.43 - vSnowWorldPos.z * 0.37) * 0.5 + 0.5;
-          float drift = 0.72 + (driftA * 0.65 + driftB * 0.35) * 0.36;
-          float snowAmt = clamp(upMask * uGlobalSnow * uSnowStrength * drift, 0.0, 0.94);
-          vec3 snowCol = vec3(0.91, 0.95, 0.98) + (driftA - 0.5) * 0.04;
+          float drift = 0.74 + (driftA * 0.65 + driftB * 0.35) * 0.34;
+          float snowAmt = clamp(upMask * uGlobalSnow * uSnowStrength * drift, 0.0, 0.92);
+          // 强化坡面方向光影与屋脊对比，防止低坡/四坡积雪屋顶扁平化像纯白纸片
+          float slopeShade = clamp(0.72 + dot(sN, normalize(vec3(0.48, 0.68, 0.38))) * 0.31, 0.70, 1.04);
+          vec3 snowCol = (vec3(0.87, 0.91, 0.97) + (driftA - 0.5) * 0.06) * slopeShade;
           diffuseColor.rgb = mix(diffuseColor.rgb, snowCol, snowAmt);
         }`
       );
@@ -103,7 +112,7 @@ export function getCachedSolidMat(color, roughness = 0.78, metalness = 0.04, env
 }
 
 // 共享覆雪屋顶纯色材质池（与墙体 getCachedSolidMat 隔离，避免墙面误挂积雪）
-export function getCachedSnowRoofMat(color, roughness = 0.88, metalness = 0.04, { minUp = 0.48, maxUp = 0.84, strength = 0.92 } = {}) {
+export function getCachedSnowRoofMat(color, roughness = 0.88, metalness = 0.04, { minUp = 0.48, maxUp = 0.84, strength = 0.98 } = {}) {
   const key = `${color}|${roughness}|${metalness}|${minUp}|${maxUp}|${strength}`;
   if (!sharedSnowRoofMatCache.has(key)) {
     const mat = applyRoofSnow(new THREE.MeshStandardMaterial({ color, roughness, metalness }), { minUp, maxUp, strength });
@@ -269,31 +278,33 @@ export function applyGroundContactAO(material, heightSpan = 2.8, minFactor = 0.6
         float rHashB = fract(sin(dot(roomId, vec2(269.5, 183.3))) * 43758.5453);
         float rHashC = fract(sin(dot(roomId, vec2(419.2, 371.9))) * 43758.5453);
 
-        float wallMacro = sin(vBldgWorldPos.x * 0.14 + vBldgWorldPos.z * 0.11) * cos(vBldgWorldPos.y * 0.26) * 0.032;
+        float wallMacro = sin(vBldgWorldPos.x * 0.14 + vBldgWorldPos.z * 0.11) * cos(vBldgWorldPos.y * 0.26) * 0.042;
         float storyFrac = fract(max(0.0, vBldgWorldPos.y - 0.72) / 3.6);
-        float ledgeAo = mix(0.90, 1.0, smoothstep(0.0, 0.12, 1.0 - storyFrac));
+        float ledgeAo = mix(0.84, 1.0, smoothstep(0.0, 0.14, 1.0 - storyFrac));
         diffuseColor.rgb *= mix(1.0 + wallMacro, 1.0, glassMask) * mix(ledgeAo, 1.0, glassMask);
 
         if (glassMask > 0.02) {
           vec3 V = normalize(vBldgWorldPos - cameraPosition);
           vec3 T = normalize(abs(bN.x) > abs(bN.z) ? vec3(0.0, 0.0, 1.0) : vec3(1.0, 0.0, 0.0));
           vec3 B = vec3(0.0, 1.0, 0.0);
-          vec3 localRay = vec3(dot(V, T), dot(V, B), -abs(dot(V, bN)) - 0.18);
+          vec3 localRay = vec3(dot(V, T), dot(V, B), -abs(dot(V, bN)) - 0.16);
           vec2 localUv = vec2(fract(horizCoord / uInteriorCellWidth), storyFrac);
-          float depthT = 0.58 / max(0.22, -localRay.z);
-          vec2 backUv = localUv + localRay.xy * depthT * 0.42;
+          float depthT = 0.65 / max(0.20, -localRay.z);
+          vec2 backUv = localUv + localRay.xy * depthT * 0.48;
 
-          float inBackWall = step(0.08, backUv.x) * step(backUv.x, 0.92) * step(0.14, backUv.y) * step(backUv.y, 0.86);
-          float ceilingBand = smoothstep(0.76, 0.95, backUv.y);
+          float inBackWall = step(0.07, backUv.x) * step(backUv.x, 0.93) * step(0.12, backUv.y) * step(backUv.y, 0.88);
+          float ceilingBand = smoothstep(0.74, 0.94, backUv.y);
           float floorBand = 1.0 - smoothstep(0.06, 0.24, backUv.y);
-          float curtainH = 0.72 + rHashB * 0.24;
-          float curtain = smoothstep(curtainH, curtainH + 0.06, localUv.y);
+          float curtainH = 0.64 + rHashB * 0.28;
+          float curtain = smoothstep(curtainH, curtainH + 0.05, localUv.y);
 
-          vec3 roomTint = mix(vec3(0.12, 0.17, 0.22), vec3(0.24, 0.29, 0.34), inBackWall);
-          roomTint = mix(roomTint, vec3(0.32, 0.36, 0.40), ceilingBand * 0.65);
-          roomTint = mix(roomTint, vec3(0.08, 0.11, 0.14), floorBand * 0.6);
-          roomTint = mix(roomTint, vec3(0.46, 0.44, 0.40), curtain * 0.48 * step(0.38, rHashC));
-          diffuseColor.rgb = mix(diffuseColor.rgb, roomTint, glassMask * 0.68);
+          // 深邃室内光学反差 + 镜面低粗糙度，让 1K HDRI 天空云层在玻璃上形成锐利建筑幕墙反光
+          vec3 roomTint = mix(vec3(0.05, 0.08, 0.12), vec3(0.14, 0.19, 0.24), inBackWall);
+          roomTint = mix(roomTint, vec3(0.24, 0.28, 0.32), ceilingBand * 0.72);
+          roomTint = mix(roomTint, vec3(0.04, 0.06, 0.08), floorBand * 0.7);
+          roomTint = mix(roomTint, vec3(0.38, 0.36, 0.33), curtain * 0.56 * step(0.34, rHashC));
+          diffuseColor.rgb = mix(diffuseColor.rgb, roomTint, glassMask * 0.78);
+          roughnessFactor = mix(roughnessFactor, 0.055 + rHashA * 0.045, glassMask);
         }
       `
       : '';
@@ -333,6 +344,11 @@ export function applyGroundContactAO(material, heightSpan = 2.8, minFactor = 0.6
         '#include <roughnessmap_fragment>',
         `#include <roughnessmap_fragment>
         ${interiorChunk}`
+      )
+      .replace(
+        '#include <metalnessmap_fragment>',
+        `#include <metalnessmap_fragment>
+        ${interiorMapping ? 'metalnessFactor = mix(metalnessFactor, 0.38, glassMask);' : ''}`
       )
       .replace(
         '#include <emissivemap_fragment>',
@@ -442,6 +458,54 @@ export function createPerimeterBand(ring, yBottom, bandH, thickness, material) {
     geos.push(g);
   }
   if (geos.length === 0) return new THREE.Group();
+  const mesh = new THREE.Mesh(mergeTexturedGeometries(geos), material);
+  mesh.castShadow = true;
+  mesh.receiveShadow = true;
+  return mesh;
+}
+
+// 常规建筑立面真 3D 凹凸构件（楼层窗台线脚 + 竖向结构壁柱）：按建筑真实轮廓合并为单一几何体，
+// 零额外 Draw Call（自动并入静态合批），让低角度阳光与 SSAO 产生真实建筑立面阴影纵深。
+export function createFacade3DRelief(ring, plinthH, height, floors, material) {
+  const geos = [];
+  const storyH = 3.6;
+  const numFloors = Math.max(1, Math.min(12, floors || Math.round(height / storyH)));
+  for (let i = 0; i < ring.length; i += 1) {
+    const [x1, z1] = ring[i];
+    const [x2, z2] = ring[(i + 1) % ring.length];
+    const dx = x2 - x1;
+    const dz = z2 - z1;
+    const len = Math.hypot(dx, dz);
+    if (len < 4.5) continue;
+    const yaw = Math.atan2(dx, dz);
+    const mx = (x1 + x2) * 0.5;
+    const mz = (z1 + z2) * 0.5;
+
+    // 1) 逐层外挑窗台/层间水平线脚（外凸约 0.18m，投射细碎楼层投影）
+    for (let f = 1; f < numFloors; f += 1) {
+      const ly = plinthH + f * storyH - 0.12;
+      if (ly >= plinthH + height - 0.45) break;
+      const sill = new THREE.BoxGeometry(0.36, 0.18, len - 0.12);
+      sill.rotateY(yaw);
+      sill.translate(mx, ly, mz);
+      geos.push(sill);
+    }
+
+    // 2) 长立面竖向建筑结构壁柱（间距约 7.2m，外凸约 0.21m，打破平面纸盒立面）
+    if (len >= 9.0 && numFloors >= 2) {
+      const bays = Math.max(2, Math.round(len / 7.2));
+      for (let b = 1; b < bays; b += 1) {
+        const t = b / bays;
+        const px = x1 + dx * t;
+        const pz = z1 + dz * t;
+        const pier = new THREE.BoxGeometry(0.42, height - 0.1, 0.36);
+        pier.rotateY(yaw);
+        pier.translate(px, plinthH + height * 0.5, pz);
+        geos.push(pier);
+      }
+    }
+  }
+  if (geos.length === 0) return null;
   const mesh = new THREE.Mesh(mergeTexturedGeometries(geos), material);
   mesh.castShadow = true;
   mesh.receiveShadow = true;

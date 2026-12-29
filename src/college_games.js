@@ -1,38 +1,8 @@
-// 扬州大学 3D 院系主题轻互动核心引擎：5 套可复用交互模板与 Web Audio 反馈。
-import { getSharedSfxAudioContext } from './audio.js';
-
-function getAudioCtx() {
-  return getSharedSfxAudioContext();
-}
-
-function playTone(freq, duration = 0.28, type = 'triangle', gainPeak = 0.1, delay = 0) {
-  const ctx = getAudioCtx();
-  if (!ctx) return null;
-  try {
-    const t0 = ctx.currentTime + delay;
-    const osc = ctx.createOscillator();
-    const gain = ctx.createGain();
-    osc.type = type;
-    osc.frequency.setValueAtTime(freq, t0);
-    gain.gain.setValueAtTime(0.001, t0);
-    gain.gain.linearRampToValueAtTime(gainPeak, t0 + 0.015);
-    gain.gain.exponentialRampToValueAtTime(0.0008, t0 + duration);
-    osc.connect(gain);
-    gain.connect(ctx.destination);
-    osc.start(t0);
-    osc.stop(t0 + duration + 0.02);
-    return osc;
-  } catch {
-    return null;
-  }
-}
-
-function playSuccessChord() {
-  playTone(523.25, 0.28, 'triangle', 0.08, 0);
-  playTone(659.25, 0.3, 'triangle', 0.08, 0.08);
-  playTone(783.99, 0.38, 'triangle', 0.09, 0.16);
-  playTone(1046.5, 0.45, 'sine', 0.07, 0.24);
-}
+// 扬州大学 3D 院系主题轻互动核心引擎：5 套传统模板 + Phase 1 三大旗舰 Canvas 玩法与统一评级。
+import { computeRating, playSuccessChord, playTone } from './games/core.js';
+import { renderFriedRice } from './games/fried_rice.js';
+import { renderRhythmPiano } from './games/rhythm_piano.js';
+import { renderTitrationLab } from './games/titration_lab.js';
 
 // ---------- 纯函数：格网连线 / 光路折射求解器（供渲染与自检复用） ----------
 // 方向约定：0=北(-row), 1=东(+col), 2=南(+row), 3=西(-col)
@@ -1504,46 +1474,80 @@ export function createCollegeGameModal({
     signal.addEventListener('abort', close);
   }
 
-  function open(game, buildingMeta = null) {
+  function open(game, buildingMeta = null, bestRecord = null) {
     if (!modalEl || !stageEl || !game) return;
     cleanup();
     currentGame = game;
     currentMeta = buildingMeta;
     activeAbort = new AbortController();
 
-    if (badgeEl) badgeEl.textContent = `${game.collegeName} · 学院轻互动`;
+    const dialogEl = modalEl.querySelector('.小游戏弹窗');
+    dialogEl?.classList.toggle('旗舰宽版', Boolean(game.flagship));
+
+    if (badgeEl) {
+      badgeEl.textContent = game.flagship
+        ? `${game.collegeName} · ★ 旗舰玩法`
+        : `${game.collegeName} · 学院轻互动`;
+    }
     if (titleEl) titleEl.textContent = game.title;
     if (subtitleEl) subtitleEl.textContent = game.subtitle || '';
     if (resultEl) {
       resultEl.hidden = true;
-      resultEl.textContent = '';
+      resultEl.replaceChildren();
     }
 
     let finishedInSession = false;
+    const renderResult = (prefix, grade, score, noteText, rewardText) => {
+      if (!resultEl) return;
+      resultEl.replaceChildren();
+      const badge = document.createElement('span');
+      badge.className = `旗舰评级徽章 评级-${grade}`;
+      badge.textContent = `${grade} · ${score}分`;
+      const body = document.createElement('span');
+      const rewardSuffix = rewardText ? ` ｜ 收获：${rewardText}` : '';
+      body.textContent = `${prefix}${noteText || ''}${rewardSuffix}`;
+      resultEl.append(badge, body);
+      resultEl.hidden = false;
+    };
+
+    const resetRun = () => {
+      finishedInSession = false;
+      if (resultEl) {
+        resultEl.hidden = true;
+        resultEl.replaceChildren();
+      }
+    };
+
     const finish = (outcome = {}) => {
+      const rating = computeRating(outcome.score ?? 100);
+      const grade = outcome.grade || rating.grade;
+      const finalOutcome = { ...outcome, score: rating.score, grade };
       if (finishedInSession) {
-        if (resultEl && outcome.note) {
-          resultEl.textContent = `✓ 已更新保存：${outcome.note}`;
-          resultEl.hidden = false;
+        if (outcome.note) {
+          renderResult('✓ 已更新保存：', grade, rating.score, outcome.note, '');
         }
         return;
       }
       finishedInSession = true;
-      const rewardInfo = onComplete?.(game, outcome, currentMeta) || {};
-      if (resultEl) {
-        const rewardText = rewardInfo.rewardText ? ` ｜ 收获：${rewardInfo.rewardText}` : '';
-        resultEl.textContent = `🎉 挑战达成！${outcome.note || ''}${rewardText}`;
-        resultEl.hidden = false;
-      }
+      const rewardInfo = onComplete?.(game, finalOutcome, currentMeta) || {};
+      const newBestSuffix = rewardInfo.isNewBest ? '（刷新最高分！）' : '';
+      renderResult('🎉 挑战达成！', grade, rating.score, `${outcome.note || ''}${newBestSuffix}`, rewardInfo.rewardText || '');
     };
 
     const ctx = {
       signal: activeAbort.signal,
       finish,
+      bestRecord,
+      resetRun,
       onCustomSticker: (stk) => onCustomSticker?.(game, stk),
     };
 
-    if (game.template === 'rhythm') renderRhythm(stageEl, game, ctx);
+    if (game.template === 'flagship') {
+      if (game.variant === 'wok_fry') renderFriedRice(stageEl, game, ctx);
+      else if (game.variant === 'rhythm_piano') renderRhythmPiano(stageEl, game, ctx);
+      else if (game.variant === 'titration_lab') renderTitrationLab(stageEl, game, ctx);
+      else renderQuiz(stageEl, game, ctx);
+    } else if (game.template === 'rhythm') renderRhythm(stageEl, game, ctx);
     else if (game.template === 'formula') renderFormula(stageEl, game, ctx);
     else if (game.template === 'puzzle') renderPuzzle(stageEl, game, ctx);
     else if (game.template === 'craft') renderCraft(stageEl, game, ctx);

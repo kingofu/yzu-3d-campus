@@ -34,6 +34,13 @@ import {
   getCachedSolidMat,
   getCachedSnowRoofMat,
 } from './hero-helpers.js';
+import {
+  buildBranchTrunkGeometry,
+  buildBroadleafCanopyCardsGeo,
+  buildShrubCardsGeo,
+  getBarkMaterial,
+  getHeroFoliageMaterial,
+} from './foliage-cards.js';
 
 function makeBrickRedRoofMat(roofPbr, color = '#b84838') {
   return applyRoofSnow(new THREE.MeshStandardMaterial({
@@ -47,13 +54,16 @@ function makeBrickRedRoofMat(roofPbr, color = '#b84838') {
 }
 
 function makeTealGlassMat(tint = '#458a94', emissive = '#1c4249') {
-  return new THREE.MeshStandardMaterial({
+  return new THREE.MeshPhysicalMaterial({
+    color: '#dcebf4',
     map: getCurtainWallTexture(tint),
     emissive,
-    emissiveIntensity: 0.14,
-    roughness: 0.14,
-    metalness: 0.46,
-    envMapIntensity: 1.9,
+    emissiveIntensity: 0.16,
+    roughness: 0.08,
+    metalness: 0.24,
+    clearcoat: 1.0,
+    clearcoatRoughness: 0.04,
+    envMapIntensity: 2.25,
   });
 }
 
@@ -112,7 +122,7 @@ export function buildHehuachiMainTowerComplex(bGroup, ring, mats, darkPortalMat,
   });
   const silverMetalMat = getCachedSolidMat('#c8cfd4', 0.30, 0.28);
   const blackSteelMat = getCachedSolidMat('#2d3135', 0.50, 0.28);
-  const hedgeSlopeMat = getCachedSolidMat('#3a6e38', 0.92);
+  const hedgeSlopeMat = applyRoofSnow(new THREE.MeshStandardMaterial({ color: '#456b3c', roughness: 0.92 }), { minUp: 0.35, maxUp: 0.78, strength: 0.88 });
   const brassPlaqueMat = getCachedSolidMat('#c99d3b', 0.36, 0.26);
 
   // 裁平南侧旧 2.5D 误描报告厅凸耳（x∈[178,200], z>-91.5 压至 -91.5）
@@ -1022,11 +1032,13 @@ export function buildHehuachiYifuLibrary(bGroup, ring, mats, darkPortalMat, roof
     cSky.position.set(-31.2, 8.6, cv);
     wrap.add(cSky);
   }
-  const treeCanopyMat = getCachedSolidMat('#2f6430', 0.90);
+  const tShrubGeo = buildShrubCardsGeo();
+  const tShrubMat = getHeroFoliageMaterial('shrub', { color: '#466838', deciduous: false });
   for (const [tx, tz] of [[-19.5, -6.5], [-16.5, 4.2], [-22.8, 6.0], [-14.2, -3.5]]) {
-    const tShrub = new THREE.Mesh(new THREE.SphereGeometry(1.9, 8, 6), treeCanopyMat);
-    tShrub.scale.set(1.1, 0.72, 1.1);
-    tShrub.position.set(tx, 2.1, tz);
+    const tShrub = new THREE.Mesh(tShrubGeo, tShrubMat);
+    tShrub.scale.set(2.1, 1.9, 2.1);
+    tShrub.position.set(tx, 1.03, tz);
+    tShrub.castShadow = true;
     wrap.add(tShrub);
   }
   // 内庭院四面内墙成排采光窗
@@ -1550,8 +1562,6 @@ export function buildHehuachiAdminBuilding(bGroup, ring, mats, darkPortalMat, ro
   const cobaltGlassMat = makeTealGlassMat('#2f649c', '#142d4c');
   const crimsonFrameMat = getCachedSolidMat('#9a2a28', 0.45, 0.20);
   const acMat = getCachedSolidMat('#eceee9', 0.58, 0.12);
-  const palmTrunkMat = getCachedSolidMat('#6b4f3a', 0.90);
-  const palmLeafMat = getCachedSolidMat('#2d6b34', 0.88);
 
   // ① 裁平东侧 1F 门廊凸起与西侧 2.5F–3F 居中大会堂凸耳，挤出 5F 主楼体
   const trimmedRing = ring.map(([x, z]) => {
@@ -1665,13 +1675,19 @@ export function buildHehuachiAdminBuilding(bGroup, ring, mats, darkPortalMat, ro
   const entryGlass = new THREE.Mesh(new THREE.BoxGeometry(0.45, 3.8, 7.6), cobaltGlassMat);
   entryGlass.position.set(9.2, 2.2, -0.2);
   wrap.add(lintel, ledBar, entryGlass);
-  // 北翼拐角 3 株棕榈树
+  // 北翼拐角 3 株法桐（真树皮分枝树干 + 阔叶叶簇卡）
+  const northTreeTrunkGeo = buildBranchTrunkGeometry({ trunkH: 2.6, trunkR: 0.18, baseY: 0, branches: 4, branchStartY: 1.8, branchLen: 1.1, seed: 404 });
+  const northTreeCrownGeo = buildBroadleafCanopyCardsGeo(404);
+  const northTreeBarkMat = getBarkMaterial('platanus');
+  const northTreeLeafMat = getHeroFoliageMaterial('broadleaf', { color: '#4c703e', deciduous: false });
   for (const [px, pz] of [[12.6, -15.5], [15.4, -14.8], [13.8, -12.6]]) {
-    const trunk = new THREE.Mesh(new THREE.CylinderGeometry(0.14, 0.20, 3.8, 7), palmTrunkMat);
-    trunk.position.set(px, 1.9, pz);
-    const crown = new THREE.Mesh(new THREE.SphereGeometry(1.25, 8, 6), palmLeafMat);
-    crown.scale.set(1.2, 0.65, 1.2);
-    crown.position.set(px, 4.0, pz);
+    const trunk = new THREE.Mesh(northTreeTrunkGeo, northTreeBarkMat);
+    trunk.position.set(px, 0, pz);
+    trunk.castShadow = true;
+    const crown = new THREE.Mesh(northTreeCrownGeo, northTreeLeafMat);
+    crown.scale.setScalar(0.58);
+    crown.position.set(px, 0, pz);
+    crown.castShadow = true;
     wrap.add(trunk, crown);
   }
 
@@ -1786,8 +1802,8 @@ export function buildHehuachiGymComplex(bGroup, ring, mats, darkPortalMat, stone
   const brownDeckMat = getCachedSolidMat('#7d6352', 0.82);
   const acWhiteMat = getCachedSolidMat('#eceee9', 0.56, 0.14);
   const blackCapMat = getCachedSolidMat('#2c3035', 0.48, 0.26);
-  const grassMat = getCachedSolidMat('#3f783b', 0.92);
-  const shrubMat = getCachedSolidMat('#2f6332', 0.90);
+  const grassMat = applyRoofSnow(new THREE.MeshStandardMaterial({ color: '#3f783b', roughness: 0.92 }), { minUp: 0.35, maxUp: 0.78, strength: 0.88 });
+  const shrubMat = applyRoofSnow(new THREE.MeshStandardMaterial({ color: '#2f6332', roughness: 0.90 }), { minUp: 0.35, maxUp: 0.78, strength: 0.88 });
 
   const wrap = new THREE.Group();
   wrap.position.set(-340.3, 0, 215.1);
@@ -1902,10 +1918,13 @@ export function buildHehuachiGymComplex(bGroup, ring, mats, darkPortalMat, stone
   semiLawn.rotation.y = -Math.PI * 0.5;
   semiLawn.position.set(-13.5, 0.15, 54.5);
   wrap.add(semiLawn);
+  const gymShrubGeo = buildShrubCardsGeo();
+  const gymShrubMat = getHeroFoliageMaterial('shrub', { color: '#466838', deciduous: false });
   for (const [bx, bz] of [[-17.2, 57.5], [-13.5, 59.8], [-9.8, 57.5]]) {
-    const b = new THREE.Mesh(new THREE.SphereGeometry(1.15, 8, 6), shrubMat);
-    b.scale.set(1.1, 0.85, 1.1);
-    b.position.set(bx, 0.95, bz);
+    const b = new THREE.Mesh(gymShrubGeo, gymShrubMat);
+    b.scale.setScalar(1.5);
+    b.position.set(bx, 0.30, bz);
+    b.castShadow = true;
     wrap.add(b);
   }
   for (const side of [-1, 1]) {
@@ -2051,8 +2070,10 @@ export function buildHehuachiCenterCanteen(bGroup, ring, obb, mats, darkPortalMa
   const steelMat = getCachedSolidMat('#d8dfe6', 0.34, 0.28);
   const darkLampMat = getCachedSolidMat('#2c3035', 0.48, 0.26);
   const curtainRedMat = getCachedSolidMat('#b5282b', 0.76, 0.04);
-  const palmTrunkMat = getCachedSolidMat('#6b4f3a', 0.90);
-  const palmLeafMat = getCachedSolidMat('#2f6a34', 0.88);
+  const canteenTrunkGeo = buildBranchTrunkGeometry({ trunkH: 2.8, trunkR: 0.18, baseY: 0, branches: 4, branchStartY: 2.0, branchLen: 1.1, seed: 224 });
+  const canteenBarkMat = getBarkMaterial('platanus');
+  const canteenCrownGeo = buildBroadleafCanopyCardsGeo(224);
+  const canteenCrownMat = getHeroFoliageMaterial('broadleaf', { color: '#4c703e', deciduous: false });
 
   const H = 8.8; // 估算：二层餐厅主体 8.8m
   const part = createExtrudedPart(ring, null, 0.72, H, { ...mats, wallMat: whiteTileWall, roofCapMat: darkRoofMat });
@@ -2225,7 +2246,7 @@ export function buildHehuachiCenterCanteen(bGroup, ring, obb, mats, darkPortalMa
   }
   addMerged(wrap, barGeos, steelMat, { castShadow: false });
   const planterMat = getCachedSolidMat('#e0e2e4', 0.85);
-  const shrubMat = getCachedSolidMat('#2f6430', 0.90);
+  const shrubMat = applyRoofSnow(new THREE.MeshStandardMaterial({ color: '#2f6430', roughness: 0.90 }), { minUp: 0.35, maxUp: 0.78, strength: 0.88 });
   for (const pz of [-13.5, 5.2]) {
     const pBox = new THREE.Mesh(new THREE.BoxGeometry(1.1, 0.45, 7.2), planterMat);
     pBox.position.set(25.35, 0.225, pz);
@@ -2233,13 +2254,15 @@ export function buildHehuachiCenterCanteen(bGroup, ring, obb, mats, darkPortalMa
     bush.position.set(25.35, 0.68, pz);
     wrap.add(pBox, bush);
   }
-  // 东门前 4 棵棕榈树
+  // 东门前 4 株阔叶树（真树皮分枝树干 + 阔叶叶簇卡冠）
   for (const pz of [-12.0, -9.2, 2.5, 6.2]) {
-    const trunk = new THREE.Mesh(new THREE.CylinderGeometry(0.14, 0.20, 4.2, 7), palmTrunkMat);
-    trunk.position.set(28.0, 2.1, pz);
-    const crown = new THREE.Mesh(new THREE.SphereGeometry(1.3, 8, 6), palmLeafMat);
-    crown.scale.set(1.2, 0.62, 1.2);
-    crown.position.set(28.0, 4.4, pz);
+    const trunk = new THREE.Mesh(canteenTrunkGeo, canteenBarkMat);
+    trunk.position.set(28.0, 0, pz);
+    trunk.castShadow = true;
+    const crown = new THREE.Mesh(canteenCrownGeo, canteenCrownMat);
+    crown.scale.setScalar(0.62);
+    crown.position.set(28.0, 0, pz);
+    crown.castShadow = true;
     wrap.add(trunk, crown);
   }
   const plateE = createSignMesh('016|中心食堂', 'yzu_plate_hhc', 1.35, 0.85, { transparent: false });

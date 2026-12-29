@@ -101,6 +101,16 @@ export async function createCampus(scene, data, bounds, onProgress = null, optio
   // 静态装饰件空间分块合批（全画质生效）：建筑群与环境景观各按材质+120m 分块合并，压低主画面/阴影/倒影三遍场景的 Draw Call
   const mergeStats = await mergeStaticMeshes(buildingsGroup);
   const envMergeStats = await mergeStaticMeshes(env.envGroup);
+  // 为平面水面反射开启 Layer 1：仅反射建筑、桥梁、乔木、围墙与地形，自动跳过路人/街景道具/小灌木/草簇
+  const enableReflectLayer = (root) => {
+    if (!root) return;
+    root.traverse((obj) => {
+      if (obj.userData?.skipWaterReflection) return;
+      if (obj.isMesh || obj.isInstancedMesh) obj.layers.enable(1);
+    });
+  };
+  enableReflectLayer(buildingsGroup);
+  enableReflectLayer(env.envGroup);
   await nextFrame();
   onProgress?.('正在唤醒萌猫与路人…');
   await nextFrame();

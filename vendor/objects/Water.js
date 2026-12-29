@@ -82,6 +82,8 @@ class Water extends Mesh {
 		const q = new Vector4();
 
 		const textureMatrix = new Matrix4();
+		const lastCamPos = new Vector3( 1e9, 1e9, 1e9 );
+		const lastLookDir = new Vector3( 0, 0, 0 );
 
 		const mirrorCamera = new PerspectiveCamera();
 
@@ -182,25 +184,27 @@ class Water extends Mesh {
 
 					#include <logdepthbuf_fragment>
 					vec4 noise = getNoise( worldPosition.xz * size );
-					vec3 surfaceNormal = normalize( noise.xzy * vec3( 1.5, 1.0, 1.5 ) );
+					// 细腻微浪法线（保留清晰镜面倒影轮廓，消除旧版过度扭曲糊成一片的问题）
+					vec3 surfaceNormal = normalize( noise.xzy * vec3( 0.45, 1.0, 0.45 ) );
 
 					vec3 diffuseLight = vec3(0.0);
 					vec3 specularLight = vec3(0.0);
 
 					vec3 worldToEye = eye-worldPosition.xyz;
 					vec3 eyeDirection = normalize( worldToEye );
-					sunLight( surfaceNormal, eyeDirection, 100.0, 2.0, 0.5, diffuseLight, specularLight );
+					sunLight( surfaceNormal, eyeDirection, 140.0, 2.2, 0.35, diffuseLight, specularLight );
 
 					float distance = length(worldToEye);
 
 					vec2 distortion = surfaceNormal.xz * ( 0.001 + 1.0 / distance ) * distortionScale;
-					vec3 reflectionSample = vec3( texture2D( mirrorSampler, mirrorCoord.xy / mirrorCoord.w + distortion ) );
+					vec3 reflectionSample = vec3( texture2D( mirrorSampler, clamp( mirrorCoord.xy / mirrorCoord.w + distortion, 0.002, 0.998 ) ) );
 
 					float theta = max( dot( eyeDirection, surfaceNormal ), 0.0 );
-					float rf0 = 0.02;
-					float reflectance = rf0 + ( 1.0 - rf0 ) * pow( ( 1.0 - theta ), 5.0 );
-					vec3 scatter = max( 0.0, dot( surfaceNormal, eyeDirection ) ) * waterColor;
-					vec3 albedo = mix( ( sunColor * diffuseLight * 0.3 + scatter ) * getShadowMask(), reflectionSample + specularLight, reflectance );
+					// 写实建筑漫游水体菲涅尔：高明度青灰镜面反射（近似参考图银灰青湖面），掠射角达 96%
+					float rf0 = 0.22;
+					float reflectance = clamp( rf0 + ( 1.0 - rf0 ) * pow( ( 1.0 - theta ), 2.6 ), 0.22, 0.96 );
+					vec3 scatter = ( 0.42 + 0.58 * max( 0.0, dot( surfaceNormal, eyeDirection ) ) ) * waterColor;
+					vec3 albedo = mix( ( sunColor * diffuseLight * 0.10 + scatter ) * getShadowMask(), reflectionSample + specularLight, reflectance );
 					vec3 outgoingLight = albedo;
 					gl_FragColor = vec4( outgoingLight, alpha );
 
@@ -316,14 +320,26 @@ class Water extends Mesh {
 
 			eye.setFromMatrixPosition( camera.matrixWorld );
 
-			// 倒影降频：隔帧跳过反射 Pass（仅重绘倒影目标，材质仍每帧正常绘制）
+			// 倒影智能降频：切视角大位移立即重绘；相机移动时按 reflectionInterval 刷新；静止时 24 帧刷一次（避免逐帧打断主画布 MSAA）
 			const reflectionInterval = Math.max( 1, scope.userData.reflectionInterval | 0 );
 			if ( reflectionInterval > 1 && scope.userData._reflectionEverDone ) {
-				scope.userData._reflectionCounter += 1;
-				if ( scope.userData._reflectionCounter % reflectionInterval !== 0 ) return;
+				const movedSq = cameraWorldPosition.distanceToSquared( lastCamPos );
+				const dirDeltaSq = lookAtPosition.distanceToSquared( lastLookDir );
+				const jumped = movedSq > 4.0;
+				if ( !jumped ) {
+					const moving = movedSq > 0.04 || dirDeltaSq > 0.0004;
+					const effInterval = moving ? reflectionInterval : Math.max( reflectionInterval, 24 );
+					scope.userData._reflectionCounter += 1;
+					const phase = ( scope.userData._reflectionPhase | 0 ) % effInterval;
+					if ( ( scope.userData._reflectionCounter + phase ) % effInterval !== 0 ) return;
+				} else {
+					scope.userData._reflectionCounter = 0;
+				}
 			} else {
 				scope.userData._reflectionCounter = 0;
 			}
+			lastCamPos.copy( cameraWorldPosition );
+			lastLookDir.copy( lookAtPosition );
 			scope.userData._reflectionEverDone = true;
 
 			// Render
@@ -332,6 +348,13 @@ class Water extends Mesh {
 
 			const currentXrEnabled = renderer.xr.enabled;
 			const currentShadowAutoUpdate = renderer.shadowMap.autoUpdate;
+
+			// 可选倒影图层剔除：仅反射天空、建筑、桥梁与乔木（跳过海量小灌木/路人/小品，大幅降低反射 Pass 开销）
+			if ( scope.userData.reflectionLayer ) {
+				mirrorCamera.layers.set( scope.userData.reflectionLayer );
+			} else {
+				mirrorCamera.layers.set( 0 );
+			}
 
 			scope.visible = false;
 

@@ -6,6 +6,7 @@
 import * as THREE from 'three';
 import { getBulletinBoardTexture, getWayfindingPanelTexture } from './textures.js';
 import { ringCenter } from './data.js';
+import { applyRoofSnow } from './hero-helpers.js';
 
 function cleanLandmarkLabel(rawName) {
   const s = String(rawName || '').trim();
@@ -101,6 +102,10 @@ export function addCampusMicroLandscape(parentGroup, data, junctions, isStreetPr
   const goldLeafMat = new THREE.MeshStandardMaterial({ color: '#c49b3a', roughness: 0.84 });
   const flowerPinkMat = new THREE.MeshStandardMaterial({ color: '#dc5b7d', roughness: 0.72 });
   const flowerGoldMat = new THREE.MeshStandardMaterial({ color: '#ecc048', roughness: 0.72 });
+  applyRoofSnow(hedgeMat, { minUp: 0.20, maxUp: 0.62, strength: 0.96 });
+  applyRoofSnow(photiniaMat, { minUp: 0.20, maxUp: 0.62, strength: 0.96 });
+  applyRoofSnow(goldLeafMat, { minUp: 0.20, maxUp: 0.62, strength: 0.96 });
+  const flowerInsts = [];
   const bollardMat = new THREE.MeshStandardMaterial({ color: '#c4c1b8', roughness: 0.74, metalness: 0.05 });
 
   const bulletinTex = getBulletinBoardTexture(campusName);
@@ -357,6 +362,7 @@ export function addCampusMicroLandscape(parentGroup, data, junctions, isStreetPr
       }
       flInst.instanceMatrix.needsUpdate = true;
       microGroup.add(flInst);
+      flowerInsts.push(flInst);
       scalable.push({ mesh: flInst, full: list.length * 3, parentMesh, parentIndices });
     };
     buildFlowers(pinkList, flowerPinkMat, boxInst);
@@ -618,6 +624,33 @@ export function addCampusMicroLandscape(parentGroup, data, junctions, isStreetPr
       nightRatio = Math.max(0.05, Math.min(1, Number(ratio) || 1));
       nightAuto = Boolean(auto);
       applyBulletinEmissive();
+    },
+    setSeason(seasonKey = 'summer') {
+      const sk = seasonKey === 'spring' || seasonKey === 'autumn' || seasonKey === 'winter' ? seasonKey : 'summer';
+      if (sk === 'winter') {
+        hedgeMat.color.set('#6e827b');
+        photiniaMat.color.set('#735f64');
+        goldLeafMat.color.set('#8c8d86');
+      } else if (sk === 'autumn') {
+        hedgeMat.color.set('#446036');
+        photiniaMat.color.set('#843828');
+        goldLeafMat.color.set('#bd9634');
+        flowerPinkMat.color.set('#c46450');
+        flowerGoldMat.color.set('#d8a638');
+      } else if (sk === 'spring') {
+        hedgeMat.color.set('#38743c');
+        photiniaMat.color.set('#9c3442');
+        goldLeafMat.color.set('#c8d244');
+        flowerPinkMat.color.set('#e86c92');
+        flowerGoldMat.color.set('#f2c84c');
+      } else {
+        hedgeMat.color.set('#346b3c');
+        photiniaMat.color.set('#8f3136');
+        goldLeafMat.color.set('#c49b3a');
+        flowerPinkMat.color.set('#dc5b7d');
+        flowerGoldMat.color.set('#ecc048');
+      }
+      for (const fl of flowerInsts) fl.visible = sk !== 'winter';
     },
     setQuality(tier) {
       const ratio = tier === 'low' ? 0.40 : tier === 'medium' ? 0.72 : 1.0;

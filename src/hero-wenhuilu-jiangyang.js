@@ -39,13 +39,16 @@ function makeRoofMat(roofPbr, color) {
 }
 
 function makeGlassMat(tint, emissive = '#162c34') {
-  return new THREE.MeshStandardMaterial({
+  return new THREE.MeshPhysicalMaterial({
+    color: '#dcebf4',
     map: getCurtainWallTexture(tint),
     emissive,
-    emissiveIntensity: 0.14,
-    roughness: 0.14,
-    metalness: 0.45,
-    envMapIntensity: 1.85,
+    emissiveIntensity: 0.16,
+    roughness: 0.08,
+    metalness: 0.24,
+    clearcoat: 1.0,
+    clearcoatRoughness: 0.04,
+    envMapIntensity: 2.25,
   });
 }
 
@@ -895,12 +898,13 @@ export function buildJybNewTeachingComplex(bGroup, ring, obb, mats, darkPortalMa
 // 9) 江阳路北 016留学生教学楼（彻底还原：50 年代 2F 青砖深灰瓦 U 形历史楼 + 南 2F 外廊 + 双卡其抹灰拱门塔楼与金色五角星浮雕！）
 export function buildJybIntlTeaching016(bGroup, ring, obb, mats, darkPortalMat, roofPbr, stoneBump) {
   const blueBrickMat = applyGroundContactAO(new THREE.MeshStandardMaterial({
-    map: getStoneTexture('#737877'),
+    color: '#d4dad8',
+    map: getStoneTexture('#969d9e'),
     bumpMap: stoneBump,
-    bumpScale: 0.08,
-    roughness: 0.90,
-  }), 2.0, 0.72);
-  const darkTileMat = makeRoofMat(roofPbr, '#4a5058');
+    bumpScale: 0.07,
+    roughness: 0.86,
+  }), 2.0, 0.82);
+  const darkTileMat = makeRoofMat(roofPbr, '#6c737c');
   const khakiStuccoMat = getCachedSolidMat('#c4b18e', 0.84, 0.04);
   const railBrownMat = getCachedSolidMat('#5c4033', 0.82, 0.04);
   const goldStarMat = getCachedSolidMat('#e6be4c', 0.3, 0.65);
@@ -1072,7 +1076,7 @@ export function buildJybMedicalComplex019(bGroup, ring, obb, mats, darkPortalMat
   for (let fl = 1; fl <= 6; fl += 1) {
     bGroup.add(createPerimeterBand(ring, fl * 3.6, 0.36, 0.52, bandMat));
   }
-  bGroup.add(createPerimeterBand(ring, H - 0.1, 0.85, 0.55, bandMat));
+  bGroup.add(createPerimeterBand(ring, H - 0.1, 0.85, 0.55, getCachedSnowRoofMat('#d8d0b4', 0.78)));
 
   // 计算北墙最小局部 lz 用于紧贴布置白色弧形单车棚
   const cosA = Math.cos(-obb.angle);
@@ -1121,7 +1125,12 @@ export function buildJybMedicalComplex019(bGroup, ring, obb, mats, darkPortalMat
   elevHouse.castShadow = true;
   const waterTank = new THREE.Mesh(new THREE.BoxGeometry(4.4, 2.2, 3.2), towerSteelMat);
   waterTank.position.set(16.0, H + 1.1, -1.2);
-  wrap.add(elevHouse, waterTank);
+  const roofSnowCapMat = getCachedSnowRoofMat('#e8ecef', 0.76);
+  const elevHouseSnow = new THREE.Mesh(new THREE.BoxGeometry(6.9, 0.16, 5.7), roofSnowCapMat);
+  elevHouseSnow.position.set(8.5, H + 3.28, -1.2);
+  const waterTankSnow = new THREE.Mesh(new THREE.BoxGeometry(4.5, 0.16, 3.3), roofSnowCapMat);
+  waterTankSnow.position.set(16.0, H + 2.28, -1.2);
+  wrap.add(elevHouse, waterTank, elevHouseSnow, waterTankSnow);
 
   const towerGrp = new THREE.Group();
   towerGrp.position.set(-10.0, H, 0);
@@ -1548,7 +1557,8 @@ export function buildJynEngineeringHall018(bGroup, ring, obb, mats, darkPortalMa
   crownTop.castShadow = true;
   const innerDrum = new THREE.Mesh(new THREE.CylinderGeometry(2.6, 2.8, 2.4, 18), mintGlassMat);
   innerDrum.position.set(tx, 16.4, tz);
-  const innerDome = new THREE.Mesh(new THREE.SphereGeometry(2.6, 18, 12, 0, Math.PI * 2, 0, Math.PI * 0.5), mintGlassMat);
+  const innerDomeMat = applyRoofSnow(makeGlassMat('#4e9086', '#1c3e39'), { minUp: 0.35, maxUp: 0.78, strength: 0.88 });
+  const innerDome = new THREE.Mesh(new THREE.SphereGeometry(2.6, 18, 12, 0, Math.PI * 2, 0, Math.PI * 0.5), innerDomeMat);
   innerDome.position.set(tx, 17.5, tz);
   wrap.add(towerBody, crownTop, innerDrum, innerDome);
   highlightMeshes.push(towerBody);

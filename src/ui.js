@@ -850,10 +850,14 @@ export function setupUI({
         const card = document.createElement('div');
         card.className = `手账条目${unlocked ? ' 已解锁' : ''}`;
         const stkText = cg.reward?.sticker ? ` ｜ 贴纸：${cg.reward.sticker.badge}` : '';
+        const flagTag = cg.flagship ? '<span class="旗舰徽标">★ 旗舰</span>' : '';
+        const statusText = unlocked
+          ? (rec?.bestGrade ? `${rec.bestGrade}级 · ${rec.bestScore || 0}分 (×${clears})` : `已打卡 ×${clears}`)
+          : '未体验';
         card.innerHTML = `
           <div class="手账条目标题行">
-            <strong>${cg.collegeName} · ${cg.title}</strong>
-            <span class="手账状态标签 ${unlocked ? '完成' : ''}">${unlocked ? `已打卡 ×${clears}` : '未体验'}</span>
+            <strong>${cg.collegeName} · ${cg.title}${flagTag}</strong>
+            <span class="手账状态标签 ${unlocked ? '完成' : ''}">${statusText}</span>
           </div>
           <div class="手账条目描述">${cg.subtitle}${stkText}</div>
         `;
@@ -2179,9 +2183,18 @@ export function setupUI({
         onComplete: (game, outcome) => {
           const prev = passport.collegeGames?.[game.id] || { clears: 0, bestScore: 0 };
           const firstClear = prev.clears === 0;
+          const nextScore = Math.max(0, Number(outcome.score) || 100);
+          const gradeRank = { C: 0, B: 1, A: 2, S: 3 };
+          const prevBest = prev.bestScore || 0;
+          const isNewBest = !firstClear && nextScore > prevBest;
+          const nextGrade = outcome.grade || prev.bestGrade || '';
+          const bestGrade = (prev.bestGrade && (gradeRank[prev.bestGrade] ?? -1) > (gradeRank[nextGrade] ?? -1))
+            ? prev.bestGrade
+            : (nextGrade || prev.bestGrade);
           passport.collegeGames[game.id] = {
             clears: prev.clears + 1,
-            bestScore: Math.max(prev.bestScore || 0, outcome.score || 100),
+            bestScore: Math.max(prevBest, nextScore),
+            ...(bestGrade ? { bestGrade } : {}),
           };
           const parts = [];
           const rw = game.reward || {};
@@ -2244,7 +2257,7 @@ export function setupUI({
           }
           const rewardText = parts.length > 0 ? parts.join(' · ') : '学院打卡次数 +1';
           showToast(`${game.collegeName}「${game.title}」完成：${rewardText}`, 4200);
-          return { rewardText };
+          return { rewardText, isNewBest };
         },
           });
           return collegeGameModal;
@@ -2259,12 +2272,13 @@ export function setupUI({
   }
   function openCollegeGame(game, anchor) {
     if (!game) return;
+    const bestRecord = passport.collegeGames?.[game.id] || null;
     if (collegeGameModal) {
-      collegeGameModal.open(game, anchor);
+      collegeGameModal.open(game, anchor, bestRecord);
       return;
     }
     ensureCollegeGameModal().then((modal) => {
-      modal?.open(game, anchor);
+      modal?.open(game, anchor, bestRecord);
     });
   }
   closeAllPanels();

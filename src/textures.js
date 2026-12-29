@@ -4,6 +4,59 @@ import { BUILDING_PALETTES } from './config.js';
 
 const textureCache = new Map();
 const staticTexLoader = new THREE.TextureLoader();
+const photoImageCache = new Map();
+
+// 轻量本地摄影贴图加载器（Poly Haven CC0 WebP）：加载完成后回调重绘 CanvasTexture 并置脏上传 GPU
+function loadPhotoImage(url, onReady) {
+  let entry = photoImageCache.get(url);
+  if (entry) {
+    if (entry.img) onReady(entry.img);
+    else if (!entry.failed) entry.waiters.push(onReady);
+    return;
+  }
+  entry = { img: null, failed: false, waiters: [onReady] };
+  photoImageCache.set(url, entry);
+  const img = new Image();
+  img.decoding = 'async';
+  img.onload = () => {
+    entry.img = img;
+    const cbs = entry.waiters.splice(0);
+    for (const cb of cbs) {
+      try { cb(img); } catch {}
+    }
+  };
+  img.onerror = () => {
+    entry.failed = true;
+    entry.waiters.length = 0;
+  };
+  img.src = url;
+}
+
+function drawPhotoTintedBase(ctx, img, w, h, tintHex, { photoAlpha = 0.72, tileX = 1, tileY = 1, overlayBoost = 0.25 } = {}) {
+  ctx.save();
+  ctx.fillStyle = tintHex;
+  ctx.fillRect(0, 0, w, h);
+  const tw = w / tileX;
+  const th = h / tileY;
+  // 先以正片叠底融入真实摄影砖石/灰泥明暗肌理，再用柔和透明度叠合原摄影微色差
+  ctx.globalCompositeOperation = 'multiply';
+  ctx.globalAlpha = photoAlpha;
+  for (let ty = 0; ty < tileY; ty += 1) {
+    for (let tx = 0; tx < tileX; tx += 1) {
+      ctx.drawImage(img, tx * tw, ty * th, tw, th);
+    }
+  }
+  if (overlayBoost > 0.01) {
+    ctx.globalCompositeOperation = 'source-over';
+    ctx.globalAlpha = overlayBoost;
+    for (let ty = 0; ty < tileY; ty += 1) {
+      for (let tx = 0; tx < tileX; tx += 1) {
+        ctx.drawImage(img, tx * tw, ty * th, tw, th);
+      }
+    }
+  }
+  ctx.restore();
+}
 
 // 加载离线预压的 Poly Haven CC0 .webp PBR 贴图（零启动 Canvas 阻塞，共享标记避免切校区释放）
 export function loadStaticPbrTexture(url, { repeatX = 1, repeatY = 1, srgb = false } = {}) {
@@ -350,41 +403,41 @@ export function getFacadeTextures(styleKey = 'academic') {
     const wy = styleKey === 'library' ? 38 : 46;
     const wh = styleKey === 'library' ? 156 : styleKey === 'historic_grand' ? 142 : 132;
 
-    // 窗洞深度凹槽阴影（上过梁阴影深于侧边，强化立体进深）
-    ctx.fillStyle = 'rgba(20, 26, 34, 0.42)';
-    ctx.fillRect(wx - 5, wy - 6, ww + 10, wh + 10);
+    // 窗洞深度凹槽阴影（上过梁阴影深于侧边，强化真实建筑 3D 进深）
     ctx.fillStyle = 'rgba(12, 16, 22, 0.56)';
-    ctx.fillRect(wx - 3, wy - 5, ww + 6, 12);
+    ctx.fillRect(wx - 6, wy - 7, ww + 12, wh + 12);
+    ctx.fillStyle = 'rgba(8, 12, 18, 0.74)';
+    ctx.fillRect(wx - 4, wy - 6, ww + 8, 16);
 
     // 凹凸图：窗洞内凹
-    bctx.fillStyle = 'rgb(44,44,44)';
+    bctx.fillStyle = 'rgb(34,34,34)';
     bctx.fillRect(wx - 4, wy - 4, ww + 8, wh + 8);
 
-    // 玻璃基底（室内深景渐变 + 顶部窗帘/百叶暗带 + 玻璃斜向天光反射条纹）
+    // 玻璃基底（深邃写实玻璃底色，将镜面反射权交给 HDRI + 室内视差着色器，避免亮灰假反光块）
     const grad = ctx.createLinearGradient(wx, wy, wx, wy + wh);
-    grad.addColorStop(0, '#4f718d');
-    grad.addColorStop(0.24, '#6286a3');
-    grad.addColorStop(0.55, pal.windowTint);
-    grad.addColorStop(1, '#1c2936');
+    grad.addColorStop(0, '#1e3040');
+    grad.addColorStop(0.28, '#283d50');
+    grad.addColorStop(0.62, pal.windowTint);
+    grad.addColorStop(1, '#101922');
     ctx.fillStyle = grad;
     ctx.fillRect(wx, wy, ww, wh);
 
-    // 室内微弱百叶/窗帘层次
-    ctx.fillStyle = 'rgba(14, 22, 32, 0.24)';
-    ctx.fillRect(wx, wy, ww, wh * 0.22);
-    ctx.fillStyle = 'rgba(200, 228, 248, 0.14)';
+    // 室内微弱百叶/窗帘层次与顶灯深邃过渡
+    ctx.fillStyle = 'rgba(8, 13, 20, 0.36)';
+    ctx.fillRect(wx, wy, ww, wh * 0.24);
+    ctx.fillStyle = 'rgba(180, 212, 236, 0.10)';
     ctx.beginPath();
     ctx.moveTo(wx + ww * 0.08, wy);
-    ctx.lineTo(wx + ww * 0.34, wy);
-    ctx.lineTo(wx + ww * 0.12, wy + wh);
+    ctx.lineTo(wx + ww * 0.30, wy);
+    ctx.lineTo(wx + ww * 0.10, wy + wh);
     ctx.lineTo(wx, wy + wh);
     ctx.closePath();
     ctx.fill();
 
-    // 关键 PBR 区分：玻璃区域粗糙度压至 ~0.10（rgb 26），在 PMREM 环境光下呈现真实镜面天空/暮光/夜灯反射
-    rctx.fillStyle = 'rgb(18,18,18)';
+    // 关键 PBR 区分：玻璃区域粗糙度压至 ~0.06（rgb 15），在 1K HDRI 环境光下呈现锐利天空云层镜面反射
+    rctx.fillStyle = 'rgb(15,15,15)';
     rctx.fillRect(wx, wy, ww, wh);
-    bctx.fillStyle = 'rgb(64,64,64)';
+    bctx.fillStyle = 'rgb(52,52,52)';
     bctx.fillRect(wx + 2, wy + 2, ww - 4, wh - 4);
 
     // 实景风格多格窗棂与外框
@@ -458,41 +511,97 @@ export function getFacadeTextures(styleKey = 'academic') {
   const emissiveMap = configureTexture(emitCanvas, { repeatX: 1, repeatY: 1, srgb: true });
   const roughnessMap = configureTexture(roughCanvas, { repeatX: 1, repeatY: 1, srgb: false });
   const bumpMap = configureTexture(bumpCanvas, { repeatX: 1, repeatY: 1, srgb: false });
-  const normalMap = configureTexture(buildNormalCanvasFromHeight(bumpCanvas, 2.2), { repeatX: 1, repeatY: 1, srgb: false });
+  const normalMap = configureTexture(buildNormalCanvasFromHeight(bumpCanvas, 2.5), { repeatX: 1, repeatY: 1, srgb: false });
+
+  // 叠加真实 Poly Haven CC0 摄影级砖石/干挂花岗岩/风化抹灰基底（仅作用于非玻璃墙面，保留精准色相与锐利窗框）
+  const photoWallUrl = (styleKey === 'crimson_historic' || styleKey === 'brick_modern')
+    ? './assets/textures/pbr/red_brick_diff.webp'
+    : (styleKey === 'grey_brick' || styleKey === 'grey_red_roof')
+      ? './assets/textures/pbr/grey_brick_diff.webp'
+      : (styleKey === 'library' || styleKey === 'modern' || styleKey === 'modern_cream' || styleKey === 'taupe_modern' || styleKey === 'slate_modern')
+        ? './assets/textures/pbr/granite_diff.webp'
+        : './assets/textures/pbr/plaster_diff.webp';
+  loadPhotoImage(photoWallUrl, (photoImg) => {
+    // 仅在墙面区（依据 roughnessMap 区分：玻璃处 r<40 保持纯净深玻璃）混合真实摄影墙体肌理
+    const tmp = document.createElement('canvas');
+    tmp.width = W;
+    tmp.height = H;
+    const tctx = tmp.getContext('2d');
+    tctx.drawImage(albedoCanvas, 0, 0);
+    // 将真实摄影纹理以 2×1 平铺乘算并柔光融入当前立面底板
+    const pCanvas = document.createElement('canvas');
+    pCanvas.width = W;
+    pCanvas.height = H;
+    const pctx = pCanvas.getContext('2d');
+    pctx.drawImage(photoImg, 0, 0, W / 2, H);
+    pctx.drawImage(photoImg, W / 2, 0, W / 2, H);
+
+    const aData = tctx.getImageData(0, 0, W, H);
+    const pData = pctx.getImageData(0, 0, W, H).data;
+    const rData = rctx.getImageData(0, 0, W, H).data;
+    const ad = aData.data;
+    const isBrick = photoWallUrl.includes('brick');
+    const strength = isBrick ? 0.62 : 0.48;
+    for (let i = 0; i < ad.length; i += 4) {
+      // 跳过低粗糙度玻璃像素（rData[i] < 60）
+      if (rData[i] < 60) continue;
+      // 归一化摄影细节围绕均值 1.0（保留建筑准确配色同时注入真实颗粒/砖缝/污渍起伏）
+      const pr = pData[i] / 168.0;
+      const pg = pData[i + 1] / 168.0;
+      const pb = pData[i + 2] / 168.0;
+      const mr = 1.0 + (pr - 1.0) * strength;
+      const mg = 1.0 + (pg - 1.0) * strength;
+      const mb = 1.0 + (pb - 1.0) * strength;
+      ad[i] = Math.max(0, Math.min(255, Math.round(ad[i] * mr)));
+      ad[i + 1] = Math.max(0, Math.min(255, Math.round(ad[i + 1] * mg)));
+      ad[i + 2] = Math.max(0, Math.min(255, Math.round(ad[i + 2] * mb)));
+    }
+    ctx.putImageData(aData, 0, 0);
+    map.needsUpdate = true;
+  });
+
   const result = { map, emissiveMap, roughnessMap, bumpMap, normalMap };
   textureCache.set(key, result);
   return result;
 }
 
-// 瓦面屋顶纹理（支持航拍实景的红瓦 #b35338 与东区/凉亭的黛瓦 #3a424a）
-export function getRoofTexture(baseColor = '#b35338') {
+// 瓦面屋顶纹理（结合 Poly Haven CC0 实拍陶瓦/青瓦摄影肌理，支持红瓦与江南黛瓦）
+export function getRoofTexture(baseColor = '#8f4635') {
   const key = `roof:${baseColor}`;
   if (textureCache.has(key)) return textureCache.get(key);
 
+  const S = 512;
   const canvas = document.createElement('canvas');
-  canvas.width = 128;
-  canvas.height = 128;
+  canvas.width = S;
+  canvas.height = S;
   const ctx = canvas.getContext('2d');
   ctx.fillStyle = baseColor;
-  ctx.fillRect(0, 0, 128, 128);
+  ctx.fillRect(0, 0, S, S);
 
-  for (let x = 0; x < 128; x += 8) {
-    ctx.fillStyle = 'rgba(255,255,255,0.10)';
-    ctx.fillRect(x, 0, 2, 128);
+  for (let x = 0; x < S; x += 24) {
+    ctx.fillStyle = 'rgba(255,255,255,0.08)';
+    ctx.fillRect(x, 0, 5, S);
     ctx.fillStyle = 'rgba(0,0,0,0.18)';
-    ctx.fillRect(x + 6, 0, 2, 128);
+    ctx.fillRect(x + 18, 0, 6, S);
   }
-  for (let y = 0; y < 128; y += 16) {
-    ctx.fillStyle = 'rgba(0,0,0,0.14)';
-    ctx.fillRect(0, y, 128, 2);
+  for (let y = 0; y < S; y += 48) {
+    ctx.fillStyle = 'rgba(0,0,0,0.16)';
+    ctx.fillRect(0, y, S, 4);
   }
 
   const tex = configureTexture(canvas, { repeatX: 4, repeatY: 4, srgb: true });
+  const c = new THREE.Color(baseColor);
+  const isWarmClay = c.r > c.b + 0.08;
+  const photoUrl = isWarmClay ? './assets/textures/pbr/roof_clay_diff.webp' : './assets/textures/pbr/roof_grey_diff.webp';
+  loadPhotoImage(photoUrl, (img) => {
+    drawPhotoTintedBase(ctx, img, S, S, baseColor, { photoAlpha: 0.78, tileX: 2, tileY: 2, overlayBoost: 0.28 });
+    tex.needsUpdate = true;
+  });
   textureCache.set(key, tex);
   return tex;
 }
 
-// 校园草坪与大地肌理纹理（Poly Haven CC0 leafy_grass.webp，免冷启动主线程绘制）
+// 校园草坪与大地摄影级青草肌理（Poly Haven CC0 leafy_grass.webp，丰盈青绿不偏泥褐）
 export function getGroundTexture() {
   return loadStaticPbrTexture('./assets/textures/grass_diff.webp', { repeatX: 28, repeatY: 28, srgb: true });
 }
@@ -502,14 +611,36 @@ export function getGroundBumpMap() {
   return loadStaticPbrTexture('./assets/textures/grass_bump.webp', { repeatX: 28, repeatY: 28, srgb: false });
 }
 
-// 绿地与中轴草坪纹理
+// 绿地与中轴草坪摄影纹理
 export function getLawnTexture() {
   return loadStaticPbrTexture('./assets/textures/grass_diff.webp', { repeatX: 4, repeatY: 4, srgb: true });
 }
 
-// 石材广场与中轴步行道铺装纹理（Poly Haven CC0 concrete_pavement_02.webp）
+// 石材广场与中轴步行道暖灰石砖铺装纹理（Poly Haven CC0 concrete_pavement_02.webp，洁净暖石灰）
 export function getPlazaTexture() {
   return loadStaticPbrTexture('./assets/textures/plaza_diff.webp', { repeatX: 1, repeatY: 1, srgb: true });
+}
+
+// 远景城市背景建筑低对比立面纹理（消除校外纯白无纹理盒子，柔和融入雾化天际线）
+export function getCityBlockTexture() {
+  if (textureCache.has('city_block_facade')) return textureCache.get('city_block_facade');
+  const canvas = document.createElement('canvas');
+  canvas.width = 128;
+  canvas.height = 256;
+  const ctx = canvas.getContext('2d');
+  ctx.fillStyle = '#c8ccd0';
+  ctx.fillRect(0, 0, 128, 256);
+  for (let y = 10; y < 252; y += 22) {
+    ctx.fillStyle = 'rgba(118, 128, 138, 0.28)';
+    for (let x = 8; x < 120; x += 22) {
+      ctx.fillRect(x, y, 14, 12);
+    }
+    ctx.fillStyle = 'rgba(255, 255, 255, 0.14)';
+    ctx.fillRect(0, y - 3, 128, 2);
+  }
+  const tex = configureTexture(canvas, { repeatX: 2, repeatY: 2, srgb: true });
+  textureCache.set('city_block_facade', tex);
+  return tex;
 }
 
 // 平屋顶浅灰建筑保护层与伸缩分格纹理（避免现代大楼呈现纯黑平板）
@@ -520,11 +651,11 @@ export function getFlatRoofTexture(baseColor = '#7d858e') {
   canvas.width = 256;
   canvas.height = 256;
   const ctx = canvas.getContext('2d');
-  // 提亮过暗的屋顶基色至真实水泥/防水砾石屋面亮度区间
+  // 收敛水泥防水屋面至真实中灰亮度区间（杜绝过曝粉白平屋顶）
   const c = new THREE.Color(baseColor);
   const hsl = { h: 0, s: 0, l: 0 };
   c.getHSL(hsl);
-  if (hsl.l < 0.44) c.setHSL(hsl.h, Math.min(hsl.s, 0.18), 0.46 + hsl.l * 0.22);
+  c.setHSL(hsl.h, Math.min(hsl.s, 0.14), Math.max(0.36, Math.min(0.54, hsl.l)));
   ctx.fillStyle = `#${c.getHexString()}`;
   ctx.fillRect(0, 0, 256, 256);
 
@@ -553,101 +684,118 @@ export function getFlatRoofTexture(baseColor = '#7d858e') {
   return tex;
 }
 
-// 花岗岩/石砌墙面纹理（南门花岗岩、015老化学馆连廊拱洞石墙）
-export function getStoneTexture(baseColor = '#b4aea4') {
+// 花岗岩/石砌墙面摄影纹理（南门花岗岩、015老化学馆连廊拱洞石墙）
+export function getStoneTexture(baseColor = '#a6a096') {
   const key = `stone:${baseColor}`;
   if (textureCache.has(key)) return textureCache.get(key);
+  const S = 512;
   const canvas = document.createElement('canvas');
-  canvas.width = 128;
-  canvas.height = 128;
+  canvas.width = S;
+  canvas.height = S;
   const ctx = canvas.getContext('2d');
   ctx.fillStyle = baseColor;
-  ctx.fillRect(0, 0, 128, 128);
-
-  for (let i = 0; i < 520; i += 1) {
-    const x = (i * 47) % 128;
-    const y = (i * 31) % 128;
-    ctx.fillStyle = i % 2 === 0 ? 'rgba(255,255,255,0.09)' : 'rgba(40,36,32,0.10)';
-    ctx.fillRect(x, y, 3, 2);
-  }
-  ctx.strokeStyle = 'rgba(65, 60, 54, 0.22)';
-  ctx.lineWidth = 1.5;
-  for (let y = 0; y < 128; y += 32) {
-    ctx.beginPath(); ctx.moveTo(0, y); ctx.lineTo(128, y); ctx.stroke();
-    const off = (y / 32) % 2 === 0 ? 0 : 32;
-    for (let x = off; x < 128; x += 64) {
-      ctx.beginPath(); ctx.moveTo(x, y); ctx.lineTo(x, y + 32); ctx.stroke();
+  ctx.fillRect(0, 0, S, S);
+  ctx.strokeStyle = 'rgba(55, 50, 44, 0.24)';
+  ctx.lineWidth = 3;
+  for (let y = 0; y < S; y += 128) {
+    ctx.beginPath(); ctx.moveTo(0, y); ctx.lineTo(S, y); ctx.stroke();
+    const off = (y / 128) % 2 === 0 ? 0 : 128;
+    for (let x = off; x < S; x += 256) {
+      ctx.beginPath(); ctx.moveTo(x, y); ctx.lineTo(x, y + 128); ctx.stroke();
     }
   }
   const tex = configureTexture(canvas, { repeatX: 1, repeatY: 1, srgb: true });
+  loadPhotoImage('./assets/textures/pbr/granite_diff.webp', (img) => {
+    drawPhotoTintedBase(ctx, img, S, S, baseColor, { photoAlpha: 0.72, tileX: 2, tileY: 2, overlayBoost: 0.24 });
+    tex.needsUpdate = true;
+  });
   textureCache.set(key, tex);
   return tex;
 }
 
-// 田径场塑胶跑道纹理
+// 田径场塑胶跑道纹理（沉稳写实砖红塑胶颗粒，避免高亮粉红塑料感）
 export function getTrackTexture() {
   if (textureCache.has('track')) return textureCache.get('track');
   const canvas = document.createElement('canvas');
-  canvas.width = 128;
-  canvas.height = 128;
+  canvas.width = 256;
+  canvas.height = 256;
   const ctx = canvas.getContext('2d');
-  ctx.fillStyle = '#c45b46';
-  ctx.fillRect(0, 0, 128, 128);
-  for (let i = 0; i < 420; i += 1) {
-    const x = (i * 37) % 128;
-    const y = (i * 53) % 128;
-    ctx.fillStyle = i % 2 === 0 ? 'rgba(255,220,200,0.08)' : 'rgba(80,24,18,0.10)';
+  ctx.fillStyle = '#924436';
+  ctx.fillRect(0, 0, 256, 256);
+  for (let i = 0; i < 1600; i += 1) {
+    const x = (i * 53 + (i % 13) * 19) % 256;
+    const y = (i * 71 + (i % 7) * 23) % 256;
+    ctx.fillStyle = i % 2 === 0 ? 'rgba(235,195,180,0.065)' : 'rgba(52,18,14,0.09)';
     ctx.fillRect(x, y, 2, 2);
   }
-  ctx.strokeStyle = 'rgba(255, 255, 255, 0.36)';
-  ctx.lineWidth = 2;
-  for (let x = 16; x < 128; x += 32) {
-    ctx.beginPath(); ctx.moveTo(x, 0); ctx.lineTo(x, 128); ctx.stroke();
+  ctx.strokeStyle = 'rgba(238, 236, 228, 0.42)';
+  ctx.lineWidth = 3;
+  for (let x = 32; x < 256; x += 64) {
+    ctx.beginPath(); ctx.moveTo(x, 0); ctx.lineTo(x, 256); ctx.stroke();
   }
   const tex = configureTexture(canvas, { repeatX: 1, repeatY: 1, srgb: true });
   textureCache.set('track', tex);
   return tex;
 }
 
-// 道路沥青/步道石材纹理
+// 摄影级道路沥青/步道石材纹理（基于 Poly Haven CC0 asphalt_04 / precast_stone_paving，叠合自然磨损标线）
 export function getRoadTexture(kind = 'main') {
   const key = `road:${kind}`;
   if (textureCache.has(key)) return textureCache.get(key);
+  const S = 512;
   const canvas = document.createElement('canvas');
-  canvas.width = 128;
-  canvas.height = 128;
+  canvas.width = S;
+  canvas.height = S;
   const ctx = canvas.getContext('2d');
 
-  if (kind === 'footway') {
-    ctx.fillStyle = '#cfc7b8';
-    ctx.fillRect(0, 0, 128, 128);
-    ctx.strokeStyle = 'rgba(120, 112, 98, 0.24)';
-    for (let y = 0; y < 128; y += 16) {
-      ctx.beginPath(); ctx.moveTo(0, y); ctx.lineTo(128, y); ctx.stroke();
-    }
-  } else {
-    const isCity = kind === 'city' || kind === 'city_junction';
+  const drawMarkings = () => {
+    if (kind === 'footway') return;
     const isJunction = kind === 'junction' || kind === 'city_junction';
-    ctx.fillStyle = isCity ? '#6d7278' : '#7f8488';
-    ctx.fillRect(0, 0, 128, 128);
-    for (let i = 0; i < 420; i += 1) {
-      const x = (i * 37) % 128;
-      const y = (i * 59) % 128;
-      ctx.fillStyle = i % 2 === 0 ? 'rgba(255,255,255,0.025)' : 'rgba(0,0,0,0.03)';
-      ctx.fillRect(x, y, 1, 1);
-    }
     if (!isJunction) {
-      ctx.fillStyle = '#d8d3c8';
-      ctx.fillRect(0, 0, 8, 128);
-      ctx.fillRect(120, 0, 8, 128);
+      // 柔和自然风化的双侧微暗路缘与路面轮迹磨损带
+      const wearL = ctx.createLinearGradient(S * 0.14, 0, S * 0.40, 0);
+      wearL.addColorStop(0, 'rgba(20,22,24,0)');
+      wearL.addColorStop(0.5, 'rgba(20,22,24,0.14)');
+      wearL.addColorStop(1, 'rgba(20,22,24,0)');
+      ctx.fillStyle = wearL;
+      ctx.fillRect(S * 0.14, 0, S * 0.26, S);
+      const wearR = ctx.createLinearGradient(S * 0.60, 0, S * 0.86, 0);
+      wearR.addColorStop(0, 'rgba(20,22,24,0)');
+      wearR.addColorStop(0.5, 'rgba(20,22,24,0.14)');
+      wearR.addColorStop(1, 'rgba(20,22,24,0)');
+      ctx.fillStyle = wearR;
+      ctx.fillRect(S * 0.60, 0, S * 0.26, S);
+
+      // 自然做旧路肩线（避免刺眼亮白条）
+      ctx.fillStyle = 'rgba(186, 182, 172, 0.42)';
+      ctx.fillRect(0, 0, 18, S);
+      ctx.fillRect(S - 18, 0, 18, S);
       if (kind === 'main' || kind === 'city') {
-        ctx.fillStyle = 'rgba(246, 240, 222, 0.72)';
-        ctx.fillRect(62, 16, 4, 42);
-        ctx.fillRect(62, 80, 4, 42);
+        ctx.fillStyle = 'rgba(218, 212, 196, 0.54)';
+        ctx.fillRect(S / 2 - 5, 56, 10, 152);
+        ctx.fillRect(S / 2 - 5, 304, 10, 152);
       }
     }
+  };
+
+  if (kind === 'footway') {
+    ctx.fillStyle = '#aba496';
+    ctx.fillRect(0, 0, S, S);
+  } else {
+    const isCity = kind === 'city' || kind === 'city_junction';
+    ctx.fillStyle = isCity ? '#4b5056' : '#585d63';
+    ctx.fillRect(0, 0, S, S);
+    drawMarkings();
   }
+
   const tex = configureTexture(canvas, { repeatX: 1, repeatY: 1, srgb: true });
+  const photoUrl = kind === 'footway' ? './assets/textures/pbr/paving_diff.webp' : './assets/textures/pbr/asphalt_diff.webp';
+  const tintHex = kind === 'footway' ? '#b8b0a0' : (kind === 'city' || kind === 'city_junction' ? '#62666c' : '#73787e');
+  loadPhotoImage(photoUrl, (img) => {
+    drawPhotoTintedBase(ctx, img, S, S, tintHex, { photoAlpha: 0.85, tileX: 1, tileY: 1, overlayBoost: 0.30 });
+    drawMarkings();
+    tex.needsUpdate = true;
+  });
   textureCache.set(key, tex);
   return tex;
 }
@@ -660,10 +808,10 @@ export function getSoccerTexture() {
   canvas.height = 512;
   const ctx = canvas.getContext('2d');
   for (let i = 0; i < 16; i += 1) {
-    ctx.fillStyle = i % 2 === 0 ? '#579c52' : '#63ab5d';
+    ctx.fillStyle = i % 2 === 0 ? '#3f6d3b' : '#497942';
     ctx.fillRect(0, i * 32, 256, 32);
   }
-  ctx.strokeStyle = 'rgba(255,255,255,0.88)';
+  ctx.strokeStyle = 'rgba(235,235,228,0.78)';
   ctx.lineWidth = 4;
   ctx.strokeRect(18, 22, 220, 468);
   ctx.beginPath(); ctx.moveTo(18, 256); ctx.lineTo(238, 256); ctx.stroke();
@@ -741,23 +889,27 @@ export function getSingleBasketballTexture() {
   return tex;
 }
 
-// 单片标准篮球场纹理（256x512 纵向：长边沿 V 轴，瘦西湖实拍青绿主场+珊瑚砖红三秒区与围边）
+// 单片标准篮球场纹理（256x512 纵向：沉稳低饱和青绿主场 + 哑光陶土红三秒区与细颗粒磨损）
 export function getShouxiSingleBasketballTexture() {
   if (textureCache.has('basketball_single_shouxi')) return textureCache.get('basketball_single_shouxi');
   const canvas = document.createElement('canvas');
   canvas.width = 256;
   canvas.height = 512;
   const ctx = canvas.getContext('2d');
-  ctx.fillStyle = '#c95345';
+  ctx.fillStyle = '#7e4840';
   ctx.fillRect(0, 0, 256, 512);
-  ctx.fillStyle = '#2f8a74';
+  ctx.fillStyle = '#3c665a';
   ctx.fillRect(20, 24, 216, 464);
-  ctx.strokeStyle = 'rgba(255,255,255,0.94)';
+  for (let i = 0; i < 1400; i += 1) {
+    ctx.fillStyle = i % 2 === 0 ? 'rgba(255,255,255,0.035)' : 'rgba(20,24,22,0.05)';
+    ctx.fillRect((i * 53) % 256, (i * 71) % 512, 2, 2);
+  }
+  ctx.strokeStyle = 'rgba(226,226,220,0.72)';
   ctx.lineWidth = 4;
   ctx.strokeRect(20, 24, 216, 464);
   ctx.beginPath(); ctx.moveTo(20, 256); ctx.lineTo(236, 256); ctx.stroke();
   ctx.beginPath(); ctx.arc(128, 256, 28, 0, Math.PI * 2); ctx.stroke();
-  ctx.fillStyle = '#c95345';
+  ctx.fillStyle = '#7e4840';
   ctx.fillRect(92, 24, 72, 68);
   ctx.fillRect(92, 420, 72, 68);
   ctx.strokeRect(92, 24, 72, 68);
@@ -773,18 +925,22 @@ export function getShouxiSingleBasketballTexture() {
   return tex;
 }
 
-// 标准网球场纹理（256x512 纵向：外红褐围边 + 内草绿场地 + 白线发球区）
+// 标准网球场纹理（256x512 纵向：低饱和红褐围边 + 沉稳青绿场地 + 颗粒做旧）
 export function getTennisTexture() {
   if (textureCache.has('tennis_court')) return textureCache.get('tennis_court');
   const canvas = document.createElement('canvas');
   canvas.width = 256;
   canvas.height = 512;
   const ctx = canvas.getContext('2d');
-  ctx.fillStyle = '#a45344';
+  ctx.fillStyle = '#74483f';
   ctx.fillRect(0, 0, 256, 512);
-  ctx.fillStyle = '#3b7b5e';
+  ctx.fillStyle = '#416353';
   ctx.fillRect(28, 36, 200, 440);
-  ctx.strokeStyle = 'rgba(255,255,255,0.92)';
+  for (let i = 0; i < 1200; i += 1) {
+    ctx.fillStyle = i % 2 === 0 ? 'rgba(255,255,255,0.03)' : 'rgba(18,22,20,0.045)';
+    ctx.fillRect((i * 47) % 256, (i * 67) % 512, 2, 2);
+  }
+  ctx.strokeStyle = 'rgba(226,226,220,0.72)';
   ctx.lineWidth = 4;
   ctx.strokeRect(28, 36, 200, 440);
   ctx.strokeRect(50, 36, 156, 440);
@@ -4498,8 +4654,8 @@ export function getYangzijinTrackTexture(variant = 'east') {
   canvas.height = H;
   const ctx = canvas.getContext('2d');
 
-  // 四周外坪（东：浅薄荷青；西：深青绿）
-  ctx.fillStyle = isWest ? '#3b6660' : '#7ec2b4';
+  // 四周外坪（东：写实降饱和风化青灰；西：深青绿）
+  ctx.fillStyle = isWest ? '#3b6660' : '#5a7f76';
   ctx.fillRect(0, 0, W, H);
 
   const cx = W * 0.5;
@@ -4565,10 +4721,10 @@ export function getYangzijinTrackTexture(variant = 'east') {
     ctx.stroke();
   }
 
-  for (let i = 0; i < 600; i += 1) {
+  for (let i = 0; i < 2400; i += 1) {
     const px = (i * 97) % W;
     const py = (i * 193) % H;
-    ctx.fillStyle = i % 2 === 0 ? 'rgba(255,255,255,0.03)' : 'rgba(0,0,0,0.04)';
+    ctx.fillStyle = i % 2 === 0 ? 'rgba(255,255,255,0.035)' : 'rgba(0,0,0,0.05)';
     ctx.fillRect(px, py, 2, 2);
   }
 
@@ -4634,14 +4790,20 @@ export function getJiangyangnanBasketballTexture() {
   canvas.width = 256;
   canvas.height = 512;
   const ctx = canvas.getContext('2d');
-  ctx.fillStyle = '#2f9c70';
+  ctx.fillStyle = '#42735e';
   ctx.fillRect(0, 0, 256, 512);
-  ctx.fillStyle = '#9e3434';
+  ctx.fillStyle = '#864240';
   ctx.fillRect(86, 18, 84, 88);
   ctx.fillRect(86, 406, 84, 88);
   ctx.beginPath();
   ctx.arc(128, 256, 36, 0, Math.PI * 2);
   ctx.fill();
+  for (let i = 0; i < 1200; i += 1) {
+    const px = (i * 73) % 256;
+    const py = (i * 157) % 512;
+    ctx.fillStyle = i % 2 === 0 ? 'rgba(255,255,255,0.035)' : 'rgba(0,0,0,0.045)';
+    ctx.fillRect(px, py, 2, 2);
+  }
   ctx.strokeStyle = 'rgba(255,255,255,0.92)';
   ctx.lineWidth = 5;
   ctx.strokeRect(18, 18, 220, 476);
@@ -4681,10 +4843,16 @@ export function getJiangyangnanTennisTexture() {
   canvas.width = 256;
   canvas.height = 512;
   const ctx = canvas.getContext('2d');
-  ctx.fillStyle = '#9e4648';
+  ctx.fillStyle = '#844a4b';
   ctx.fillRect(0, 0, 256, 512);
-  ctx.fillStyle = '#6c9a6a';
+  ctx.fillStyle = '#547858';
   ctx.fillRect(34, 46, 188, 420);
+  for (let i = 0; i < 1200; i += 1) {
+    const px = (i * 79) % 256;
+    const py = (i * 163) % 512;
+    ctx.fillStyle = i % 2 === 0 ? 'rgba(255,255,255,0.035)' : 'rgba(0,0,0,0.045)';
+    ctx.fillRect(px, py, 2, 2);
+  }
   ctx.strokeStyle = 'rgba(255,255,255,0.92)';
   ctx.lineWidth = 4;
   ctx.strokeRect(34, 46, 188, 420);

@@ -1,3 +1,6 @@
-PBR Textures:
-- asphalt_02, concrete_pavement_02, leafy_grass, clay_roof_tiles_02, concrete_wall_005: Poly Haven (CC0 1.0)
+PBR Textures & Botanical Foliage (all CC0 1.0 unless noted):
+- Legacy base maps (asphalt_02, concrete_pavement_02, leafy_grass, clay_roof_tiles_02, concrete_wall_005): Poly Haven (CC0 1.0)
+- Architectural & Ground PBR library (`assets/textures/pbr/`): red_brick_03, brick_wall_005, painted_plaster_wall, granite_tile_02, clay_roof_tiles_02, grey_roof_tiles_02, asphalt_04, grass_ground, precast_stone_paving — Poly Haven (CC0 1.0)
+- Botanical foliage & bark (`assets/textures/foliage/`): composed from Poly Haven CC0 1.0 models/textures (island_tree_01 leaves, jacaranda_tree feathery fronds, fir_tree_01 needle twigs, bark_platanus, chinese_cedar_bark)
+- Skyboxes & HDRIs (`assets/hdri/`): qwantani_afternoon_puresky, qwantani_morning_puresky, kloofendal_48d_partly_cloudy_puresky, belfast_sunset_puresky, kloofendal_overcast_puresky — Poly Haven (CC0 1.0)
 - waternormals.webp: Three.js r187 examples/textures/waternormals.jpg (MIT)

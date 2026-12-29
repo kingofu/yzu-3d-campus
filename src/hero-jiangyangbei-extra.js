@@ -19,6 +19,12 @@ import {
   GLOBAL_SNOW_UNIFORM,
   pushBox,
 } from './hero-helpers.js';
+import {
+  buildBranchTrunkGeometry,
+  buildBroadleafCanopyCardsGeo,
+  getBarkMaterial,
+  getHeroFoliageMaterial,
+} from './foliage-cards.js';
 
 const winterFrostMatCache = new Map();
 // 冬季全向霜灰化 + 顶面自然积雪共享材质（用于自定义乔木、草坡土堆、池塘荷叶，避免冬季下半部留亮春绿）
@@ -444,11 +450,15 @@ export function buildJybKindergarten023(bGroup, ring, obb, mats, darkPortalMat) 
   const shedWallMat = getCachedSolidMat('#c8b69d', 0.84);
   const fenceWallMat = getCachedSolidMat('#ebe4cf', 0.80);
   const copingMat = getCachedSnowRoofMat('#e4e6e2', 0.78, 0.04);
-  const pondWaterMat = getCachedSolidMat('#469db0', 0.16, 0.24);
+  const pondWaterMat = new THREE.MeshPhysicalMaterial({
+    color: '#3b7c8e',
+    roughness: 0.08,
+    metalness: 0.12,
+    clearcoat: 1.0,
+    clearcoatRoughness: 0.05,
+    envMapIntensity: 1.9,
+  });
   const pondBedMat = getCachedSolidMat('#2d616e', 0.85);
-  const canopyMat = getCachedWinterFrostMat('#3c783c', '#9daab4', 0.88, { minUp: 0.32, maxUp: 0.74, strength: 0.94 });
-  const canopyLightMat = getCachedWinterFrostMat('#508f46', '#aebbc4', 0.88, { minUp: 0.32, maxUp: 0.74, strength: 0.94 });
-  const trunkMat = getCachedSolidMat('#6b4e38', 0.90);
 
   // --- 1. 东侧主体建筑（严格按 GIS 真实 L 形轮廓拆分为 3F 北教学主楼 + 2F 东侧副楼，层高估算） ---
   const H_MAIN = 10.2; // 估算：3F 主教学楼
@@ -895,10 +905,7 @@ export function buildJybKindergarten023(bGroup, ring, obb, mats, darkPortalMat) 
   addMerged(yardGroup, accentPinkGeos, pinkMat);
   addMerged(yardGroup, accentBrownGeos, darkBrownMat);
 
-  // --- 9. 院内大树（还原卫星图东院两棵大冠树 + 西院北/西南围墙边乔木，合批且支持冬季积雪） ---
-  const trunkGeos = [];
-  const canopyGeosA = [];
-  const canopyGeosB = [];
+  // --- 9. 院内大树（还原卫星图东院两棵大冠树 + 西院北/西南围墙边乔木，InstancedMesh 合批且支持冬季落叶积雪） ---
   const treeSpecs = [
     // 东院草坪两棵标志性大树（紧贴北楼前与大门东侧）
     [175.5, -108.5, 5.2, 4.6, true],
@@ -911,18 +918,28 @@ export function buildJybKindergarten023(bGroup, ring, obb, mats, darkPortalMat) 
     [92.0, -102.6, 3.4, 2.7, true],
     [104.5, -102.2, 3.2, 2.5, false],
   ];
-  for (const [tu, tv, th, tr, useLight] of treeSpecs) {
-    const tk = new THREE.CylinderGeometry(0.18, 0.28, th * 0.62, 8);
-    tk.translate(tu, th * 0.31, tv);
-    trunkGeos.push(tk);
-    const targetArr = useLight ? canopyGeosB : canopyGeosA;
-    pushSphere(targetArr, tr, tu, th * 0.76, tv, 1.05, 0.78, 1.05);
-    pushSphere(targetArr, tr * 0.72, tu + tr * 0.42, th * 0.68, tv - tr * 0.24, 1.0, 0.8, 1.0);
-    pushSphere(targetArr, tr * 0.68, tu - tr * 0.38, th * 0.66, tv + tr * 0.28, 1.0, 0.8, 1.0);
-  }
-  addMerged(yardGroup, trunkGeos, trunkMat);
-  addMerged(yardGroup, canopyGeosA, canopyMat);
-  addMerged(yardGroup, canopyGeosB, canopyLightMat);
+  const treeTrunkGeo = buildBranchTrunkGeometry({ trunkH: 3.1, trunkR: 0.22, baseY: 0, branches: 5, branchStartY: 2.2, branchLen: 1.4, seed: 231 });
+  const treeCrownGeo = buildBroadleafCanopyCardsGeo(232);
+  const treeTrunkInst = new THREE.InstancedMesh(treeTrunkGeo, getBarkMaterial('platanus'), treeSpecs.length);
+  const treeCrownInst = new THREE.InstancedMesh(treeCrownGeo, getHeroFoliageMaterial('broadleaf', { color: '#587c44', deciduous: true }), treeSpecs.length);
+  treeTrunkInst.castShadow = true;
+  treeTrunkInst.frustumCulled = false;
+  treeCrownInst.castShadow = true;
+  treeCrownInst.receiveShadow = true;
+  treeCrownInst.frustumCulled = false;
+  const treeDummy = new THREE.Object3D();
+  treeSpecs.forEach(([tu, tv, th], i) => {
+    const sc = th / 5.2;
+    treeDummy.position.set(tu, 0, tv);
+    treeDummy.rotation.set(0, 0, 0);
+    treeDummy.scale.setScalar(sc);
+    treeDummy.updateMatrix();
+    treeTrunkInst.setMatrixAt(i, treeDummy.matrix);
+    treeCrownInst.setMatrixAt(i, treeDummy.matrix);
+  });
+  treeTrunkInst.instanceMatrix.needsUpdate = true;
+  treeCrownInst.instanceMatrix.needsUpdate = true;
+  yardGroup.add(treeTrunkInst, treeCrownInst);
 
   return { bodyMesh: northPart.bodyMesh, highlightMeshes, extraWallMat: creamWall };
 }

@@ -11,6 +11,7 @@ import {
   getStatuePlaqueTexture,
   getStoneTilePadTexture,
 } from './textures.js';
+import { applyRoofSnow } from './hero-helpers.js';
 
 // 各人物雕像与雕塑的朝向（+Z 为正南，rotation.y 正值为逆时针偏东）与实景定制档案
 const STATUE_PROFILES = {
@@ -2713,15 +2714,15 @@ export function buildMottoStoneMesh(item) {
   outerCurb.castShadow = true;
   const outerLawn = new THREE.Mesh(
     new THREE.CylinderGeometry(4.78, 4.86, 0.18, 32),
-    new THREE.MeshStandardMaterial({ color: '#4d8240', roughness: 0.94 })
+    applyRoofSnow(new THREE.MeshStandardMaterial({ color: '#4d8240', roughness: 0.94 }), { minUp: 0.38, maxUp: 0.78, strength: 0.90 })
   );
   outerLawn.position.y = 0.05;
   outerLawn.receiveShadow = true;
   mGroup.add(outerCurb, outerLawn);
 
-  // 红叶石楠/绿篱环形点缀
-  const redShrubMat = new THREE.MeshStandardMaterial({ color: '#7d2f34', roughness: 0.90 });
-  const greenShrubMat = new THREE.MeshStandardMaterial({ color: '#3b6d38', roughness: 0.90 });
+  // 红叶石楠/绿篱环形点缀（接入冬季积雪，收低朝上法线阈值以完整覆霜）
+  const redShrubMat = applyRoofSnow(new THREE.MeshStandardMaterial({ color: '#7d2f34', roughness: 0.90 }), { minUp: 0.06, maxUp: 0.45, strength: 0.96 });
+  const greenShrubMat = applyRoofSnow(new THREE.MeshStandardMaterial({ color: '#3b6d38', roughness: 0.90 }), { minUp: 0.06, maxUp: 0.45, strength: 0.96 });
   for (let i = 0; i < 16; i += 1) {
     const a = (i / 16) * Math.PI * 2;
     const bush = new THREE.Mesh(new THREE.SphereGeometry(0.42, 8, 6), i % 3 === 0 ? redShrubMat : greenShrubMat);

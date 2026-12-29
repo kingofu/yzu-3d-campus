@@ -70,7 +70,7 @@ export function buildShouxiAuditorium027(bGroup, ring, obb, mats, darkPortalMat,
     map: getReflectiveWindowTexture('#4f6b7c'), color: '#cfe0ea', roughness: 0.14, metalness: 0.36,
   });
 
-  const part = createExtrudedPart(ring, null, plinthH, height, { ...mats, wallMat, plinthMat, roofCapMat: solidWallMat });
+  const part = createExtrudedPart(ring, null, plinthH, height, { ...mats, wallMat, plinthMat, roofCapMat: mats.roofCapMat });
   bGroup.add(part.plinthMesh, part.bodyMesh);
   bGroup.add(createPerimeterBand(ring, topY - 0.12, 0.36, 0.46, solidWallMat));
 
@@ -206,7 +206,7 @@ export function buildShouxiBathhouse094(bGroup, ring, obb, mats, darkPortalMat, 
     color: '#c4dce2', roughness: 0.25, transparent: true, opacity: 0.65, side: THREE.DoubleSide,
   });
 
-  const part = createExtrudedPart(ring, null, plinthH, h2, { ...mats, wallMat, plinthMat, roofCapMat: solidWallMat });
+  const part = createExtrudedPart(ring, null, plinthH, h2, { ...mats, wallMat, plinthMat, roofCapMat: mats.roofCapMat });
   bGroup.add(part.plinthMesh, part.bodyMesh);
   bGroup.add(createPerimeterBand(ring, plinthH + h2 - 0.12, 0.32, 0.40, solidWallMat));
 
@@ -332,7 +332,7 @@ export function buildShouxiOldGym018(bGroup, ring, obb, mats, darkPortalMat) {
     map: getReflectiveWindowTexture('#5f8096'), color: '#d4e6f0', roughness: 0.14, metalness: 0.40,
   });
 
-  const part = createExtrudedPart(ring, null, plinthH, height, { ...mats, wallMat: paleWall, roofCapMat: whiteSolid });
+  const part = createExtrudedPart(ring, null, plinthH, height, { ...mats, wallMat: paleWall, roofCapMat: mats.roofCapMat });
   bGroup.add(part.plinthMesh, part.bodyMesh);
   bGroup.add(createPerimeterBand(ring, topY - 0.12, 0.42, 0.62, whiteSolid));
 
@@ -1069,7 +1069,7 @@ export function buildShouxiFacultyDorm(bGroup, ring, obb, building, mats, darkPo
     map: getReflectiveWindowTexture('#627f94'), color: '#d6e6ef', roughness: 0.16, metalness: 0.38,
   });
 
-  const part = createExtrudedPart(ring, null, plinthH, bodyH, { ...mats, wallMat, plinthMat: shedMat, roofCapMat: trimMat });
+  const part = createExtrudedPart(ring, null, plinthH, bodyH, { ...mats, wallMat, plinthMat: shedMat, roofCapMat: mats.roofCapMat });
   bGroup.add(part.plinthMesh, part.bodyMesh);
   bGroup.add(createPerimeterBand(ring, topY - 0.12, 0.34, 0.56, trimMat));
 

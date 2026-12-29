@@ -1141,17 +1141,18 @@ export function buildJynArtDesignHall(bGroup, ring, obb, mats, darkPortalMat) {
   const whiteTileMat = cloneFacadeMat(mats.wallMat, '#f3f2ee', { cellWidth: 2.4 });
   const redBrickCanopyMat = getCachedSnowRoofMat('#8b3b34', 0.76);
   const whitePierMat = getCachedSolidMat('#efeee9', 0.76);
+  const whiteParapetSnowMat = getCachedSnowRoofMat('#efeee9', 0.76);
   const darkRoofMat = getCachedSnowRoofMat('#323539', 0.90);
 
   const lowPart = createExtrudedPart(ring, [], plinthH, lowH, { ...mats, wallMat: whiteTileMat, roofCapMat: darkRoofMat });
   bGroup.add(lowPart.plinthMesh, lowPart.bodyMesh);
-  bGroup.add(createPerimeterBand(ring, lowH - 0.12, 0.55, 0.36, whitePierMat));
+  bGroup.add(createPerimeterBand(ring, lowH - 0.12, 0.55, 0.36, whiteParapetSnowMat));
   const highlightMeshes = [lowPart.bodyMesh];
 
   const eastPoly = ring.length >= 15 ? ring.slice(3, 15) : ring;
   const mainPart = createExtrudedPart(eastPoly, [], plinthH, mainH, { ...mats, wallMat: whiteTileMat, roofCapMat: darkRoofMat });
   bGroup.add(mainPart.bodyMesh);
-  bGroup.add(createPerimeterBand(eastPoly, mainH - 0.12, 0.85, 0.42, whitePierMat));
+  bGroup.add(createPerimeterBand(eastPoly, mainH - 0.12, 0.85, 0.42, whiteParapetSnowMat));
   bGroup.add(createPerimeterBand(eastPoly, plinthH + 3.6, 0.24, 0.34, whitePierMat));
   highlightMeshes.push(mainPart.bodyMesh);
 

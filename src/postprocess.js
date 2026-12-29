@@ -52,10 +52,132 @@ const BLUR_FRAG = `
   }
 `;
 
+const SSAO_FRAG = `
+  uniform sampler2D tDepth;
+  uniform vec2 uDepthTexel;
+  uniform float uInvProjX;
+  uniform float uInvProjY;
+  uniform float uLogFarPlusOne;
+  varying vec2 vUv;
+
+  float getLinearDepth(vec2 uv) {
+    float d = texture2D(tDepth, clamp(uv, vec2(0.001), vec2(0.999))).r;
+    if (d >= 0.99985) return 1e6;
+    return exp2(d * uLogFarPlusOne) - 1.0;
+  }
+
+  vec3 getViewPos(vec2 uv, float linZ) {
+    vec2 ndc = uv * 2.0 - 1.0;
+    return vec3(ndc.x * linZ * uInvProjX, ndc.y * linZ * uInvProjY, -linZ);
+  }
+
+  void main() {
+    float linZ = getLinearDepth(vUv);
+    if (linZ > 680.0) {
+      gl_FragColor = vec4(1.0, 0.0, 0.0, 1.0);
+      return;
+    }
+
+    vec3 P = getViewPos(vUv, linZ);
+    // 最小深度差分法线重建：消除前景物体轮廓边缘黑边伪影
+    vec2 uvR = vUv + vec2(uDepthTexel.x, 0.0);
+    vec2 uvL = vUv - vec2(uDepthTexel.x, 0.0);
+    vec2 uvU = vUv + vec2(0.0, uDepthTexel.y);
+    vec2 uvD = vUv - vec2(0.0, uDepthTexel.y);
+    float zR = getLinearDepth(uvR);
+    float zL = getLinearDepth(uvL);
+    float zU = getLinearDepth(uvU);
+    float zD = getLinearDepth(uvD);
+    vec3 pR = getViewPos(uvR, zR);
+    vec3 pL = getViewPos(uvL, zL);
+    vec3 pU = getViewPos(uvU, zU);
+    vec3 pD = getViewPos(uvD, zD);
+
+    vec3 dPdx = abs(zR - linZ) < abs(linZ - zL) ? (pR - P) : (P - pL);
+    vec3 dPdy = abs(zU - linZ) < abs(linZ - zD) ? (pU - P) : (P - pD);
+    vec3 N = normalize(cross(dPdx, dPdy));
+    if (dot(N, -P) < 0.0) N = -N;
+
+    // 收紧采样半径：消除石球/长椅周围宽泥晕，聚焦墙角、窗洞、门廊与桥洞紧密接触暗影
+    float worldR = clamp(linZ * 0.024, 0.55, 3.6);
+    vec2 screenR = vec2(worldR / max(linZ * uInvProjX * 2.0, 0.001), worldR / max(linZ * uInvProjY * 2.0, 0.001));
+    screenR = clamp(screenR, uDepthTexel * 2.0, vec2(0.058));
+
+    float ign = fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715))));
+    float baseAng = ign * 6.2831853;
+    const float GOLDEN_ANG = 2.39996323;
+
+    float occ = 0.0;
+    float weightSum = 0.0;
+    for (int i = 0; i < 12; i++) {
+      float fi = (float(i) + 0.5) / 12.0;
+      float rad = sqrt(fi);
+      float ang = baseAng + float(i) * GOLDEN_ANG;
+      vec2 suv = vUv + vec2(cos(ang), sin(ang)) * screenR * rad;
+      if (suv.x < 0.002 || suv.x > 0.998 || suv.y < 0.002 || suv.y > 0.998) continue;
+      float sz = getLinearDepth(suv);
+      if (sz > 1000.0) continue;
+      vec3 sp = getViewPos(suv, sz);
+      vec3 diff = sp - P;
+      float dist = length(diff);
+      if (dist < 0.02 || dist > worldR * 1.35) continue;
+      vec3 dir = diff / dist;
+      float ndotl = dot(N, dir) - 0.16;
+      if (ndotl > 0.0) {
+        float rangeFade = 1.0 - smoothstep(worldR * 0.40, worldR * 1.35, dist);
+        occ += ndotl * rangeFade;
+      }
+      weightSum += 1.0;
+    }
+
+    float rawAo = 1.0 - clamp((occ / max(weightSum, 1.0)) * 2.05, 0.0, 0.72);
+    // 远景柔和淡出，与雾化天际线衔接
+    float distFade = 1.0 - smoothstep(260.0, 620.0, linZ);
+    float ao = mix(1.0, rawAo, distFade);
+    gl_FragColor = vec4(ao, linZ / 680.0, 0.0, 1.0);
+  }
+`;
+
+const AO_BLUR_FRAG = `
+  uniform sampler2D tAo;
+  uniform vec2 uTexelSize;
+  uniform vec2 uDirection;
+  varying vec2 vUv;
+
+  void main() {
+    vec2 center = texture2D(tAo, vUv).rg;
+    float cAo = center.r;
+    float cZ = center.g;
+    float sum = cAo * 0.24;
+    float wSum = 0.24;
+    vec2 stepUv = uTexelSize * uDirection;
+    float weights[4];
+    weights[0] = 0.20;
+    weights[1] = 0.14;
+    weights[2] = 0.08;
+    weights[3] = 0.04;
+    for (int i = 1; i <= 4; i++) {
+      float fi = float(i);
+      float w = weights[i - 1];
+      vec2 s1 = texture2D(tAo, clamp(vUv + stepUv * fi, vec2(0.001), vec2(0.999))).rg;
+      vec2 s2 = texture2D(tAo, clamp(vUv - stepUv * fi, vec2(0.001), vec2(0.999))).rg;
+      float dz1 = abs(s1.g - cZ) / max(cZ, 0.004);
+      float dz2 = abs(s2.g - cZ) / max(cZ, 0.004);
+      float bw1 = w * exp(-dz1 * 28.0);
+      float bw2 = w * exp(-dz2 * 28.0);
+      sum += s1.r * bw1 + s2.r * bw2;
+      wSum += bw1 + bw2;
+    }
+    gl_FragColor = vec4(sum / max(wSum, 0.0001), cZ, 0.0, 1.0);
+  }
+`;
+
 const COMPOSITE_FRAG = `
   uniform sampler2D tScene;
   uniform sampler2D tBloom;
   uniform sampler2D tBloomWide;
+  uniform sampler2D tAo;
+  uniform float uAoStrength;
   uniform float uBloomStrength;
   uniform float uExposure;
   uniform float uVignette;
@@ -83,6 +205,14 @@ const COMPOSITE_FRAG = `
   void main() {
     vec2 sceneUv = min(vUv * uUvScale, uUvMax);
     vec3 sceneCol = texture2D(tScene, sceneUv).rgb;
+    if (uAoStrength > 0.001) {
+      float ao = texture2D(tAo, vUv).r;
+      // 高亮自发光与天空像素免压暗，仅压深建筑缝隙、墙脚、檐下与树冠暗部
+      float lumaLin = dot(sceneCol, vec3(0.2126, 0.7152, 0.0722));
+      float brightProtect = 1.0 - smoothstep(1.35, 3.2, lumaLin);
+      float aoMul = mix(1.0, mix(1.0, ao, uAoStrength), brightProtect);
+      sceneCol *= aoMul;
+    }
     vec3 col = sceneCol;
     if (uBloomStrength > 0.001) {
       vec3 bloomTight = texture2D(tBloom, vUv).rgb;
@@ -100,7 +230,9 @@ const COMPOSITE_FRAG = `
 
     col = acesFilmic(max(col * uExposure, vec3(0.0)));
 
-    // 建筑模型微润色：饱和度由预设驱动（默认 <1 压低塑料感），暗部略带青蓝空气感，高光微暖
+    // 建筑摄影级微对比与饱和度控制：稳住深暗投影并收敛粉彩塑料感
+    vec3 sCurve = col * col * (3.0 - 2.0 * col);
+    col = mix(col, sCurve, 0.14);
     float luma = dot(col, vec3(0.2126, 0.7152, 0.0722));
     col = mix(vec3(luma), col, uSaturation);
     col = clamp(col, 0.0, 1.0);
@@ -161,13 +293,22 @@ export function createPostProcessor(renderer) {
   const maxSamples = hasColorBufferFloat ? Math.min(4, renderer.capabilities?.maxSamples || 0) : 0;
   const targetType = THREE.HalfFloatType;
 
+  const sceneDepthTex = new THREE.DepthTexture(1, 1);
+  sceneDepthTex.format = THREE.DepthFormat;
+  sceneDepthTex.type = THREE.UnsignedIntType;
+  sceneDepthTex.minFilter = THREE.NearestFilter;
+  sceneDepthTex.magFilter = THREE.NearestFilter;
+
   const sceneTarget = new THREE.WebGLRenderTarget(1, 1, {
     type: targetType,
     minFilter: THREE.LinearFilter,
     magFilter: THREE.LinearFilter,
     depthBuffer: true,
     stencilBuffer: false,
-    // 高画质从 4x 降为 2x MSAA：集显填充率瓶颈（解析/Resolve 与多重采样深度）明显缓解，观感与 4x 差异很小
+    depthTexture: sceneDepthTex,
+    resolveDepthBuffer: true,
+    storeMultisampledDepthBuffer: true,
+    // 高画质 2x MSAA + 自动解析深度纹理供半分辨率深度 SSAO 采样（零额外深度通道）
     samples: Math.min(2, maxSamples),
   });
 
@@ -202,6 +343,10 @@ export function createPostProcessor(renderer) {
   const blurTargetB = new THREE.WebGLRenderTarget(1, 1, bloomOpts);
   const blurWideA = new THREE.WebGLRenderTarget(1, 1, bloomOpts);
   const blurWideB = new THREE.WebGLRenderTarget(1, 1, bloomOpts);
+  const aoTargetA = new THREE.WebGLRenderTarget(1, 1, bloomOpts);
+  const aoTargetB = new THREE.WebGLRenderTarget(1, 1, bloomOpts);
+  const whiteAoFallback = new THREE.DataTexture(new Uint8Array([255, 255, 255, 255]), 1, 1);
+  whiteAoFallback.needsUpdate = true;
 
   const fsGeo = createFullscreenTriangle();
   const fsCam = new THREE.OrthographicCamera(-1, 1, 1, -1, 0, 1);
@@ -232,11 +377,39 @@ export function createPostProcessor(renderer) {
     depthWrite: false,
   });
 
+  const ssaoMat = new THREE.ShaderMaterial({
+    uniforms: {
+      tDepth: { value: sceneDepthTex },
+      uDepthTexel: { value: new THREE.Vector2(1 / 1280, 1 / 720) },
+      uInvProjX: { value: 1.0 },
+      uInvProjY: { value: 1.0 },
+      uLogFarPlusOne: { value: Math.log2(5201.0) },
+    },
+    vertexShader: FULLSCREEN_VERT,
+    fragmentShader: SSAO_FRAG,
+    depthTest: false,
+    depthWrite: false,
+  });
+
+  const aoBlurMat = new THREE.ShaderMaterial({
+    uniforms: {
+      tAo: { value: null },
+      uTexelSize: { value: new THREE.Vector2(1 / 640, 1 / 360) },
+      uDirection: { value: new THREE.Vector2(1, 0) },
+    },
+    vertexShader: FULLSCREEN_VERT,
+    fragmentShader: AO_BLUR_FRAG,
+    depthTest: false,
+    depthWrite: false,
+  });
+
   const compositeMat = new THREE.ShaderMaterial({
     uniforms: {
       tScene: { value: null },
       tBloom: { value: null },
       tBloomWide: { value: null },
+      tAo: { value: whiteAoFallback },
+      uAoStrength: { value: 0.46 },
       uBloomStrength: { value: 0.22 },
       uExposure: { value: 1.04 },
       uVignette: { value: 0.16 },
@@ -259,6 +432,7 @@ export function createPostProcessor(renderer) {
   let enabled = true;
   let qualityTier = 'high';
   let useBloom = true;
+  let useSsao = true;
   let blurPasses = 2;
   let useWideBloom = true;
   let baseBloomStrength = 0.22;
@@ -271,12 +445,15 @@ export function createPostProcessor(renderer) {
   let bh = 2;
   let ww = 2;
   let wh = 2;
+  let aw = 2;
+  let ah = 2;
   let exposureVal = 1.04;
 
   const pickSceneTarget = () => (qualityTier === 'low' ? lowSceneTarget : qualityTier === 'medium' ? midSceneTarget : sceneTarget);
 
   function syncTierState() {
     compositeMat.uniforms.uBloomStrength.value = useBloom ? baseBloomStrength * bloomQualityMul : 0.0;
+    compositeMat.uniforms.uAoStrength.value = useSsao ? 0.46 : 0.0;
     if (lastW < 2 || lastH < 2) return;
     if (qualityTier === 'high') {
       sceneTarget.viewport.set(0, 0, lastW, lastH);
@@ -333,6 +510,12 @@ export function createPostProcessor(renderer) {
     wh = Math.max(2, Math.floor(ph / 8));
     blurWideA.setSize(ww, wh);
     blurWideB.setSize(ww, wh);
+    aw = Math.max(2, Math.floor(pw / 2));
+    ah = Math.max(2, Math.floor(ph / 2));
+    aoTargetA.setSize(aw, ah);
+    aoTargetB.setSize(aw, ah);
+    ssaoMat.uniforms.uDepthTexel.value.set(1 / pw, 1 / ph);
+    aoBlurMat.uniforms.uTexelSize.value.set(1 / aw, 1 / ah);
     syncTierState();
   }
 
@@ -341,18 +524,21 @@ export function createPostProcessor(renderer) {
     if (tier === 'low') {
       qualityTier = 'low';
       useBloom = false;
+      useSsao = false;
       blurPasses = 0;
       useWideBloom = false;
       bloomQualityMul = 0.0;
     } else if (tier === 'medium') {
       qualityTier = 'medium';
       useBloom = true;
+      useSsao = false;
       blurPasses = 1;
       useWideBloom = false;
       bloomQualityMul = 0.85;
     } else {
       qualityTier = 'high';
       useBloom = true;
+      useSsao = true;
       blurPasses = 2;
       useWideBloom = true;
       bloomQualityMul = 1.0;
@@ -467,7 +653,7 @@ export function createPostProcessor(renderer) {
     renderer.toneMapping = THREE.NoToneMapping;
     renderer.autoClear = true;
 
-    for (const rt of [sceneTarget, midSceneTarget, lowSceneTarget, blurTargetA, blurTargetB, blurWideA, blurWideB]) {
+    for (const rt of [sceneTarget, midSceneTarget, lowSceneTarget, blurTargetA, blurTargetB, blurWideA, blurWideB, aoTargetA, aoTargetB]) {
       renderer.setRenderTarget(rt);
       renderer.clear();
     }
@@ -521,9 +707,34 @@ export function createPostProcessor(renderer) {
 
     const activeSceneTarget = pickSceneTarget();
 
-    // 1. 场景线性 HDR 渲染至离屏缓冲（高/中画质复用 MSAA，低画质切至 0.66x 无 MSAA）
+    // 1. 场景线性 HDR 渲染至离屏缓冲（高画质附带自动解析的 DepthTexture）
     renderer.setRenderTarget(activeSceneTarget);
     renderer.render(scene, camera);
+
+    // 1.5 半分辨率深度屏幕空间环境光遮蔽（SSAO + 深度感知双边模糊，仅高画质启用）
+    let aoTex = whiteAoFallback;
+    if (useSsao && activeSceneTarget === sceneTarget && camera?.projectionMatrix) {
+      const pe = camera.projectionMatrix.elements;
+      ssaoMat.uniforms.tDepth.value = sceneDepthTex;
+      ssaoMat.uniforms.uInvProjX.value = pe[0] ? 1.0 / pe[0] : 1.0;
+      ssaoMat.uniforms.uInvProjY.value = pe[5] ? 1.0 / pe[5] : 1.0;
+      ssaoMat.uniforms.uLogFarPlusOne.value = Math.log2((camera.far || 5200) + 1.0);
+      quad.material = ssaoMat;
+      renderer.setRenderTarget(aoTargetA);
+      renderer.render(fsScene, fsCam);
+
+      quad.material = aoBlurMat;
+      aoBlurMat.uniforms.tAo.value = aoTargetA.texture;
+      aoBlurMat.uniforms.uDirection.value.set(1, 0);
+      renderer.setRenderTarget(aoTargetB);
+      renderer.render(fsScene, fsCam);
+
+      aoBlurMat.uniforms.tAo.value = aoTargetB.texture;
+      aoBlurMat.uniforms.uDirection.value.set(0, 1);
+      renderer.setRenderTarget(aoTargetA);
+      renderer.render(fsScene, fsCam);
+      aoTex = aoTargetA.texture;
+    }
 
     let wideTex = blurTargetA.texture;
     if (useBloom) {
@@ -575,11 +786,12 @@ export function createPostProcessor(renderer) {
       }
     }
 
-    // 5. 合并双级 Bloom（低画质跳过采样）+ 暗角 + ACES + sRGB 输出至主画布
+    // 5. 合并 SSAO + 双级 Bloom + 暗角 + ACES + 建筑微对比输出至主画布
     quad.material = compositeMat;
     compositeMat.uniforms.tScene.value = activeSceneTarget.texture;
     compositeMat.uniforms.tBloom.value = blurTargetA.texture;
     compositeMat.uniforms.tBloomWide.value = wideTex;
+    compositeMat.uniforms.tAo.value = aoTex;
     renderer.setRenderTarget(null);
     renderer.render(fsScene, fsCam);
 
@@ -594,9 +806,15 @@ export function createPostProcessor(renderer) {
     blurTargetB.dispose();
     blurWideA.dispose();
     blurWideB.dispose();
+    aoTargetA.dispose();
+    aoTargetB.dispose();
+    sceneDepthTex.dispose();
+    whiteAoFallback.dispose();
     fsGeo.dispose();
     brightMat.dispose();
     blurMat.dispose();
+    ssaoMat.dispose();
+    aoBlurMat.dispose();
     compositeMat.dispose();
   }
 

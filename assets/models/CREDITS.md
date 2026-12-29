@@ -69,15 +69,12 @@ https://github.com/kayquer/kit-props-brasil-lowpoly （许可：CC0 1.0，仓库
 > - **许可说明**：`Suit` 的 Poly Pizza 页面许可标为 `CC-BY 3.0`（Creative Commons Attribution 3.0，需署名作者 Quaternius），其余 10 个角色及动画页标为 `CC0 1.0`；均属可商用宽松许可，署名已在本文件与 `README.md` 中记录。Quaternius 官方包页（Ultimate Modular Men/Women、Universal Animation Library）整体亦标 CC0 1.0。
 > - 原始人形按估算目标身高约 1.72 m 归一（`campus-people.js` 按 `Box3` 自动求原始身高），运行时再乘身高系数 0.96–1.04；人物总发布体积 **5,926,652 B（14 个文件，约 5.65 MiB）**。
 
-### 4. HDRI 环境反射（Poly Haven，CC0 1.0）
+### 4. 2K 实拍天空盒、HDRI 环境反射与摄影级 PBR/枝叶纹理（Poly Haven，CC0 1.0）
 
-来源：**Poly Haven**「Qwantani Afternoon (Pure Sky)」，作者 Greg Zaal（Photography）/ Jarod Guest（Processing），https://polyhaven.com/a/qwantani_afternoon_puresky ，CC0 1.0（https://polyhaven.com/license ）。
-
-| 发布文件 | 规格 | 发布大小 | 用途 |
-| :--- | :--- | ---: | :--- |
-| `assets/hdri/qwantani_afternoon_puresky_1k.hdr` | Radiance RGBE `.hdr`，1024×512（1K 等距柱状投影），32-bit 浮点 | 1,086,770 B | 仅作「午后暖阳」时段的 IBL 环境反射来源（`scene.environment`），由 `vendor/loaders/HDRLoader.js`（Three.js r187，MIT，随 `vendor/LICENSE-three.txt`）解码并烘焙 PMREM 一次后释放源纹理；**不替换可见程序化天空**，时段/季节/天气/雾/阴影/画质逻辑不变；默认开启，`?hdri=0` 可关闭。`src/hdri.js` 以 0.28 强度系数校准亮度（实测午后画面平均亮度 171.6 vs 未接入时 172.1）。 |
-
-> HDRI 合计 **1,086,770 B（约 1.04 MiB）**；原始 1K `.hdr` 曾存于 `_diag/raw_assets/third/`（已清理）。许可 CC0 1.0 无需署名（以上为来源记录）。
+来源：**Poly Haven**（CC0 1.0，https://polyhaven.com/license ）：
+- **HDRI 与 2K 全景天空**（`assets/hdri/`）：`qwantani_afternoon_puresky_1k.hdr`、`env_afternoon_1k.hdr` / `sky_afternoon_2k.webp`（`kloofendal_48d_partly_cloudy_puresky`）、`sky_morning_2k.webp`（`qwantani_morning_puresky`）、`env_dusk_1k.hdr` / `sky_dusk_2k.webp`（`belfast_sunset_puresky`）、`sky_overcast_2k.webp`（`kloofendal_overcast_puresky`）。由 `vendor/loaders/HDRLoader.js`（Three.js r187，MIT）按时段加载并烘焙 PMREM 一次后释放浮点源纹理；默认开启，`?hdri=0` 可关闭。
+- **摄影级透明枝叶与树皮**（`assets/textures/foliage/`）：由 Poly Haven CC0 实拍叶片/松针与树皮（`island_tree_01`、`jacaranda_tree`、`fir_tree_01`、`bark_platanus`、`chinese_cedar_bark`）合成为 5 套带法线与 Alpha 溢色防白边的植物枝叶簇 WebP（阔叶/水杉/垂柳/雪松/灌木）与 2 套树皮。
+- **摄影级建筑与路面 PBR 纹理**（`assets/textures/pbr/`）：`red_brick_03`、`brick_wall_005`、`painted_plaster_wall`、`granite_tile_02`、`clay_roof_tiles_02`、`grey_roof_tiles_02`、`asphalt_04`、`precast_stone_paving`（WebP 压缩，全部全 6 校区共享）。
 
 ### 5. 梗人物固定 NPC 模型（`meme/`，5 个，图生 3D + 减面）
 
@@ -96,6 +93,6 @@ https://github.com/kayquer/kit-props-brasil-lowpoly （许可：CC0 1.0，仓库
 - **扬州实时天气**：由 [Open-Meteo](https://open-meteo.com/) 免费天气 API 提供（`api.open-meteo.com`，无需 API Key），实时天气数据结构基于 WMO 天气码；Open-Meteo 数据采用 **CC BY 4.0** 许可，本项目在天气选项与相关文档中注明来源「扬州实时天气 · Open-Meteo」。仅发送扬州坐标（32.393°N, 119.413°E）请求，不上传任何用户数据；请求失败/离线时自动回退本地缓存或手动天气。
 
 ## 体积汇总
-- 外部模型 GLB 共 **27 个**：`assets/models/` 下 12,471,540 B（人物 14 个 5,926,652 B、梗人物 5 个 3,843,708 B、动物 3 个 3,507,308 B、街景道具 6 个 63,092 B；另含 CREDITS/LICENSE 文本）；HDRI 1 个 **1,086,770 B**；`assets/textures/` 既有纹理约 0.29 MiB。
-- `assets/` 累计资源约 **13.23 MiB**。淡水鱼与电瓶车为程序化几何，无额外文件；写实道具/Rocketbox 人物与旧电瓶车 GLB 已移除。
-- 全部为本地静态资源；原始下载包与开发期预处理脚本（`scripts/process_campus_assets.py`、`scripts/process_people_assets.py`）不进入发布目录。
+- 外部模型 GLB 共 **27 个**：`assets/models/` 下约 11.91 MiB（人物 14 个、梗人物 5 个、动物 2 个、街景道具 6 个）；2K 实拍天空与 1K HDRI（`assets/hdri/`）约 3.70 MiB；摄影级透明枝叶与树皮（`assets/textures/foliage/`）约 1.93 MiB；建筑/路面 PBR 贴图（`assets/textures/` 与 `assets/textures/pbr/`）约 1.64 MiB。
+- `assets/` 累计资源约 **19.18 MiB**，全部全 6 校区共享；淡水鱼与电瓶车为程序化几何，无额外模型文件。
+- 全部为本地静态资源；原始下载包与开发期预处理脚本不进入发布目录。
