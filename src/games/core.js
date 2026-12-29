@@ -223,6 +223,71 @@ export function playComboHitSfx(combo = 1, judge = 'perfect') {
   playTone(freq, 0.065, 'sine', 0.032 * (judge === 'good' ? 0.7 : 1.0), 0);
 }
 
+export function playHeartbeatSfx(highAlert = false) {
+  playTone(highAlert ? 960 : 840, 0.055, 'sine', 0.065, 0);
+  playTone(135, 0.11, 'triangle', 0.11, 0.02);
+  playTone(105, 0.13, 'triangle', 0.09, 0.16);
+}
+
+export function playSwishSfx() {
+  const ctx = getAudioCtx();
+  if (!ctx) return;
+  try {
+    const t0 = ctx.currentTime;
+    const src = ctx.createBufferSource();
+    src.buffer = getNoiseBuffer(ctx);
+    const bp = ctx.createBiquadFilter();
+    bp.type = 'bandpass';
+    bp.frequency.setValueAtTime(2400, t0);
+    bp.frequency.exponentialRampToValueAtTime(950, t0 + 0.19);
+    bp.Q.setValueAtTime(1.4, t0);
+    const gain = ctx.createGain();
+    gain.gain.setValueAtTime(0.001, t0);
+    gain.gain.linearRampToValueAtTime(0.085, t0 + 0.025);
+    gain.gain.exponentialRampToValueAtTime(0.0008, t0 + 0.21);
+    src.connect(bp);
+    bp.connect(gain);
+    gain.connect(ctx.destination);
+    src.start(t0);
+    src.stop(t0 + 0.23);
+  } catch {
+    // 忽略音频播放异常
+  }
+}
+
+export function playSluiceSfx(openRatio = 0.5) {
+  const ctx = getAudioCtx();
+  if (!ctx) return;
+  try {
+    const t0 = ctx.currentTime;
+    const src = ctx.createBufferSource();
+    src.buffer = getNoiseBuffer(ctx);
+    const lp = ctx.createBiquadFilter();
+    lp.type = 'lowpass';
+    lp.frequency.setValueAtTime(420 + Math.max(0, Math.min(1, openRatio)) * 900, t0);
+    const gain = ctx.createGain();
+    gain.gain.setValueAtTime(0.001, t0);
+    gain.gain.linearRampToValueAtTime(0.045, t0 + 0.03);
+    gain.gain.exponentialRampToValueAtTime(0.0008, t0 + 0.22);
+    src.connect(lp);
+    lp.connect(gain);
+    gain.connect(ctx.destination);
+    src.start(t0);
+    src.stop(t0 + 0.24);
+  } catch {
+    // 忽略音频播放异常
+  }
+}
+
+export function playSnapSfx(good = true) {
+  if (good) {
+    playTone(620, 0.08, 'triangle', 0.075, 0);
+    playTone(880, 0.11, 'sine', 0.06, 0.05);
+  } else {
+    playTone(210, 0.12, 'sawtooth', 0.05, 0);
+  }
+}
+
 // ---------- 评级与得分计算 ----------
 export function computeRating(score, thresholds = { S: 92, A: 78, B: 60 }) {
   const s = Math.max(0, Math.min(100, Math.round(Number(score) || 0)));

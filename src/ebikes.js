@@ -251,6 +251,8 @@ export async function createCampusEBikes({ parentGroup, data, bounds, life, pick
   let fineCooldown = 0;
   let lastInsidePos = null;
   let outsideCampusNow = false;
+  let collegeSpeedMult = 1.0;
+  let fineShieldCount = 0;
 
   // 保卫处星级巡查状态
   let wantedHeat = 0;
@@ -880,20 +882,29 @@ export async function createCampusEBikes({ parentGroup, data, bounds, life, pick
     return { x: exitX, z: exitZ, yaw: b.yaw };
   }
 
-  // 未戴头盔骑出校门：校门交警拦停、罚款 20 元并带回校内（记录累计罚款）
+  // 未戴头盔骑出校门：校门交警拦停、罚款 20 元并带回校内（若持有法商护航护盾则免罚一次）
   function triggerTrafficFine(b, controlsApi) {
-    trafficFine = {
-      count: trafficFine.count + 1,
-      total: trafficFine.total + TRAFFIC_FINE_YUAN,
-      lastAt: Date.now(),
-    };
-    saveTrafficFine(trafficFine);
-    playTone(920, 700, 0.16, 0.09, 'square');
-    playTone(700, 540, 0.2, 0.08, 'square', 0.18);
-    onToast?.(
-      `🚦 校门交警拦停：骑出校园且未佩戴安全头盔，罚款 ${TRAFFIC_FINE_YUAN} 元！已当场缴纳（累计 ${trafficFine.total} 元），并带返回校内。`,
-      5600
-    );
+    if (fineShieldCount > 0) {
+      fineShieldCount -= 1;
+      playTone(660, 880, 0.14, 0.08, 'triangle');
+      onToast?.(
+        `🛡️ 法商学院免罚护航生效：已为您免除本次 ¥${TRAFFIC_FINE_YUAN} 出校交通罚款并护送回校（剩余护盾 ${fineShieldCount} 次），安全骑行请戴头盔！`,
+        5200
+      );
+    } else {
+      trafficFine = {
+        count: trafficFine.count + 1,
+        total: trafficFine.total + TRAFFIC_FINE_YUAN,
+        lastAt: Date.now(),
+      };
+      saveTrafficFine(trafficFine);
+      playTone(920, 700, 0.16, 0.09, 'square');
+      playTone(700, 540, 0.2, 0.08, 'square', 0.18);
+      onToast?.(
+        `🚦 校门交警拦停：骑出校园且未佩戴安全头盔，罚款 ${TRAFFIC_FINE_YUAN} 元！已当场缴纳（累计 ${trafficFine.total} 元），并带返回校内。`,
+        5600
+      );
+    }
     const back = lastInsidePos || {
       x: bounds?.cx ?? 0,
       z: bounds?.cz ?? 0,
@@ -1047,9 +1058,9 @@ export async function createCampusEBikes({ parentGroup, data, bounds, life, pick
       const boost = keys.has('ShiftLeft') || keys.has('ShiftRight') || Boolean(tm.sprint);
       const drift = keys.has('Space');
 
-      const maxFwd = boost ? 20.5 : 13.5; // 估算：常态约 48 km/h，Shift 冲刺约 74 km/h
+      const maxFwd = (boost ? 20.5 : 13.5) * collegeSpeedMult; // 估算：常态约 48 km/h，Shift 冲刺约 74 km/h
       const maxRev = -4.5;
-      const accel = boost ? 20.0 : 13.5;
+      const accel = (boost ? 20.0 : 13.5) * collegeSpeedMult;
 
       if (raceActive && raceCountdown > 0) {
         ridingSpeed = 0;
@@ -1427,7 +1438,17 @@ export async function createCampusEBikes({ parentGroup, data, bounds, life, pick
       finesCount: trafficFine.count,
       outsideCampus: outsideCampusNow,
       fineYuan: TRAFFIC_FINE_YUAN,
+      fineShields: fineShieldCount,
+      speedBoostMult: collegeSpeedMult,
     };
+  }
+
+  function setSpeedBoostMult(mult = 1.0) {
+    collegeSpeedMult = Math.max(1.0, Math.min(1.25, Number(mult) || 1.0));
+  }
+
+  function grantFineShield(count = 1) {
+    fineShieldCount = Math.min(3, fineShieldCount + Math.max(1, Number(count) || 1));
   }
 
   function dispose() {
@@ -1447,6 +1468,8 @@ export async function createCampusEBikes({ parentGroup, data, bounds, life, pick
     toggleHeadlight,
     cycleRadio,
     toggleRace,
+    setSpeedBoostMult,
+    grantFineShield,
     setLightingPreset,
     setQuality: applyQuality,
     setSeason,

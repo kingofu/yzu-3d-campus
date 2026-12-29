@@ -18,6 +18,7 @@ const deferredGameplayModules = Promise.all([
   import('./fps.js'),
   import('./raid.js'),
   import('./ebikes.js'),
+  import('./college_fx.js'),
 ]);
 
 const QUALITY_STORAGE = 'yzu_quality_v1';
@@ -153,6 +154,7 @@ async function start() {
   let pickerLoadingId = null;
   let pickerWarm = null;
   let activeCampusId = null;
+  let activeCollegeFx = null;
   const pickerCards = new Map();
   const campusDataCache = new Map();
   // 开发/验收可用 ?hour=23.5 固定本地时刻（驱动自动光照、季节与深夜熄灯时钟）；正常访问为真实系统时间
@@ -426,7 +428,8 @@ async function start() {
     controls.setWalkValidator(campus.life.isWalkable);
     controls.setGroundHeightProvider(campus.life.getGroundY);
     controls.playIntroGlide?.();
-    const [{ createFPSMode }, { createDawnRaidMode }, { createCampusEBikes }] = await deferredGameplayModules;
+    const [{ createFPSMode }, { createDawnRaidMode }, { createCampusEBikes }, { createCollegeWorldFx }] = await deferredGameplayModules;
+    const collegeFx = createCollegeWorldFx(sceneApi.scene);
     const ebikes = await createCampusEBikes({
       parentGroup: campus.campus,
       data,
@@ -469,6 +472,7 @@ async function start() {
       campus,
       controls,
       ebikes,
+      collegeFx,
       fps,
       raid,
       data,
@@ -579,6 +583,7 @@ async function start() {
 
     activeCampus = campus;
     activeEBikes = ebikes;
+    activeCollegeFx = collegeFx;
     activeControls = controls;
     activeFps = fps;
     activeRaid = raid;
@@ -594,6 +599,7 @@ async function start() {
       // 释放旧校区前先锚定已编译程序（含游玩过程中首次编译的武器/道具/特效材质），切校区后无需重编译
       sceneApi.retainShaderPrograms?.();
       ebikes?.dispose?.();
+      collegeFx?.dispose?.();
       fps?.setActive(false);
       fps?.dispose?.();
       raid?.setActive(false);
@@ -605,6 +611,7 @@ async function start() {
       }
       activeCampus = null;
       activeEBikes = null;
+      activeCollegeFx = null;
       activeControls = null;
       activeFps = null;
       activeRaid = null;
@@ -828,6 +835,7 @@ async function start() {
       sceneApi.updateShadowFocus(activeControls.getPlayerPos(), isFp, activeControls.orbit?.target);
       sceneApi.updateAtmosphere?.(elapsed, isFp);
       activeCampus.update(elapsed, sceneApi.camera, dt, activeControls.getPlayerPos(), isFp);
+      activeCollegeFx?.update?.(dt, elapsed, isFp ? activeControls.getPlayerPos() : null);
       activeFps?.update(dt, elapsed, activeControls.isMoving());
       activeRaid?.update(dt, elapsed, activeControls.isMoving());
       activeUi?.updateFPSFrame?.();

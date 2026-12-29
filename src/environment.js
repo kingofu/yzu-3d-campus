@@ -8497,9 +8497,13 @@ function addInstancedFoliageAndLamps(group, data, bounds, envUniforms, bridges =
   const baseLimit = data.元信息?.树上限 || 165;
   const maxCap = treeGroves.length > 0 ? 2600 : 540;
   const treeLimit = Math.max(420, Math.min(maxCap, Math.round(baseLimit * 3.1)));
-  const exclZones = data.元信息?.树避让区 || (
+  const baseExclZones = data.元信息?.树避让区 || (
     data.元信息?.校区id === 'shouxi' ? [[64, 106, 114, 238]] : []
   );
+  // 瘦西湖 078/079 临街底商前人行道与两楼巷道净空（防乔灌木穿入大门与巷内鸡排/蜜雪招牌）
+  const exclZones = data.元信息?.校区id === 'shouxi'
+    ? [...baseExclZones, [-152, -59.5, -32.5, -15.0]]
+    : baseExclZones;
   const gPos = (data.校门 || []).map((g) => g.位置);
   const walkView = SCENIC_WALK_VIEWS[data.元信息?.校区id || ''] || null;
   const garageBoxes = (data.地下车库出入口 || []).map((g) => ringBounds(g.轮廓));
@@ -8820,8 +8824,9 @@ function addInstancedFoliageAndLamps(group, data, bounds, envUniforms, bridges =
       }
     }
   }
-  // 建筑墙根柔化灌木与麦冬草带（消除建筑与地面生硬直角接缝）
+  // 建筑墙根柔化灌木与麦冬草带（消除建筑与地面生硬直角接缝；跳过瘦西湖 078/079 临街底商硬质铺装）
   for (const b of data.建筑 || []) {
+    if (data.元信息?.校区id === 'shouxi' && /^(078|079)/.test(b.名称 || '')) continue;
     const ring = b.轮廓;
     if (!ring || ring.length < 3) continue;
     const c = ringCenter(ring);

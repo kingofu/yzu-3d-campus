@@ -26,6 +26,7 @@ import {
   getSmoothPanelTexture,
   getStoneTexture,
 } from './textures.js';
+import { buildShouxiS1Storefronts } from './hero-shouxi-s1-shops.js';
 
 function buildSouthWallWrap(ring, obb, dirX = 0, dirZ = 1, minEdgeLen = 6) {
   const edge = findWallEdgeFacing(ring, obb.cx, obb.cz, dirX, dirZ, minEdgeLen);
@@ -874,7 +875,7 @@ export function buildShouxiStudentDorm(bGroup, ring, obb, building, mats, darkPo
     map: getReflectiveWindowTexture('#62849e'), color: '#d8eaf4', roughness: 0.14, metalness: 0.44,
   });
 
-  const part = createExtrudedPart(ring, null, plinthH, bodyH, { ...mats, wallMat, plinthMat, roofCapMat: flatMembraneMat });
+  const part = createExtrudedPart(ring, null, plinthH, topY, { ...mats, wallMat, plinthMat, roofCapMat: flatMembraneMat });
   bGroup.add(part.plinthMesh, part.bodyMesh);
   bGroup.add(createPerimeterBand(ring, topY - 0.12, 0.36, 0.50, isS2 ? getCachedSolidMat('#dfd4b4', 0.8) : whiteTrim));
   if (isS5) bGroup.add(createPerimeterBand(ring, plinthH, 0.28, 0.34, whiteTrim));
@@ -909,8 +910,8 @@ export function buildShouxiStudentDorm(bGroup, ring, obb, building, mats, darkPo
     addMerged(sg, sGeos, solarMat);
     bGroup.add(sg);
   } else {
-    // S1/S2/S4 平屋顶女儿墙；S4 增设出屋面楼梯机房 + 白色圆柱水箱 + 零星太阳能
-    bGroup.add(createPerimeterBand(ring, topY + 0.32, 0.65, 0.36, isS2 ? getCachedSolidMat('#dfd4b4', 0.82) : whiteTrim));
+    // S1/S2/S4 平屋顶女儿墙（底边 topY+0.16 紧扣屋顶压顶零透天缝）；S4 增设出屋面楼梯机房 + 白色圆柱水箱 + 零星太阳能
+    bGroup.add(createPerimeterBand(ring, topY + 0.16, 0.78, 0.36, isS2 ? getCachedSolidMat('#dfd4b4', 0.82) : whiteTrim));
     if (!isS1 && !isS2) {
       const pent = new THREE.Mesh(new THREE.BoxGeometry(5.6, 2.6, 4.4), whiteTrim);
       pent.position.set(obb.cx - 4.0, topY + 1.3, obb.cz);
@@ -925,22 +926,14 @@ export function buildShouxiStudentDorm(bGroup, ring, obb, building, mats, darkPo
   }
 
   // 南向立面细部按 S1–S5 分化
+  if (isS1) {
+    // S1（078/079）全实景临街底商、东西山墙折返门头、护栏与空调外机（对照 2026 实拍 11 帧）
+    buildShouxiS1Storefronts(bGroup, ring, obb, code, { plinthH, topY, floors, wallMat });
+    return { bodyMesh: part.bodyMesh, highlightMeshes: [part.bodyMesh], extraWallMat: wallMat };
+  }
   const south = buildSouthWallWrap(ring, obb, 0, 1, 8);
   if (south) {
-    if (isS1) {
-      // S1 连续首层混凝土挑檐 + 彩色底商招牌条
-      const canopy = new THREE.Mesh(new THREE.BoxGeometry(south.len * 0.96, 0.28, 1.4), getCachedSolidMat('#6d7276', 0.84));
-      canopy.position.set(0, 3.55, 0.7);
-      canopy.castShadow = true;
-      south.wrap.add(canopy);
-      const colors = ['#2b6cb0', '#d97706', '#c53030', '#2f855a'];
-      const segW = Math.min(5.2, (south.len * 0.86) / 4);
-      for (let i = 0; i < 4; i += 1) {
-        const fasc = new THREE.Mesh(new THREE.BoxGeometry(segW - 0.4, 0.72, 0.12), getCachedSolidMat(colors[i], 0.72));
-        fasc.position.set((i - 1.5) * segW, 3.02, 0.18);
-        south.wrap.add(fasc);
-      }
-    } else if (isS2) {
+    if (isS2) {
       // S2 深凹阳台竖向分户翼墙 + 双横不锈钢栏杆
       const finGeos = [];
       const rGeos = [];

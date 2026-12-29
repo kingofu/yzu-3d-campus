@@ -3900,3 +3900,493 @@ body.暗夜主题 .旗舰轨道键.按下 {
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
 }
+
+/* ========== Phase 2 理科交互组件（24点 / 显微旋钮 / 多关棋盘） ========== */
+.算式屏幕 {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  min-height: 54px;
+  padding: 10px 14px;
+  border-radius: var(--圆角);
+  background: #122026;
+  border: 1px solid rgba(110, 200, 185, 0.35);
+  color: #eef8f5;
+}
+
+.算式文本 {
+  font-family: var(--等宽体);
+  font-size: 18px;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  word-break: break-all;
+}
+
+.算式文本.占位 {
+  font-family: var(--正文体);
+  font-size: 12.5px;
+  font-weight: 500;
+  color: rgba(200, 228, 220, 0.65);
+}
+
+.算式预览 {
+  flex: 0 0 auto;
+  padding: 4px 10px;
+  border-radius: 999px;
+  font-family: var(--等宽体);
+  font-size: 12.5px;
+  font-weight: 700;
+  background: rgba(255, 255, 255, 0.08);
+  color: #b7d5cc;
+  white-space: nowrap;
+}
+
+.算式预览[data-tone="good"] {
+  background: rgba(52, 211, 153, 0.22);
+  color: #6ee7b7;
+}
+
+.算式预览[data-tone="warn"] {
+  background: rgba(251, 191, 36, 0.2);
+  color: #fcd34d;
+}
+
+.算式牌行 {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 10px;
+}
+
+.算式数字牌 {
+  position: relative;
+  appearance: none;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  height: 68px;
+  border-radius: var(--圆角);
+  border: 1.5px solid var(--强边);
+  background: var(--表面);
+  color: var(--主墨);
+  cursor: pointer;
+  transition: transform 0.1s ease, border-color 0.12s ease, opacity 0.12s ease;
+}
+
+.算式数字牌:hover:not(:disabled) {
+  transform: translateY(-2px);
+  border-color: var(--青瓷主色);
+}
+
+.算式数字牌 strong {
+  font-family: var(--等宽体);
+  font-size: 28px;
+  font-weight: 800;
+}
+
+.算式数字牌 .牌角序 {
+  position: absolute;
+  top: 5px;
+  left: 8px;
+  font-size: 10px;
+  color: var(--淡墨);
+}
+
+.算式数字牌.已用 {
+  opacity: 0.36;
+  cursor: default;
+  border-style: dashed;
+}
+
+.算式符行 {
+  display: grid;
+  grid-template-columns: repeat(8, minmax(0, 1fr));
+  gap: 6px;
+}
+
+.算式符钮 {
+  padding: 7px 4px;
+  font-family: var(--等宽体);
+  font-size: 14px;
+  font-weight: 700;
+  text-align: center;
+}
+
+.算式符钮.功能 {
+  font-family: var(--正文体);
+  font-size: 11.5px;
+}
+
+.算式结算卡 {
+  padding: 12px 14px;
+  border-radius: var(--圆角);
+  background: #122026;
+  color: #e8f5f0;
+  border: 1px solid rgba(110, 200, 185, 0.35);
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.算式结算头 {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 14px;
+}
+
+.算式结算列 {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  font-family: var(--等宽体);
+  font-size: 12px;
+  color: #b8dcd0;
+}
+
+.显微旋钮组 {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 8px;
+  border-radius: var(--微圆角);
+  background: var(--次表面);
+  border: 1px solid var(--细线);
+  font-size: 11.5px;
+  color: var(--主墨);
+  flex: 1 1 130px;
+}
+
+.显微旋钮组 input[type="range"] {
+  flex: 1 1 70px;
+  min-width: 60px;
+  accent-color: var(--青瓷主色);
+}
+
+.棋盘操作行 {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+}
+
+body.暗夜主题 .算式数字牌 {
+  background: rgba(24, 38, 44, 0.92);
+  color: #f0f7f4;
+  border-color: rgba(130, 205, 192, 0.35);
+}
+
+body.暗夜主题 .显微旋钮组 {
+  background: rgba(20, 34, 40, 0.85);
+  color: #e2f2ec;
+  border-color: rgba(130, 205, 192, 0.28);
+}
+
+/* ========== Phase 3 文科情景化（模拟法庭 / 商院沙盘）与 3D 校园增益胶囊 ========== */
+.法庭证词屏 {
+  padding: 12px 14px;
+  border-radius: var(--圆角);
+  background: linear-gradient(155deg, #161f26, #1f2b34);
+  border: 1px solid rgba(230, 184, 76, 0.35);
+  color: #f3efe4;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.法庭屏顶 {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.法庭案卷标 {
+  font-size: 11px;
+  font-weight: 700;
+  color: #e6c678;
+}
+
+.法庭异议徽 {
+  padding: 2px 8px;
+  border-radius: 999px;
+  font-size: 11px;
+  font-weight: 800;
+}
+
+.法庭异议徽[data-tone="good"] {
+  background: #16a34a;
+  color: #ffffff;
+}
+
+.法庭异议徽[data-tone="bad"] {
+  background: #dc2626;
+  color: #ffffff;
+}
+
+.法庭证人名 {
+  font-size: 11.5px;
+  font-weight: 700;
+  color: #96c7bc;
+}
+
+.法庭证词文 {
+  font-size: 13.5px;
+  line-height: 1.55;
+  color: #f8f5ec;
+}
+
+.法庭疑点 {
+  padding: 1px 4px;
+  border-radius: 3px;
+  background: rgba(245, 188, 66, 0.28);
+  color: #ffe394;
+  font-weight: 700;
+}
+
+.法庭证物格 {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+}
+
+.法庭证物卡 {
+  appearance: none;
+  text-align: left;
+  padding: 8px 10px;
+  border-radius: var(--圆角);
+  border: 1.5px solid var(--细线);
+  background: var(--表面);
+  color: var(--主墨);
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  cursor: pointer;
+  transition: border-color 0.12s ease, transform 0.08s ease;
+}
+
+.法庭证物卡:hover:not(:disabled) {
+  border-color: var(--青瓷主色);
+  transform: translateY(-1px);
+}
+
+.法庭证物卡.选中 {
+  border-color: var(--青瓷主色);
+  background: var(--青瓷淡底);
+}
+
+.法庭证物卡 .证物序 {
+  font-size: 10px;
+  font-family: var(--等宽体);
+  color: var(--淡墨);
+}
+
+.法庭证物卡 strong {
+  font-size: 13px;
+}
+
+.法庭证物卡 small {
+  font-size: 11px;
+  color: var(--次墨);
+}
+
+.法庭卷宗详情 {
+  padding: 9px 12px;
+  border-radius: var(--微圆角);
+  background: var(--次表面);
+  border: 1px solid var(--细线);
+  font-size: 12px;
+  line-height: 1.48;
+  color: var(--主墨);
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+
+.法庭判决书 {
+  padding: 12px 14px;
+  border-radius: var(--圆角);
+  background: #132026;
+  border: 1px solid rgba(230, 184, 76, 0.4);
+  color: #eef5f2;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.商盘决策区 {
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+}
+
+.商盘货品行 {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 7px;
+}
+
+.商盘货品卡 {
+  padding: 7px 8px;
+  border-radius: var(--微圆角);
+  background: var(--表面);
+  border: 1px solid var(--细线);
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.商盘货头 {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 4px;
+  font-size: 11.5px;
+  color: var(--主墨);
+}
+
+.商盘货头 span {
+  font-size: 9.5px;
+  padding: 1px 4px;
+  border-radius: 3px;
+  background: var(--次表面);
+  color: var(--淡墨);
+  white-space: nowrap;
+}
+
+.商盘货价 {
+  font-size: 10.5px;
+  color: var(--次墨);
+  font-family: var(--等宽体);
+}
+
+.商盘步进栏 {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 4px;
+}
+
+.商盘步进栏 .小游戏标签钮 {
+  padding: 3px 8px;
+  font-size: 11px;
+  font-family: var(--等宽体);
+}
+
+.商盘步进栏 strong {
+  font-family: var(--等宽体);
+  font-size: 12.5px;
+  color: var(--青瓷深色);
+}
+
+.商盘策略行 {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1.35fr);
+  gap: 7px;
+}
+
+.商盘策略组 {
+  padding: 6px 8px;
+  border-radius: var(--微圆角);
+  background: var(--次表面);
+  border: 1px solid var(--细线);
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+}
+
+.商盘组标 {
+  font-size: 10.5px;
+  font-weight: 700;
+  color: var(--淡墨);
+}
+
+.商盘钮行 {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+}
+
+.商盘钮行 .小游戏标签钮 {
+  padding: 4px 7px;
+  font-size: 11px;
+}
+
+.商盘钮行 .小游戏标签钮.激活 {
+  background: var(--青瓷主色);
+  color: #ffffff;
+  border-color: var(--青瓷主色);
+}
+
+.学院增益栏 {
+  position: fixed;
+  top: 96px;
+  right: 12px;
+  z-index: 26;
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  padding: 6px 12px;
+  border-radius: 999px;
+  font-size: 12px;
+  color: var(--主墨);
+  box-shadow: var(--微阴影);
+  pointer-events: none;
+}
+
+.学院增益栏[hidden] {
+  display: none;
+}
+
+.学院增益栏 .增益光点 {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  flex: 0 0 auto;
+  box-shadow: 0 0 8px currentColor;
+}
+
+.学院增益栏 strong {
+  font-weight: 700;
+}
+
+.学院增益栏 span {
+  font-size: 11px;
+  color: var(--次墨);
+}
+
+.学院增益栏 em {
+  font-style: normal;
+  font-family: var(--等宽体);
+  font-weight: 700;
+  color: var(--青瓷深色);
+}
+
+body.纯粹观景模式 .学院增益栏 {
+  display: none !important;
+}
+
+body.暗夜主题 .法庭证物卡,
+body.暗夜主题 .商盘货品卡 {
+  background: rgba(24, 38, 44, 0.92);
+  color: #eff7f4;
+  border-color: rgba(130, 205, 192, 0.3);
+}
+
+body.暗夜主题 .法庭证物卡.选中 {
+  background: rgba(31, 107, 93, 0.34);
+  border-color: #5eead4;
+}
+
+body.暗夜主题 .法庭卷宗详情,
+body.暗夜主题 .商盘策略组 {
+  background: rgba(18, 30, 36, 0.9);
+  color: #e4f2ed;
+  border-color: rgba(130, 205, 192, 0.25);
+}
+
+body.暗夜主题 .商盘步进栏 strong,
+body.暗夜主题 .学院增益栏 em {
+  color: #6ee7b7;
+}

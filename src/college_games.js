@@ -1,8 +1,17 @@
-// 扬州大学 3D 院系主题轻互动核心引擎：5 套传统模板 + Phase 1 三大旗舰 Canvas 玩法与统一评级。
+// 扬州大学 3D 院系主题轻互动核心引擎：5 套传统模板 + Phase 1/2 旗舰与专业交互玩法与统一评级。
 import { computeRating, playSuccessChord, playTone } from './games/core.js';
 import { renderFriedRice } from './games/fried_rice.js';
 import { renderRhythmPiano } from './games/rhythm_piano.js';
 import { renderTitrationLab } from './games/titration_lab.js';
+import { renderWaterSluice } from './games/water_sluice.js';
+import { renderEcgCpr } from './games/ecg_cpr.js';
+import { renderLibraryDash } from './games/library_dash.js';
+import { renderMath24 } from './games/math24.js';
+import { renderBasketballArc } from './games/basketball_arc.js';
+import { renderMicroscopeLab } from './games/microscope_lab.js';
+import { renderTrussBridge } from './games/truss_bridge.js';
+import { renderCourtTrial } from './games/court_trial.js';
+import { renderBizSandbox } from './games/biz_sandbox.js';
 
 // ---------- 纯函数：格网连线 / 光路折射求解器（供渲染与自检复用） ----------
 // 方向约定：0=北(-row), 1=东(+col), 2=南(+row), 3=西(-col)
@@ -664,53 +673,106 @@ function drawTileSvg(cell, rot, active, subType, themeColor, beamSeg = null) {
   return `<svg viewBox="0 0 60 60"><path d="${segs.join(' ')}" fill="none" stroke="${col}" stroke-width="${active ? 10 : 8}" stroke-linecap="round"/><circle cx="30" cy="30" r="5.5" fill="${active ? themeColor : '#f7f4ec'}" stroke="${col}" stroke-width="2"/></svg>`;
 }
 
-function renderPuzzle(stageEl, game, { signal, finish }) {
+function renderPuzzle(stageEl, game, { signal, finish, resetRun }) {
   const cfg = game.config || {};
   if (game.variant === 'grid') {
     const subType = cfg.subType || game.subType || 'pipe';
-    const evalCfg = { ...cfg, subType };
-    const { rows, cols, cells, start, goal } = cfg;
-    const rots = cells.map((c) => c.rot || 0);
-    let solved = false;
+    const themeColor = cfg.themeColor || '#1f5e53';
+    const levels = Array.isArray(cfg.levels) && cfg.levels.length > 0
+      ? cfg.levels
+      : [{
+          title: '标准校准',
+          rows: cfg.rows,
+          cols: cfg.cols,
+          start: cfg.start,
+          goal: cfg.goal,
+          cells: cfg.cells,
+          hintText: cfg.hintText,
+          parMoves: cfg.parMoves,
+        }];
+
+    let levelIdx = 0;
+    let rots = [];
+    let levelSolved = false;
+    let allSolved = false;
+    let totalMoves = 0;
+    let hintsUsed = 0;
+    let hintRevealed = false;
+    let nextTimer = 0;
 
     const topMeta = document.createElement('div');
     topMeta.className = '小游戏引导行';
-    topMeta.textContent = `入口：第 ${start.row + 1} 行左侧 → 出口：第 ${goal.row + 1} 行右侧（点击格子旋转 90°）`;
 
     const boardWrap = document.createElement('div');
     boardWrap.className = '连线棋盘框';
     const gridEl = document.createElement('div');
     gridEl.className = '连线棋盘';
-    gridEl.style.gridTemplateColumns = `repeat(${cols}, 58px)`;
 
     const hintEl = document.createElement('div');
     hintEl.className = '小游戏提示字';
-    hintEl.textContent = cfg.hintText || '点击可旋转格块连通入口与出口';
+
+    const actionRow = document.createElement('div');
+    actionRow.className = '棋盘操作行';
 
     const resetBtn = document.createElement('button');
     resetBtn.type = 'button';
     resetBtn.className = '小游戏次钮';
-    resetBtn.textContent = '恢复初始布局';
+    resetBtn.textContent = '恢复本关布局';
+
+    const hintBtn = document.createElement('button');
+    hintBtn.type = 'button';
+    hintBtn.className = '小游戏次钮';
+    hintBtn.textContent = '查看思路 (-5分)';
+
+    const nextBtn = document.createElement('button');
+    nextBtn.type = 'button';
+    nextBtn.className = '互动主钮';
+    nextBtn.textContent = '进入下一关';
+    nextBtn.hidden = true;
+
+    actionRow.append(resetBtn, hintBtn, nextBtn);
 
     let boardAbort = null;
-    signal.addEventListener('abort', () => boardAbort?.abort(), { once: true });
+    signal.addEventListener('abort', () => {
+      clearTimeout(nextTimer);
+      boardAbort?.abort();
+    }, { once: true });
+
+    const loadLevel = (idx) => {
+      clearTimeout(nextTimer);
+      levelIdx = idx;
+      const lv = levels[levelIdx];
+      rots = lv.cells.map((c) => c.rot || 0);
+      levelSolved = false;
+      hintRevealed = false;
+      nextBtn.hidden = true;
+      hintBtn.disabled = false;
+      gridEl.style.gridTemplateColumns = `repeat(${lv.cols}, ${lv.rows >= 4 ? 52 : 58}px)`;
+      const lvPrefix = levels.length > 1 ? `第 ${levelIdx + 1}/${levels.length} 关${lv.title ? `·${lv.title}` : ''} ｜ ` : '';
+      topMeta.textContent = `${lvPrefix}入口 ${lv.start.row + 1}行左 → 出口 ${lv.goal.row + 1}行右（点格旋转 90°）`;
+      hintEl.textContent = '点击可旋转格块连通入口与出口；卡壳时可点下方「查看思路 (-5分)」。';
+      drawBoard();
+    };
+
     const drawBoard = () => {
       boardAbort?.abort();
       boardAbort = new AbortController();
       const boardSig = boardAbort.signal;
+      const lv = levels[levelIdx];
+      const evalCfg = { ...lv, subType };
       const res = evaluateGridPuzzle(evalCfg, rots);
       const segMap = new Map(res.beamSegments.map((s) => [`${s.r},${s.c}`, s]));
       gridEl.replaceChildren();
-      cells.forEach((cell, idx) => {
-        const r = Math.floor(idx / cols);
-        const c = idx % cols;
+      lv.cells.forEach((cell, idx) => {
+        const r = Math.floor(idx / lv.cols);
+        const c = idx % lv.cols;
         const btn = document.createElement('button');
         btn.type = 'button';
         const isActive = res.energized.has(idx);
-        const isStart = r === start.row && c === start.col;
-        const isGoal = r === goal.row && c === goal.col;
+        const isStart = r === lv.start.row && c === lv.start.col;
+        const isGoal = r === lv.goal.row && c === lv.goal.col;
         btn.className = `连线格${cell.type === 'block' ? ' 障碍' : ''}${isActive ? ' 通路' : ''}`;
-        btn.innerHTML = drawTileSvg(cell, rots[idx], isActive, subType, cfg.themeColor || '#1f5e53', segMap.get(`${r},${c}`) || null);
+        btn.innerHTML = drawTileSvg(cell, rots[idx], isActive, subType, themeColor, segMap.get(`${r},${c}`) || null);
         if (isStart) {
           const tag = document.createElement('span');
           tag.className = '棋盘角标 入';
@@ -725,8 +787,9 @@ function renderPuzzle(stageEl, game, { signal, finish }) {
         }
         if (cell.type !== 'block' && !(subType === 'laser' && cell.type === 'empty')) {
           btn.addEventListener('click', () => {
-            if (solved) return;
+            if (levelSolved || allSolved) return;
             rots[idx] = (rots[idx] + 1) % 4;
+            totalMoves += 1;
             playTone(480 + (rots[idx] * 45), 0.08, 'sine', 0.06);
             drawBoard();
           }, { signal: boardSig });
@@ -736,24 +799,66 @@ function renderPuzzle(stageEl, game, { signal, finish }) {
         gridEl.appendChild(btn);
       });
 
-      if (res.solved && !solved) {
-        solved = true;
-        playSuccessChord();
-        finish({ note: cfg.successNote });
+      if (res.solved && !levelSolved) {
+        levelSolved = true;
+        hintBtn.disabled = true;
+        if (levelIdx + 1 < levels.length) {
+          playTone(660, 0.14, 'triangle', 0.08);
+          playTone(880, 0.2, 'triangle', 0.08, 0.08);
+          hintEl.textContent = `✓ 第 ${levelIdx + 1} 关通路校准成功！准备进入第 ${levelIdx + 2} 关进阶阵型…`;
+          nextBtn.hidden = false;
+        } else if (!allSolved) {
+          allSolved = true;
+          const parTotal = levels.reduce((acc, item) => acc + (item.parMoves || Math.max(10, item.cells.length)), 0);
+          const overMoves = Math.max(0, totalMoves - parTotal);
+          const score = Math.max(65, Math.min(100, 100 - hintsUsed * 5 - Math.floor(overMoves * 1.2)));
+          const rating = computeRating(score);
+          hintEl.textContent = `全部 ${levels.length} 关通路校准完成（总计旋转 ${totalMoves} 次，使用提示 ${hintsUsed} 次）！`;
+          playSuccessChord();
+          finish({
+            score: rating.score,
+            grade: rating.grade,
+            note: `${cfg.successNote || '全关连通成功！'}（${levels.length} 关 · ${totalMoves} 步）`,
+          });
+        }
       }
     };
 
     resetBtn.addEventListener('click', () => {
-      if (solved) return;
-      cells.forEach((c, i) => {
+      if (allSolved) {
+        totalMoves = 0;
+        hintsUsed = 0;
+        allSolved = false;
+        resetRun?.();
+        loadLevel(0);
+        return;
+      }
+      if (levelSolved) return;
+      const lv = levels[levelIdx];
+      lv.cells.forEach((c, i) => {
         rots[i] = c.rot || 0;
       });
       drawBoard();
     }, { signal });
 
+    hintBtn.addEventListener('click', () => {
+      if (levelSolved || allSolved) return;
+      const lv = levels[levelIdx];
+      if (!hintRevealed) {
+        hintRevealed = true;
+        hintsUsed += 1;
+      }
+      playTone(540, 0.07, 'sine', 0.05);
+      hintEl.textContent = lv.hintText || '从入口起逐格顺推连通端口即可抵达出口。';
+    }, { signal });
+
+    nextBtn.addEventListener('click', () => {
+      if (levelIdx + 1 < levels.length) loadLevel(levelIdx + 1);
+    }, { signal });
+
     boardWrap.appendChild(gridEl);
-    stageEl.append(topMeta, boardWrap, hintEl, resetBtn);
-    drawBoard();
+    stageEl.append(topMeta, boardWrap, hintEl, actionRow);
+    loadLevel(0);
     return;
   }
 
@@ -1482,12 +1587,14 @@ export function createCollegeGameModal({
     activeAbort = new AbortController();
 
     const dialogEl = modalEl.querySelector('.小游戏弹窗');
-    dialogEl?.classList.toggle('旗舰宽版', Boolean(game.flagship));
+    dialogEl?.classList.toggle('旗舰宽版', Boolean(game.flagship || game.wideModal));
 
     if (badgeEl) {
       badgeEl.textContent = game.flagship
         ? `${game.collegeName} · ★ 旗舰玩法`
-        : `${game.collegeName} · 学院轻互动`;
+        : game.wideModal
+          ? `${game.collegeName} · 专业交互`
+          : `${game.collegeName} · 学院轻互动`;
     }
     if (titleEl) titleEl.textContent = game.title;
     if (subtitleEl) subtitleEl.textContent = game.subtitle || '';
@@ -1546,6 +1653,15 @@ export function createCollegeGameModal({
       if (game.variant === 'wok_fry') renderFriedRice(stageEl, game, ctx);
       else if (game.variant === 'rhythm_piano') renderRhythmPiano(stageEl, game, ctx);
       else if (game.variant === 'titration_lab') renderTitrationLab(stageEl, game, ctx);
+      else if (game.variant === 'water_sluice') renderWaterSluice(stageEl, game, ctx);
+      else if (game.variant === 'ecg_cpr') renderEcgCpr(stageEl, game, ctx);
+      else if (game.variant === 'library_dash') renderLibraryDash(stageEl, game, ctx);
+      else if (game.variant === 'math24') renderMath24(stageEl, game, ctx);
+      else if (game.variant === 'basketball_arc') renderBasketballArc(stageEl, game, ctx);
+      else if (game.variant === 'microscope_lab') renderMicroscopeLab(stageEl, game, ctx);
+      else if (game.variant === 'truss_bridge') renderTrussBridge(stageEl, game, ctx);
+      else if (game.variant === 'court_trial') renderCourtTrial(stageEl, game, ctx);
+      else if (game.variant === 'biz_sandbox') renderBizSandbox(stageEl, game, ctx);
       else renderQuiz(stageEl, game, ctx);
     } else if (game.template === 'rhythm') renderRhythm(stageEl, game, ctx);
     else if (game.template === 'formula') renderFormula(stageEl, game, ctx);

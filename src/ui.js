@@ -20,6 +20,7 @@ import {
   DEFAULT_POSTCARD_STICKERS,
   findCollegeGameForBuilding,
   getCollegeGamesForCampus,
+  getCollegeWorldRewardSpec,
 } from './college_games_data.js';
 import { exploreScore, getBoard, isRankAvailable, submitIfHigher } from './rank.js';
 import { commitBestScore, getBestScore, getTier, settleScore, tierFromScore } from './fps-progress.js';
@@ -135,6 +136,7 @@ export function setupUI({
   campus,
   controls,
   ebikes = null,
+  collegeFx = null,
   fps,
   raid = null,
   soundscape = null,
@@ -196,6 +198,7 @@ export function setupUI({
   const hoverTip = document.getElementById('悬停提示');
   const catFoodEl = document.getElementById('猫粮计数');
   const yogurtBtn = document.getElementById('使用酸奶');
+  const collegeBuffEl = document.getElementById('学院增益栏');
   const toastEl = document.getElementById('全局提示');
   const questGuideBtn = document.getElementById('委托导引条');
   const nearInteractBtn = document.getElementById('近身互动提示');
@@ -480,6 +483,25 @@ export function setupUI({
   const yogurtDuration = yogurtSpec.持续秒数 || campusEntry?.yogurt?.duration || 10;
   let yogurtCount = passport.yogurt;
   let yogurtBuffRemain = 0;
+  let activeCollegeBuff = null;
+
+  function syncEffectiveWalkSpeed() {
+    const yMult = yogurtBuffRemain > 0 ? yogurtSpeed : 1.0;
+    const cMult = activeCollegeBuff && activeCollegeBuff.remain > 0 ? (activeCollegeBuff.walkMult || 1.0) : 1.0;
+    controls.setWalkSpeedMultiplier?.(Math.max(yMult, cMult));
+  }
+
+  function renderCollegeBuffPill() {
+    if (!collegeBuffEl) return;
+    const show = Boolean(activeCollegeBuff && activeCollegeBuff.remain > 0 && !isCombat());
+    collegeBuffEl.hidden = !show;
+    if (!show) return;
+    const sec = Math.ceil(activeCollegeBuff.remain);
+    const shieldTxt = activeCollegeBuff.kind === 'shield' && (ebikes?.getState?.()?.fineShields || 0) > 0
+      ? ` · 出校免罚盾 ×${ebikes.getState().fineShields}`
+      : '';
+    collegeBuffEl.innerHTML = `<span class="增益光点" style="background:${activeCollegeBuff.cssColor}"></span><strong>${activeCollegeBuff.label}</strong><span>${activeCollegeBuff.desc}${shieldTxt}</span><em>${sec}s</em>`;
+  }
   let toastTimer = null;
   let postcardComposeSeq = 0;
   let postcardDraft = null;
@@ -572,7 +594,7 @@ export function setupUI({
     passport.yogurtDrinks = (passport.yogurtDrinks || 0) + 1;
     passport.yogurtFlavors[yogurtName] = (passport.yogurtFlavors[yogurtName] || 0) + 1;
     syncInventory();
-    controls.setWalkSpeedMultiplier?.(yogurtSpeed);
+    syncEffectiveWalkSpeed();
     updateCatFoodUI();
   }
   on(yogurtBtn, 'click', drinkYogurt);
@@ -2180,7 +2202,7 @@ export function setupUI({
           savePassport(passport);
           showToast(`贴纸「${entry.title}」已保存到明信片贴纸库！`, 3600);
         },
-        onComplete: (game, outcome) => {
+        onComplete: (game, outcome, buildingMeta = null) => {
           const prev = passport.collegeGames?.[game.id] || { clears: 0, bestScore: 0 };
           const firstClear = prev.clears === 0;
           const nextScore = Math.max(0, Number(outcome.score) || 100);
@@ -2247,6 +2269,28 @@ export function setupUI({
               parts.push(`解锁贴纸「${rw.sticker.title}」`);
             }
           }
+          // Phase 3：触发 3D 实景庆祝特效与限时校园探索 Buff
+          const worldSpec = getCollegeWorldRewardSpec(game.id);
+          const anchorBuilding = buildingMeta || game.matchBuildings.map((m) => findMetaByName(m)).find(Boolean) || null;
+          const fxPos = anchorBuilding?.center || controls.getPlayerPos() || sceneApi.camera?.position || { x: 0, y: 0.2, z: 0 };
+          collegeFx?.triggerCelebration?.(worldSpec.fxKind, fxPos, outcome.grade || 'A');
+          const buffDur = (outcome.grade === 'S') ? 60 : 45;
+          activeCollegeBuff = {
+            ...worldSpec,
+            remain: buffDur,
+            cssColor: `#${worldSpec.colorHex.toString(16).padStart(6, '0')}`,
+          };
+          syncEffectiveWalkSpeed();
+          ebikes?.setSpeedBoostMult?.(worldSpec.ebikeMult || 1.0);
+          if (worldSpec.kind === 'shield') {
+            ebikes?.grantFineShield?.(1);
+          } else if (worldSpec.kind === 'pets' && worldSpec.petAffinity && campus.life?.boostCatsHealthCheckup) {
+            const boostedNow = campus.life.boostCatsHealthCheckup(worldSpec.petAffinity);
+            if (boostedNow > 0) persistLifeAffinity();
+          }
+          collegeFx?.setBuffAura?.(true, worldSpec.colorHex, fxPos);
+          renderCollegeBuffPill();
+          parts.push(`3D实景庆贺 + 增益「${worldSpec.label}」${buffDur}s`);
           syncInventory();
           updateCatFoodUI();
           syncPassportProgress();
@@ -3512,10 +3556,24 @@ export function setupUI({
     if (yogurtBuffRemain > 0) {
       yogurtBuffRemain = Math.max(0, yogurtBuffRemain - dtHud);
       if (yogurtBuffRemain <= 0) {
-        controls.setWalkSpeedMultiplier?.(1.0);
+        syncEffectiveWalkSpeed();
         showToast(`「${yogurtName}」疾跑加速结束`, 2000);
       }
       updateCatFoodUI();
+    }
+    if (activeCollegeBuff && activeCollegeBuff.remain > 0) {
+      activeCollegeBuff.remain = Math.max(0, activeCollegeBuff.remain - dtHud);
+      if (activeCollegeBuff.remain <= 0) {
+        const endedLabel = activeCollegeBuff.label;
+        activeCollegeBuff = null;
+        syncEffectiveWalkSpeed();
+        ebikes?.setSpeedBoostMult?.(1.0);
+        collegeFx?.setBuffAura?.(false);
+        showToast(`学院增益「${endedLabel}」光环已消散`, 1800);
+      }
+      renderCollegeBuffPill();
+    } else if (collegeBuffEl && !collegeBuffEl.hidden) {
+      collegeBuffEl.hidden = true;
     }
 
     const deg = controls.getCompassHeadingDeg();
