@@ -4,9 +4,12 @@
 // 3. 校门与食堂/滨湖广场立体木石花箱（含鲜花灌木）与花岗岩石球阻车墩阵列
 // 4. 林荫滨水木廊架与休闲条石长凳（严格净空避让建筑、道路、水体与人视漫步出生视廊）
 import * as THREE from 'three';
-import { getBulletinBoardTexture, getWayfindingPanelTexture } from './textures.js';
+import { getBulletinBoardTexture, getWayfindingPanelTexture, getStoneTexture } from './textures.js';
 import { ringCenter } from './data.js';
 import { applyRoofSnow } from './hero-helpers.js';
+import { getCachedBlenderModelSync } from './blender-models.js';
+import { b9SubGeo, buildTriCollisionIndex, getB9Material, flushB9, hasB9Subs, queueB9Sub, triIndexBoxClash } from './arch-lego.js';
+import { getWisteriaCardMaterial, getWisteriaFoliageGeos } from './foliage-cards.js';
 
 function cleanLandmarkLabel(rawName) {
   const s = String(rawName || '').trim();
@@ -78,6 +81,32 @@ function pointNearAnyRoad(x, z, roads, extraPad = 1.6) {
   return false;
 }
 
+function pipLocal(x, z, ring) {
+  let inside = false;
+  const n = ring.length;
+  for (let i = 0, j = n - 1; i < n; j = i, i += 1) {
+    const xi = ring[i][0], zi = ring[i][1];
+    const xj = ring[j][0], zj = ring[j][1];
+    if ((zi > z) !== (zj > z) && x < ((xj - xi) * (z - zi)) / ((zj - zi) || 1e-12) + xi) inside = !inside;
+  }
+  return inside;
+}
+
+function distPolyEdgesLocal(px, pz, ring) {
+  let minD = Infinity;
+  const n = ring.length;
+  for (let i = 0; i < n; i += 1) {
+    const [ax, az] = ring[i];
+    const [bx, bz] = ring[(i + 1) % n];
+    const dx = bx - ax, dz = bz - az;
+    const l2 = dx * dx + dz * dz;
+    const u = l2 > 1e-8 ? Math.max(0, Math.min(1, ((px - ax) * dx + (pz - az) * dz) / l2)) : 0;
+    const d = Math.hypot(px - (ax + u * dx), pz - (az + u * dz));
+    if (d < minD) minD = d;
+  }
+  return minD;
+}
+
 export function addCampusMicroLandscape(parentGroup, data, junctions, isStreetPropClear, treePositions = []) {
   const microGroup = new THREE.Group();
   microGroup.name = '校园人视微景观小品';
@@ -95,6 +124,7 @@ export function addCampusMicroLandscape(parentGroup, data, junctions, isStreetPr
   // 共享材质
   const bronzeMat = new THREE.MeshStandardMaterial({ color: '#3b3733', roughness: 0.46, metalness: 0.56 });
   const stonePlinthMat = new THREE.MeshStandardMaterial({ color: '#aba8a0', roughness: 0.84 });
+  const signBasePadMat = getB9Material('campus_wayfinding_sign', 'wayfind') || stonePlinthMat;
   const woodMat = new THREE.MeshStandardMaterial({ color: '#6b452d', roughness: 0.78 });
   const woodDarkMat = new THREE.MeshStandardMaterial({ color: '#4d3020', roughness: 0.80 });
   const hedgeMat = new THREE.MeshStandardMaterial({ color: '#346b3c', roughness: 0.86 });
@@ -156,31 +186,53 @@ export function addCampusMicroLandscape(parentGroup, data, junctions, isStreetPr
       side: THREE.DoubleSide,
     });
 
-    const wf = new THREE.Group();
-    wf.position.set(sx, 0.04, sz);
-    wf.rotation.y = yaw;
+    if (hasB9Subs('campus_wayfinding_sign', ['wayfind'])) {
+      // Batch 9 GLB 多向导视青铜骨架（框内净开口 1.52×0.78，框前表面 z=±0.05，动态牌面位于 ±0.056 净距 6mm）
+      const wyY = -0.08; // 底座整体嵌地 8cm，消除人行道与路缘交界处的细悬空缝
+      queueB9Sub(microGroup, 'campus_wayfinding_sign', 'wayfind', [{ x: sx, y: wyY, z: sz, rotY: yaw }]);
+      // 外扩浅灰花岗岩基座裙台：比底座四边各外扩约 0.12m，顶面嵌在底座中下部，向下深埋地坎 0.3m 以下，把底座稳稳托起
+      const wfPad = new THREE.Mesh(new THREE.BoxGeometry(1.90, 0.58, 0.64), signBasePadMat);
+      wfPad.position.set(sx, wyY + 0.08 - 0.29, sz);
+      wfPad.rotation.y = yaw;
+      wfPad.receiveShadow = true;
+      microGroup.add(wfPad);
+      const syw = Math.sin(yaw), cyw = Math.cos(yaw);
+      const frontFace = new THREE.Mesh(new THREE.PlaneGeometry(1.52, 0.78), boardMat);
+      frontFace.position.set(sx + syw * 0.056, wyY + 2.12, sz + cyw * 0.056);
+      frontFace.rotation.y = yaw;
+      frontFace.userData.noMerge = true;
+      const backFace = new THREE.Mesh(new THREE.PlaneGeometry(1.52, 0.78), backMat);
+      backFace.rotation.y = yaw + Math.PI;
+      backFace.position.set(sx - syw * 0.056, wyY + 2.12, sz - cyw * 0.056);
+      backFace.userData.noMerge = true;
+      microGroup.add(frontFace, backFace);
+    } else {
+      const wf = new THREE.Group();
+      wf.position.set(sx, 0.04, sz);
+      wf.rotation.y = yaw;
 
-    const base = new THREE.Mesh(new THREE.BoxGeometry(1.75, 0.28, 0.48), stonePlinthMat);
-    base.position.y = 0.14;
-    for (const px of [-0.72, 0.72]) {
-      const post = new THREE.Mesh(new THREE.CylinderGeometry(0.055, 0.065, 2.55, 8), bronzeMat);
-      post.position.set(px, 1.38, 0);
-      post.castShadow = true;
-      wf.add(post);
+      const base = new THREE.Mesh(new THREE.BoxGeometry(1.75, 0.28, 0.48), stonePlinthMat);
+      base.position.y = 0.14;
+      for (const px of [-0.72, 0.72]) {
+        const post = new THREE.Mesh(new THREE.CylinderGeometry(0.055, 0.065, 2.55, 8), bronzeMat);
+        post.position.set(px, 1.38, 0);
+        post.castShadow = true;
+        wf.add(post);
+      }
+      const frame = new THREE.Mesh(new THREE.BoxGeometry(1.62, 0.88, 0.10), bronzeMat);
+      frame.position.set(0, 2.12, 0);
+      frame.castShadow = true;
+      const cap = new THREE.Mesh(new THREE.BoxGeometry(1.82, 0.10, 0.28), bronzeMat);
+      cap.position.set(0, 2.62, 0);
+      const frontFace = new THREE.Mesh(new THREE.PlaneGeometry(1.52, 0.78), boardMat);
+      frontFace.position.set(0, 2.12, 0.056);
+      const backFace = new THREE.Mesh(new THREE.PlaneGeometry(1.52, 0.78), backMat);
+      backFace.rotation.y = Math.PI;
+      backFace.position.set(0, 2.12, -0.056);
+
+      wf.add(base, frame, cap, frontFace, backFace);
+      microGroup.add(wf);
     }
-    const frame = new THREE.Mesh(new THREE.BoxGeometry(1.62, 0.88, 0.10), bronzeMat);
-    frame.position.set(0, 2.12, 0);
-    frame.castShadow = true;
-    const cap = new THREE.Mesh(new THREE.BoxGeometry(1.82, 0.10, 0.28), bronzeMat);
-    cap.position.set(0, 2.62, 0);
-    const frontFace = new THREE.Mesh(new THREE.PlaneGeometry(1.52, 0.78), boardMat);
-    frontFace.position.set(0, 2.12, 0.056);
-    const backFace = new THREE.Mesh(new THREE.PlaneGeometry(1.52, 0.78), backMat);
-    backFace.rotation.y = Math.PI;
-    backFace.position.set(0, 2.12, -0.056);
-
-    wf.add(base, frame, cap, frontFace, backFace);
-    microGroup.add(wf);
     placed.push([sx, sz]);
     wayfindCount += 1;
   }
@@ -213,35 +265,54 @@ export function addCampusMicroLandscape(parentGroup, data, junctions, isStreetPr
       if (!isStreetPropClear(bx, bz, 2.4) || pointNearAnyRoad(bx, bz, roads, 1.2) || nearTree(bx, bz, 3.2) || nearPlaced(bx, bz, 55)) continue;
 
       const yaw = Math.atan2(-nx * side, -nz * side);
-      const bb = new THREE.Group();
-      bb.position.set(bx, 0.04, bz);
-      bb.rotation.y = yaw;
+      if (hasB9Subs('campus_wayfinding_sign', ['notice'])) {
+        // Batch 9 GLB 带檐宣传橱窗骨架（底座/双立柱/边框/内衬芯/防雨挑檐一体；海报面位于 ±0.098 在框前 ±0.09 外 8mm）
+        const ntY = -0.17; // 橱窗底座深埋 17cm 跨过路缘石与草地交界坎，底座实体填满两侧高差无悬空
+        queueB9Sub(microGroup, 'campus_wayfinding_sign', 'notice', [{ x: bx, y: ntY, z: bz, rotY: yaw }]);
+        const ntPad = new THREE.Mesh(new THREE.BoxGeometry(3.56, 0.64, 0.78), signBasePadMat);
+        ntPad.position.set(bx, ntY + 0.14 - 0.32, bz);
+        ntPad.rotation.y = yaw;
+        ntPad.receiveShadow = true;
+        microGroup.add(ntPad);
+        const syb = Math.sin(yaw), cyb = Math.cos(yaw);
+        const posterF = new THREE.Mesh(new THREE.PlaneGeometry(2.94, 1.34), bulletinMat);
+        posterF.position.set(bx + syb * 0.098, ntY + 1.54, bz + cyb * 0.098);
+        posterF.rotation.y = yaw;
+        const posterB = new THREE.Mesh(new THREE.PlaneGeometry(2.94, 1.34), bulletinMat);
+        posterB.rotation.y = yaw + Math.PI;
+        posterB.position.set(bx - syb * 0.098, ntY + 1.54, bz - cyb * 0.098);
+        microGroup.add(posterF, posterB);
+      } else {
+        const bb = new THREE.Group();
+        bb.position.set(bx, 0.04, bz);
+        bb.rotation.y = yaw;
 
-      // 石材底座 + 双深青铜立柱 + 弧檐防雨顶棚 + 玻璃公告展柜
-      const plinth = new THREE.Mesh(new THREE.BoxGeometry(3.45, 0.34, 0.62), stonePlinthMat);
-      plinth.position.y = 0.17;
-      plinth.receiveShadow = true;
-      for (const px of [-1.52, 1.52]) {
-        const leg = new THREE.Mesh(new THREE.BoxGeometry(0.14, 2.35, 0.14), bronzeMat);
-        leg.position.set(px, 1.32, 0);
-        leg.castShadow = true;
-        bb.add(leg);
+        // 石材底座 + 双深青铜立柱 + 弧檐防雨顶棚 + 玻璃公告展柜
+        const plinth = new THREE.Mesh(new THREE.BoxGeometry(3.45, 0.34, 0.62), stonePlinthMat);
+        plinth.position.y = 0.17;
+        plinth.receiveShadow = true;
+        for (const px of [-1.52, 1.52]) {
+          const leg = new THREE.Mesh(new THREE.BoxGeometry(0.14, 2.35, 0.14), bronzeMat);
+          leg.position.set(px, 1.32, 0);
+          leg.castShadow = true;
+          bb.add(leg);
+        }
+        const boxBody = new THREE.Mesh(new THREE.BoxGeometry(3.12, 1.48, 0.18), bronzeMat);
+        boxBody.position.set(0, 1.54, 0);
+        boxBody.castShadow = true;
+        const roof = new THREE.Mesh(new THREE.BoxGeometry(3.62, 0.14, 0.86), bronzeMat);
+        roof.position.set(0, 2.46, 0.06);
+        roof.rotation.x = 0.08;
+        roof.castShadow = true;
+        const posterF = new THREE.Mesh(new THREE.PlaneGeometry(2.94, 1.34), bulletinMat);
+        posterF.position.set(0, 1.54, 0.098);
+        const posterB = new THREE.Mesh(new THREE.PlaneGeometry(2.94, 1.34), bulletinMat);
+        posterB.rotation.y = Math.PI;
+        posterB.position.set(0, 1.54, -0.098);
+
+        bb.add(plinth, boxBody, roof, posterF, posterB);
+        microGroup.add(bb);
       }
-      const boxBody = new THREE.Mesh(new THREE.BoxGeometry(3.12, 1.48, 0.18), bronzeMat);
-      boxBody.position.set(0, 1.54, 0);
-      boxBody.castShadow = true;
-      const roof = new THREE.Mesh(new THREE.BoxGeometry(3.62, 0.14, 0.86), bronzeMat);
-      roof.position.set(0, 2.46, 0.06);
-      roof.rotation.x = 0.08;
-      roof.castShadow = true;
-      const posterF = new THREE.Mesh(new THREE.PlaneGeometry(2.94, 1.34), bulletinMat);
-      posterF.position.set(0, 1.54, 0.098);
-      const posterB = new THREE.Mesh(new THREE.PlaneGeometry(2.94, 1.34), bulletinMat);
-      posterB.rotation.y = Math.PI;
-      posterB.position.set(0, 1.54, -0.098);
-
-      bb.add(plinth, boxBody, roof, posterF, posterB);
-      microGroup.add(bb);
       // 宣传栏 3.45m 宽 × 0.62m 深：沿牌面宽度布 3 个估算圆（r=0.35）
       const bbCos = Math.cos(yaw);
       const bbSin = Math.sin(yaw);
@@ -258,8 +329,15 @@ export function addCampusMicroLandscape(parentGroup, data, junctions, isStreetPr
   const extraBollards = [];
 
   // 校门左右两侧对称迎宾花箱与石球（避让正中车行与人行通道 >= 5.8m）
+  // Batch 6：8 座 GLB 精修门已在 addGates 内置专属绿篱/石球路障/道闸白护栏/景墙，豁免通用对称花箱与石球防止穿插柱体与遮挡牌面
+  const B6_GATE_CUSTOM_LANDSCAPE = new Set([
+    'shouxi|西一门', 'shouxi|西二门', 'shouxi|念泗公寓东大门',
+    'yangzijin|东门', 'yangzijin|西门', 'jiangyangbei|北门',
+    'wenhuilu|东门', 'wenhuilu|文昌北门',
+  ]);
   for (const gate of data.校门 || []) {
     if (!gate.位置 || gate.门房样式 === 'yzj_sw_brick') continue;
+    if (B6_GATE_CUSTOM_LANDSCAPE.has(`${data.元信息?.校区id || ''}|${gate.名称}`)) continue;
     const [gx, gz] = gate.位置;
     const rad = (-(gate.朝向度 || 0) * Math.PI) / 180;
     const rightX = Math.cos(rad);
@@ -311,9 +389,37 @@ export function addCampusMicroLandscape(parentGroup, data, junctions, isStreetPr
 
   const dummy = new THREE.Object3D();
   const scalable = [];
+  // Batch 9：GLB 花岗岩花箱避开近处行道树（距树干 <2.3m 的自动花箱不放置，避免花箱套树干）
+  const canB9Planter = hasB9Subs('planter_granite_box', ['stone']);
+  if (canB9Planter) {
+    // 花箱精确实体净空（SAT 三角形盒相交）：对周边道闸杆/道闸机/铁栅栏/石球/门柱/灯杆/座椅/树干等全部实心三角形建索引，
+    // 分别核验花岗岩底座内腔与顶部灌木花簇区，任一障碍物三角形侵入盒内即剔除该花箱位，杜绝穿模与细杆漏检。
+    const envRoot = parentGroup.parent || parentGroup;
+    const obsIndex = buildTriCollisionIndex(envRoot, { skipThinGround: true });
+    const planterClear = (px, pz, yaw) => {
+      // 石体盒：底在地面垫层上方 0.07m（避开矮路缘/地坪），顶至底座压顶下 0.03m；内缩 3cm 防贴边误判
+      const bodyClash = triIndexBoxClash(obsIndex, px, 0.40, pz, yaw, 0.66, 0.33, 0.32);
+      if (bodyClash) return false;
+      // 顶部灌木花簇区：y ∈ [0.74, 1.12]
+      const crownClash = triIndexBoxClash(obsIndex, px, 0.93, pz, yaw, 0.62, 0.19, 0.28);
+      if (crownClash) return false;
+      return true;
+    };
+    const keep = planters.filter((p) => !nearTree(p.x, p.z, 2.3) && planterClear(p.x, p.z, p.yaw || 0));
+    planters.splice(0, planters.length, ...keep);
+  }
   if (planters.length > 0) {
     const n = planters.length;
-    const boxInst = new THREE.InstancedMesh(new THREE.BoxGeometry(1.42, 0.66, 0.74), woodMat, n);
+    const blPlanterStone = canB9Planter ? b9SubGeo('planter_granite_box', 'stone') : null;
+    const granitePlanterMat = blPlanterStone
+      ? (getB9Material('planter_granite_box', 'stone') || woodMat)
+      : woodMat;
+    const boxInst = new THREE.InstancedMesh(blPlanterStone || new THREE.BoxGeometry(1.42, 0.66, 0.74), granitePlanterMat, n);
+    if (blPlanterStone) {
+      boxInst.userData.legoKey = 'planter_granite_box';
+      boxInst.userData.legoSub = 'stone';
+      boxInst.userData.noMerge = true;
+    }
     const rimInst = new THREE.InstancedMesh(new THREE.BoxGeometry(1.52, 0.10, 0.84), stonePlinthMat, n);
     const bushInst = new THREE.InstancedMesh(new THREE.BoxGeometry(1.26, 0.34, 0.58), hedgeMat, n);
     const pinkList = [];
@@ -323,7 +429,8 @@ export function addCampusMicroLandscape(parentGroup, data, junctions, isStreetPr
     planters.forEach((p, idx) => {
       if (p.pink) pinkList.push({ ...p, parentIdx: idx });
       else goldList.push({ ...p, parentIdx: idx });
-      dummy.position.set(p.x, 0.35, p.z);
+      // GLB 花岗岩花箱含一体压顶帽沿（y 0..0.73，底落 y=0.005），世界高程与原箱体+压顶 0.65..0.75 完全一致
+      dummy.position.set(p.x, blPlanterStone ? 0.005 : 0.35, p.z);
       dummy.rotation.set(0, p.yaw, 0);
       dummy.scale.set(1, 1, 1);
       dummy.updateMatrix();
@@ -336,10 +443,14 @@ export function addCampusMicroLandscape(parentGroup, data, junctions, isStreetPr
       bushInst.setMatrixAt(idx, dummy.matrix);
     });
     boxInst.instanceMatrix.needsUpdate = true;
-    rimInst.instanceMatrix.needsUpdate = true;
-    bushInst.instanceMatrix.needsUpdate = true;
-    microGroup.add(boxInst, rimInst, bushInst);
-    scalable.push({ mesh: boxInst, full: n }, { mesh: rimInst, full: n }, { mesh: bushInst, full: n });
+    boxInst.computeBoundingSphere();
+    if (blPlanterStone) {
+      microGroup.add(boxInst, bushInst);
+      scalable.push({ mesh: boxInst, full: n }, { mesh: bushInst, full: n });
+    } else {
+      microGroup.add(boxInst, rimInst, bushInst);
+      scalable.push({ mesh: boxInst, full: n }, { mesh: rimInst, full: n }, { mesh: bushInst, full: n });
+    }
 
     const buildFlowers = (list, mat, parentMesh) => {
       if (list.length === 0) return;
@@ -391,29 +502,84 @@ export function addCampusMicroLandscape(parentGroup, data, junctions, isStreetPr
   // 4) 滨水/林荫休闲木廊架与树下条石坐凳（严格净空校验，每校区精选 3–4 座）
   // =========================================================================
   let pergolaCount = 0;
+  const blMicroPerg = getCachedBlenderModelSync('lego', 'pergola_wisteria_bay');
+  const microPergParts = [];
+  if (blMicroPerg?.group) {
+    blMicroPerg.group.updateMatrixWorld(true);
+    const invRoot = blMicroPerg.group.matrixWorld.clone().invert();
+    blMicroPerg.group.traverse((o) => {
+      if (!o.isMesh || !o.geometry || !o.material) return;
+      microPergParts.push({
+        geometry: o.geometry,
+        material: o.material,
+        rel: new THREE.Matrix4().multiplyMatrices(invRoot, o.matrixWorld),
+      });
+    });
+  }
+  const microWistGeos = blMicroPerg ? getWisteriaFoliageGeos() : null;
+  // 与 environment.js smoothShapeFromRing 完全一致的 Catmull-Rom 水面采样多边形（原始轮廓在尖弯处样条外鼓可达 10m，必须用渲染同款多边形判水）
+  const smoothWaterPolyLocal = (ring) => {
+    const pts = ring.map(([x, z]) => new THREE.Vector2(x, -z));
+    const curve = new THREE.SplineCurve([...pts, pts[0]]);
+    return curve.getPoints(Math.max(36, ring.length * 5)).map((p) => [p.x, -p.y]);
+  };
+  const campusBoundaryRing = data.校园边界?.[0]?.轮廓 || [];
+  const allWaterPolyRings = (data.水系 || []).map((w) => smoothWaterPolyLocal(w.轮廓 || [])).filter((r) => r.length >= 3);
+  const plazaOrParkRings = [...(data.广场 || []), ...(data.停车场 || [])].map((p) => p.轮廓 || []).filter((r) => r.length >= 3);
+  const padGridLocal = [];
+  for (const gx of [-4.3, -2.15, 0, 2.15, 4.3]) {
+    for (const gz of [-1.8, 0, 1.8]) padGridLocal.push([gx, gz]);
+  }
+  // 整块 8.6×3.6m 廊架底板与全部柱位均须落在干岸（离渲染水面边缘 ≥2.8m，且避让广场/停车场/路口沥青/道路/建筑/小品），杜绝半跨水面与悬空石凳
+  const findDryPergolaSite = (ring) => {
+    const wc = ringCenter(ring);
+    const cands = [];
+    for (let i = 0; i < ring.length; i += 1) {
+      const [ax, az] = ring[i];
+      const [bx, bz] = ring[(i + 1) % ring.length];
+      const segLen = Math.hypot(bx - ax, bz - az);
+      if (segLen < 3) continue;
+      const nSub = Math.max(1, Math.min(6, Math.round(segLen / 13)));
+      for (let s = 0; s < nSub; s += 1) {
+        const t = (s + 0.5) / nSub;
+        const wx = ax + (bx - ax) * t;
+        const wz = az + (bz - az) * t;
+        const vx = wx - wc.x, vz = wz - wc.z;
+        const vl = Math.hypot(vx, vz) || 1;
+        const ox = vx / vl, oz = vz / vl;
+        const tx = oz, tz = -ox; // 切向（局部 +X 长轴方向）
+        const yaw = Math.atan2(-tz, tx);
+        for (const offDist of [7.4, 10.4, 13.6]) {
+          cands.push({ px: wx + ox * offDist, pz: wz + oz * offDist, yaw });
+        }
+      }
+    }
+    return cands.find(({ px, pz, yaw }) => {
+      if ((data.元信息?.校区id === 'yangzijin' && px > -360 && px < -80 && pz > 345 && pz < 475)
+        || nearTree(px, pz, 6.4) || nearPlaced(px, pz, 50)
+        || (data.地标 || []).some((lm) => lm.位置 && Math.hypot(px - lm.位置[0], pz - lm.位置[1]) < 20)) return false;
+      const pC = Math.cos(yaw), pS = Math.sin(yaw);
+      for (const [glx, glz] of padGridLocal) {
+        const qx = px + pC * glx + pS * glz;
+        const qz = pz - pS * glx + pC * glz;
+        if (campusBoundaryRing.length >= 3 && !pipLocal(qx, qz, campusBoundaryRing)) return false;
+        if (allWaterPolyRings.some((wr) => pipLocal(qx, qz, wr) || distPolyEdgesLocal(qx, qz, wr) < 2.8)) return false;
+        if (plazaOrParkRings.some((pr) => pipLocal(qx, qz, pr) || distPolyEdgesLocal(qx, qz, pr) < 2.2)) return false;
+        if (junctions.some((jp) => Math.hypot(qx - jp.x, qz - jp.z) < (jp.r || 4.5) + 3.0)) return false;
+        if (!isStreetPropClear(qx, qz, 1.4) || pointNearAnyRoad(qx, qz, roads, 2.0)) return false;
+      }
+      return true;
+    }) || null;
+  };
   for (const water of data.水系 || []) {
     if (pergolaCount >= 4) break;
     if (water.类型 === 'outer_river') continue;
     const ring = water.轮廓 || [];
     if (ring.length < 3) continue;
-    const wc = ringCenter(ring);
-    for (let i = 0; i < ring.length && pergolaCount < 4; i += Math.max(1, Math.floor(ring.length / 3))) {
-      const [wx, wz] = ring[i];
-      const vx = wx - wc.x;
-      const vz = wz - wc.z;
-      const vl = Math.hypot(vx, vz) || 1;
-      const px = wx + (vx / vl) * 7.8;
-      const pz = wz + (vz / vl) * 7.8;
-      if (
-        (data.元信息?.校区id === 'yangzijin' && px > -360 && px < -80 && pz > 345 && pz < 475)
-        || !isStreetPropClear(px, pz, 5.2)
-        || pointNearAnyRoad(px, pz, roads, 4.4)
-        || nearTree(px, pz, 6.4)
-        || nearPlaced(px, pz, 50)
-        || (data.地标 || []).some((lm) => lm.位置 && Math.hypot(px - lm.位置[0], pz - lm.位置[1]) < 20)
-      ) continue;
-
-      const yaw = Math.atan2(-vx, -vz);
+    const site = findDryPergolaSite(ring);
+    if (!site) continue;
+    {
+      const { px, pz, yaw } = site;
       const pGrp = new THREE.Group();
       pGrp.position.set(px, 0.05, pz);
       pGrp.rotation.y = yaw;
@@ -424,40 +590,85 @@ export function addCampusMicroLandscape(parentGroup, data, junctions, isStreetPr
       pad.receiveShadow = true;
       pGrp.add(pad);
 
-      for (const cx of [-3.6, -1.2, 1.2, 3.6]) {
+      if (blMicroPerg && microPergParts.length) {
+        // Batch 7：滨水廊架采用 GLB 榫卯花架模块（柱位严格落在原 cx=±3.6/±1.2、cz=±1.25 与碰撞圆一致）+ 摄影级紫藤透明叶卡与花穗
+        const bayMats = [];
+        const mT = new THREE.Matrix4();
+        const mR = new THREE.Matrix4().makeRotationY(Math.PI * 0.5);
+        const mS = new THREE.Matrix4().makeScale(1.25 / 1.75, 1.0, 2.4 / 4.0);
+        for (const lx of [-3.6, -1.2, 1.2, 3.6]) {
+          bayMats.push(new THREE.Matrix4().copy(mT.makeTranslation(lx, 0.16, 0)).multiply(mR).multiply(mS));
+        }
+        for (const part of microPergParts) {
+          const im = new THREE.InstancedMesh(part.geometry, part.material, bayMats.length);
+          const tmp = new THREE.Matrix4();
+          for (let bi = 0; bi < bayMats.length; bi += 1) {
+            tmp.multiplyMatrices(bayMats[bi], part.rel);
+            im.setMatrixAt(bi, tmp);
+          }
+          im.instanceMatrix.needsUpdate = true;
+          im.castShadow = true;
+          im.receiveShadow = true;
+          im.userData.noMerge = true;
+          im.computeBoundingSphere();
+          pGrp.add(im);
+        }
+        const leafIM = new THREE.InstancedMesh(microWistGeos.leafGeo, getWisteriaCardMaterial('leaf'), bayMats.length);
+        const bloomIM = new THREE.InstancedMesh(microWistGeos.bloomGeo, getWisteriaCardMaterial('bloom'), bayMats.length);
+        bayMats.forEach((m4, bi) => {
+          leafIM.setMatrixAt(bi, m4);
+          bloomIM.setMatrixAt(bi, m4);
+        });
+        leafIM.instanceMatrix.needsUpdate = true;
+        bloomIM.instanceMatrix.needsUpdate = true;
+        leafIM.castShadow = true;
+        leafIM.receiveShadow = true;
+        bloomIM.receiveShadow = true;
+        leafIM.userData.noMerge = true;
+        bloomIM.userData.noMerge = true;
+        leafIM.computeBoundingSphere();
+        bloomIM.computeBoundingSphere();
+        pGrp.add(leafIM, bloomIM);
+      } else {
+        for (const cx of [-3.6, -1.2, 1.2, 3.6]) {
+          for (const cz of [-1.25, 1.25]) {
+            const base = new THREE.Mesh(new THREE.BoxGeometry(0.42, 0.42, 0.42), stonePlinthMat);
+            base.position.set(cx, 0.32, cz);
+            const col = new THREE.Mesh(new THREE.BoxGeometry(0.22, 2.65, 0.22), woodDarkMat);
+            col.position.set(cx, 1.72, cz);
+            col.castShadow = true;
+            pGrp.add(base, col);
+          }
+        }
+        // 顶部两根主纵梁 + 11 根横向格栅遮阳木檩条 + 零星藤蔓绿植
         for (const cz of [-1.25, 1.25]) {
-          const base = new THREE.Mesh(new THREE.BoxGeometry(0.42, 0.42, 0.42), stonePlinthMat);
-          base.position.set(cx, 0.32, cz);
-          const col = new THREE.Mesh(new THREE.BoxGeometry(0.22, 2.65, 0.22), woodDarkMat);
-          col.position.set(cx, 1.72, cz);
-          col.castShadow = true;
-          pGrp.add(base, col);
+          const beam = new THREE.Mesh(new THREE.BoxGeometry(8.4, 0.22, 0.22), woodDarkMat);
+          beam.position.set(0, 2.98, cz);
+          beam.castShadow = true;
+          pGrp.add(beam);
+        }
+        for (let ri = -5; ri <= 5; ri += 1) {
+          const rafter = new THREE.Mesh(new THREE.BoxGeometry(0.14, 0.16, 3.45), woodMat);
+          rafter.position.set(ri * 0.74, 3.16, 0);
+          rafter.castShadow = true;
+          pGrp.add(rafter);
+        }
+        for (const vxPos of [-2.4, 1.8]) {
+          const vine = new THREE.Mesh(new THREE.BoxGeometry(2.2, 0.24, 1.4), hedgeMat);
+          vine.position.set(vxPos, 3.28, 0.2);
+          pGrp.add(vine);
         }
       }
-      // 顶部两根主纵梁 + 11 根横向格栅遮阳木檩条 + 零星藤蔓绿植
-      for (const cz of [-1.25, 1.25]) {
-        const beam = new THREE.Mesh(new THREE.BoxGeometry(8.4, 0.22, 0.22), woodDarkMat);
-        beam.position.set(0, 2.98, cz);
-        beam.castShadow = true;
-        pGrp.add(beam);
-      }
-      for (let ri = -5; ri <= 5; ri += 1) {
-        const rafter = new THREE.Mesh(new THREE.BoxGeometry(0.14, 0.16, 3.45), woodMat);
-        rafter.position.set(ri * 0.74, 3.16, 0);
-        rafter.castShadow = true;
-        pGrp.add(rafter);
-      }
-      for (const vxPos of [-2.4, 1.8]) {
-        const vine = new THREE.Mesh(new THREE.BoxGeometry(2.2, 0.24, 1.4), hedgeMat);
-        vine.position.set(vxPos, 3.28, 0.2);
-        pGrp.add(vine);
-      }
-      // 廊架下双张休闲石凳
+      // 廊架下双张休闲石凳（实体石基座自 pad 顶 y=0.16 至座板底 y=0.46，座面净高 0.42m 不悬空）
       for (const bx of [-2.2, 2.2]) {
         const seat = new THREE.Mesh(new THREE.BoxGeometry(2.1, 0.12, 0.56), bollardMat);
         seat.position.set(bx, 0.52, -0.45);
         seat.castShadow = true;
-        pGrp.add(seat);
+        const legBase = new THREE.Mesh(new THREE.BoxGeometry(1.84, 0.30, 0.46), bollardMat);
+        legBase.position.set(bx, 0.31, -0.45);
+        legBase.castShadow = true;
+        legBase.receiveShadow = true;
+        pGrp.add(seat, legBase);
       }
 
       microGroup.add(pGrp);
@@ -611,6 +822,8 @@ export function addCampusMicroLandscape(parentGroup, data, junctions, isStreetPr
     const factor = presetNow === 'dusk' && nightAuto ? (0.35 + 0.65 * nightRatio) : 1;
     bulletinMat.emissiveIntensity = base * factor;
   }
+
+  flushB9(); // Batch 9：统一落地导视牌与宣传橱窗骨架 InstancedMesh
 
   return {
     getSolidCircles() {

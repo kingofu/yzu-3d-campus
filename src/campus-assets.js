@@ -3,7 +3,7 @@
 // 数量按校区可用陆地面积/水体面积分档（见 ASSET_TARGETS 与 buildFishPlacement 注释）；全部街景道具、近景/远景电瓶车与淡水鱼
 // 均支持点击交互（隐藏代理或实例命中），道具与车辆同时以估算圆形登记碰撞（life.addSolidCircles），不新增官方地图没有的建筑、树木或四轮车辆。
 import * as THREE from 'three';
-import { GLTFLoader } from '../vendor/loaders/GLTFLoader.js';
+import { createCampusGltfLoader } from './gltf-loader.js';
 import { mergeGeometries } from '../vendor/utils/BufferGeometryUtils.js';
 import { getParkedScooterGeometry, pickScooterLook } from './scooters.js';
 
@@ -230,7 +230,7 @@ function buildFreshwaterFishGeometries() {
   return FRESHWATER_FISH_KINDS.map((_, idx) => buildFreshwaterFishGeometry(idx));
 }
 
-const gltfLoader = new GLTFLoader();
+const gltfLoader = createCampusGltfLoader();
 const bufferCache = new Map();
 const geometryTemplateCache = new Map();
 

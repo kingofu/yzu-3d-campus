@@ -27,6 +27,7 @@ import {
   getStoneTexture,
 } from './textures.js';
 import { buildShouxiS1Storefronts } from './hero-shouxi-s1-shops.js';
+import { buildBambooClumpGroup } from './foliage-cards.js';
 
 function buildSouthWallWrap(ring, obb, dirX = 0, dirZ = 1, minEdgeLen = 6) {
   const edge = findWallEdgeFacing(ring, obb.cx, obb.cz, dirX, dirZ, minEdgeLen);
@@ -66,7 +67,6 @@ export function buildShouxiAuditorium027(bGroup, ring, obb, mats, darkPortalMat,
   const redBrickMat = getCachedSolidMat('#8c4738', 0.84);
   const greyBrickMat = new THREE.MeshStandardMaterial({ map: getStoneTexture('#7d8286'), bumpMap: stoneBump, bumpScale: 0.04, roughness: 0.88 });
   const posterMat = getCachedSolidMat('#d6a945', 0.72);
-  const leafMat = getCachedSolidMat('#3d6c3a', 0.88);
   const glassMat = new THREE.MeshStandardMaterial({
     map: getReflectiveWindowTexture('#4f6b7c'), color: '#cfe0ea', roughness: 0.14, metalness: 0.36,
   });
@@ -133,8 +133,8 @@ export function buildShouxiAuditorium027(bGroup, ring, obb, mats, darkPortalMat,
   const taihuRock = new THREE.Mesh(new THREE.DodecahedronGeometry(0.58, 0), stoneCurbMat);
   taihuRock.scale.set(0.85, 1.45, 0.72);
   taihuRock.position.set(280.3, 0.85, -10.7);
-  const bamboo = new THREE.Mesh(new THREE.ConeGeometry(0.65, 2.3, 7), leafMat);
-  bamboo.position.set(281.3, 1.55, -10.3);
+  const bamboo = buildBambooClumpGroup({ count: 6, radius: 0.45, minH: 2.2, maxH: 3.1, seed: 2701 });
+  bamboo.position.set(281.3, 0.0, -10.3);
   bGroup.add(pondCurb, pondWater, taihuRock, bamboo);
 
   // 东侧林木土丘早期防空洞遗迹（青砖挡土墙+3扇铁栅窗+红砖半圆拱门洞+阶梯扶壁，面朝 +X 草坪）

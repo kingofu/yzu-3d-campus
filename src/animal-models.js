@@ -2,7 +2,7 @@
 // 模型来源：assets/models/{cat,waterfowl}.glb（Polyfork 免费骨骼模型，详见 assets/models/LICENSE.txt）。
 // 加载失败时静默返回 null，上层自动无缝回退至程序化几何模型。
 import * as THREE from 'three';
-import { GLTFLoader } from '../vendor/loaders/GLTFLoader.js';
+import { createCampusGltfLoader } from './gltf-loader.js';
 import * as SkeletonUtils from '../vendor/utils/SkeletonUtils.js';
 
 const MODEL_PATHS = {
@@ -72,7 +72,7 @@ async function loadOne(loader, key, url) {
 
 export function preloadAnimalModels() {
   if (!preloadPromise) {
-    const loader = new GLTFLoader();
+    const loader = createCampusGltfLoader();
     preloadPromise = Promise.all([
       loadOne(loader, 'cat', MODEL_PATHS.cat),
       loadOne(loader, 'waterfowl', MODEL_PATHS.waterfowl),
@@ -117,13 +117,30 @@ function pickCatCoatPalette(spec = {}) {
   return { primary: '#e3873a', belly: '#f7f0e4', stripe: '#b85a1c', ear: '#efa298' };
 }
 
+function ensureMutableFloatColorAttr(geo) {
+  const src = geo.attributes.color;
+  if (!src) return null;
+  if (!src.isInterleavedBufferAttribute && !src.normalized && src.array instanceof Float32Array) {
+    return src;
+  }
+  const arr = new Float32Array(src.count * 3);
+  for (let i = 0; i < src.count; i += 1) {
+    arr[i * 3] = src.getX(i);
+    arr[i * 3 + 1] = src.getY(i);
+    arr[i * 3 + 2] = src.getZ(i);
+  }
+  const attr = new THREE.Float32BufferAttribute(arr, 3);
+  geo.setAttribute('color', attr);
+  return attr;
+}
+
 function getRecoloredCatGeometry(baseGeo, spec) {
   const pal = pickCatCoatPalette(spec);
   const key = JSON.stringify(pal);
   if (catGeoCache.has(key)) return catGeoCache.get(key);
 
   const geo = baseGeo.clone();
-  const col = geo.attributes.color;
+  const col = ensureMutableFloatColorAttr(geo);
   const pos = geo.attributes.position;
   if (!col || !pos) {
     catGeoCache.set(key, geo);
@@ -176,7 +193,7 @@ function getRecoloredWaterfowlGeometry(baseGeo, isSwan) {
   if (waterfowlGeoCache.has(key)) return waterfowlGeoCache.get(key);
 
   const geo = baseGeo.clone();
-  const col = geo.attributes.color;
+  const col = ensureMutableFloatColorAttr(geo);
   const pos = geo.attributes.position;
   if (!col || !pos) {
     waterfowlGeoCache.set(key, geo);

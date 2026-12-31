@@ -1,7 +1,10 @@
 // 写实摄影级枝叶植被系统：真树皮分枝树干 + 曲面透明叶片集群卡面（球面柔化法线 + 冠内深暗 AO + 逆光透射 + 镂空投影）
 import * as THREE from 'three';
 import { loadStaticPbrTexture } from './textures.js';
-import { GLOBAL_SNOW_UNIFORM } from './hero-helpers.js';
+import { GLOBAL_SNOW_UNIFORM, applyRoofSnow } from './hero-helpers.js';
+import { mergeGeometries } from '../vendor/utils/BufferGeometryUtils.js';
+import { getCachedBlenderSubmeshGeometrySync, getCachedBlenderBakeTextureSync } from './blender-models.js';
+import { applyCyclesBakeShader } from './gltf-loader.js';
 
 function appendGeometry(out, geo, matrix, color = null, normalCenter = null, normalBlend = 0) {
   const pos = geo.attributes.position;
@@ -721,19 +724,45 @@ export function createRealisticFoliageMaterial(envUniforms, {
 
 // 真实树皮 PBR 材质（法桐斑驳树皮 / 水杉雪松纵裂红棕树皮 / 柔和做旧涂白树干）
 const barkMatCache = new Map();
-export function getBarkMaterial(kind = 'platanus', envUniforms = null) {
-  const key = envUniforms ? `${kind}|env` : kind;
-  if (barkMatCache.has(key)) return barkMatCache.get(key);
+export function getBarkMaterial(kind = 'platanus', envUniforms = null, opts = null) {
+  const useVertexColors = Boolean(opts?.vertexColors);
+  const bakeTex = opts?.bakeTex || null;
+  const baseKey = `${kind}|${envUniforms ? 'env' : 'plain'}|${useVertexColors ? 'vc' : 'novc'}`;
+  if (bakeTex) {
+    const bakeKey = `${baseKey}|bake:${bakeTex.uuid}`;
+    if (barkMatCache.has(bakeKey)) return barkMatCache.get(bakeKey);
+    const baseMat = getBarkMaterial(kind, envUniforms, { vertexColors: useVertexColors });
+    const bakedMat = applyCyclesBakeShader(baseMat, bakeTex);
+    if (bakedMat) {
+      // 补偿 Cycles 烘焙 AO 与旧化叠乘衰减，防止红褐/深灰古树皮背光发黑
+      bakedMat.color.multiplyScalar(kind === 'cedar' ? 1.38 : 1.20);
+      bakedMat.userData.shared = true;
+    }
+    barkMatCache.set(bakeKey, bakedMat);
+    return bakedMat;
+  }
+  if (barkMatCache.has(baseKey)) return barkMatCache.get(baseKey);
   let mat;
   if (kind === 'whitewash') {
-    const map = loadStaticPbrTexture('./assets/textures/foliage/bark_platanus_diff.webp', { repeatX: 1, repeatY: 1, srgb: true });
+    // 校园石灰涂白：哑光米白石灰覆盖树皮原色，保留真实树皮法线凹凸沟壑
     const normalMap = loadStaticPbrTexture('./assets/textures/foliage/bark_platanus_nor.webp', { repeatX: 1, repeatY: 1, srgb: false });
     mat = new THREE.MeshStandardMaterial({
-      color: '#a8a499',
+      color: '#dedbd2',
+      normalMap,
+      normalScale: new THREE.Vector2(0.68, 0.68),
+      roughness: 0.96,
+      metalness: 0.0,
+    });
+  } else if (kind === 'crape' || kind === 'poplar') {
+    const map = loadStaticPbrTexture('./assets/textures/foliage/bark_platanus_diff.webp', { repeatX: 1, repeatY: 2, srgb: true });
+    const normalMap = loadStaticPbrTexture('./assets/textures/foliage/bark_platanus_nor.webp', { repeatX: 1, repeatY: 2, srgb: false });
+    const isCrape = kind === 'crape';
+    mat = new THREE.MeshStandardMaterial({
+      color: isCrape ? '#d0bc9f' : '#c4c6be',
       map,
       normalMap,
-      normalScale: new THREE.Vector2(0.75, 0.75),
-      roughness: 0.96,
+      normalScale: new THREE.Vector2(isCrape ? 0.42 : 0.56, isCrape ? 0.42 : 0.56),
+      roughness: isCrape ? 0.72 : 0.86,
       metalness: 0.0,
     });
   } else {
@@ -741,7 +770,7 @@ export function getBarkMaterial(kind = 'platanus', envUniforms = null) {
     const map = loadStaticPbrTexture(`./assets/textures/foliage/${prefix}_diff.webp`, { repeatX: 1, repeatY: 2, srgb: true });
     const normalMap = loadStaticPbrTexture(`./assets/textures/foliage/${prefix}_nor.webp`, { repeatX: 1, repeatY: 2, srgb: false });
     mat = new THREE.MeshStandardMaterial({
-      color: kind === 'cedar' ? '#8c7666' : '#a89c8e',
+      color: kind === 'cedar' ? '#aa9280' : '#b2a698',
       map,
       normalMap,
       normalScale: new THREE.Vector2(0.85, 0.85),
@@ -749,6 +778,7 @@ export function getBarkMaterial(kind = 'platanus', envUniforms = null) {
       metalness: 0.0,
     });
   }
+  if (useVertexColors) mat.vertexColors = true;
   mat.userData.shared = true;
   if (envUniforms) {
     mat.customProgramCacheKey = () => 'yzu_real_bark_v1';
@@ -781,7 +811,7 @@ export function getBarkMaterial(kind = 'platanus', envUniforms = null) {
         roughnessFactor = mix(roughnessFactor, 0.64, uRain * 0.60);`);
     };
   }
-  barkMatCache.set(key, mat);
+  barkMatCache.set(baseKey, mat);
   return mat;
 }
 
@@ -867,4 +897,306 @@ export function getHeroFoliageMaterial(species = 'broadleaf', { color = '#567842
   };
   heroFoliageMatCache.set(key, mat);
   return mat;
+}
+
+// 同步读取已预载的 Blender 写实分枝乔木/古树分件几何与 Cycles 树干烘焙图（未预载时返回 null）
+export function getBlenderTreePartsSync(treeKey) {
+  const trunkGeo = getCachedBlenderSubmeshGeometrySync('trees', treeKey, 'trunk');
+  const trunkBaseGeo = getCachedBlenderSubmeshGeometrySync('trees', treeKey, 'trunk_base');
+  const trunkUpperGeo = getCachedBlenderSubmeshGeometrySync('trees', treeKey, 'trunk_upper');
+  const crownGeo = getCachedBlenderSubmeshGeometrySync('trees', treeKey, 'canopy');
+  const bakeTex = getCachedBlenderBakeTextureSync('trees', treeKey);
+  if (!trunkGeo && !trunkBaseGeo && !trunkUpperGeo && !crownGeo) return null;
+  return { trunkGeo, trunkBaseGeo, trunkUpperGeo, crownGeo, bakeTex };
+}
+
+const fullTrunkCache = new Map();
+export function getBlenderTreeFullTrunkSync(treeKey) {
+  if (fullTrunkCache.has(treeKey)) return fullTrunkCache.get(treeKey);
+  const direct = getCachedBlenderSubmeshGeometrySync('trees', treeKey, 'trunk');
+  if (direct) {
+    fullTrunkCache.set(treeKey, direct);
+    return direct;
+  }
+  const base = getCachedBlenderSubmeshGeometrySync('trees', treeKey, 'trunk_base');
+  const upper = getCachedBlenderSubmeshGeometrySync('trees', treeKey, 'trunk_upper');
+  if (base && upper) {
+    const merged = mergeGeometries([base, upper], false);
+    if (merged) {
+      merged.userData.shared = true;
+      fullTrunkCache.set(treeKey, merged);
+      return merged;
+    }
+  }
+  const fallback = upper || base || null;
+  if (fallback) fullTrunkCache.set(treeKey, fallback);
+  return fallback;
+}
+
+// 摄影级庭院修竹丛（清晰竹节竹竿 + 球面柔化向上法线羽状竹叶簇，消除暗块与脱节）
+const bambooCulmMatCache = { mat: null };
+export function buildBambooClumpGroup({ count = 7, radius = 0.65, minH = 2.4, maxH = 3.6, seed = 808 } = {}) {
+  const rnd = makeRand(seed);
+  const grp = new THREE.Group();
+  const culmParts = [];
+  const leafCards = [];
+
+  for (let i = 0; i < count; i += 1) {
+    const ang = (i / count) * Math.PI * 2 + (rnd() - 0.5) * 0.48;
+    const dist = i === 0 ? 0.06 : radius * (0.28 + rnd() * 0.62);
+    const bx = Math.cos(ang) * dist;
+    const bz = Math.sin(ang) * dist;
+    const bh = minH + rnd() * (maxH - minH);
+    const leanX = Math.cos(ang) * (0.16 + rnd() * 0.14);
+    const leanZ = Math.sin(ang) * (0.16 + rnd() * 0.14);
+    const segs = 4;
+    for (let s = 0; s < segs; s += 1) {
+      const t0 = s / segs;
+      const t1 = (s + 1) / segs;
+      const sh = bh / segs;
+      const rBot = 0.056 * (1 - t0 * 0.46);
+      const rTop = 0.056 * (1 - t1 * 0.46);
+      const g = new THREE.CylinderGeometry(rTop, rBot, sh + 0.03, 7);
+      const tm = (t0 + t1) * 0.5;
+      const mx = bx + leanX * tm * tm;
+      const mz = bz + leanZ * tm * tm;
+      g.rotateZ(-leanX * 0.15 * (s + 1));
+      g.rotateX(leanZ * 0.15 * (s + 1));
+      g.translate(mx, tm * bh, mz);
+      culmParts.push(g);
+    }
+    // 沿每根竹竿中上段（0.48H ~ 0.98H）成对布置交错轻斜细竹叶簇
+    for (let k = 0; k < 3; k += 1) {
+      const tf = 0.50 + k * 0.22 + (rnd() - 0.5) * 0.06;
+      const cx = bx + leanX * tf * tf;
+      const cz = bz + leanZ * tf * tf;
+      const ly = bh * tf;
+      const ka = ang + (k - 1) * 1.15 + (rnd() - 0.5) * 0.35;
+      leafCards.push({
+        x: cx + Math.cos(ka) * 0.16,
+        y: ly,
+        z: cz + Math.sin(ka) * 0.16,
+        w: (0.86 - k * 0.06) + rnd() * 0.18,
+        h: (0.76 - k * 0.05) + rnd() * 0.16,
+        rx: -0.62 - k * 0.12 + (rnd() - 0.5) * 0.18,
+        ry: ka,
+        rz: (rnd() - 0.5) * 0.22,
+        bend: 0.20,
+        tone: 0.96 + k * 0.08,
+        flipU: (i + k) % 2 === 0,
+      });
+    }
+  }
+
+  if (!bambooCulmMatCache.mat) {
+    bambooCulmMatCache.mat = new THREE.MeshStandardMaterial({
+      color: '#648646',
+      roughness: 0.74,
+      metalness: 0.0,
+    });
+    bambooCulmMatCache.mat.userData.shared = true;
+  }
+  const culmGeo = mergeGeometries(culmParts, false);
+  for (const p of culmParts) p.dispose();
+  if (culmGeo) {
+    const culmMesh = new THREE.Mesh(culmGeo, bambooCulmMatCache.mat);
+    culmMesh.castShadow = true;
+    grp.add(culmMesh);
+  }
+  // 中心放在低位使全部竹叶法线柔和朝上外展，彻底杜绝背光灰蓝暗片
+  const leafGeo = buildCardClusterGeo(leafCards, minH * 0.25, {
+    normalBlend: 0.90,
+    aoMin: 0.74,
+    yBottom: minH * 0.35,
+    yTop: maxH + 0.3,
+    radiusRef: radius + 0.8,
+  });
+  const leafMesh = new THREE.Mesh(
+    leafGeo,
+    getHeroFoliageMaterial('metasequoia', { color: '#588444', deciduous: false })
+  );
+  leafMesh.castShadow = true;
+  leafMesh.receiveShadow = true;
+  grp.add(leafMesh);
+  return grp;
+}
+
+// ---------------------------------------------------------------------------
+// 紫藤花架透明叶卡与花穗系统（Batch 7）
+// - 叶卡：摄影级阔叶簇贴图 broadleaf_diff.webp（alphaTest 0.42 镂空）+ 季节 tPal.vine 调色 + 屋顶雪量 shader 积霜
+// - 花穗：程序化淡紫白底色紫藤总状花序透明贴图（淡底保证乘以季节紫后不浑浊）+ tPal.wisteria 季节色
+// 坐标系与 pergola_wisteria_bay 单跨模块一致（椽格栅顶 y≈3.54，花架步距沿 Z [-2.0,+2.0]），供 InstancedMesh 复用。
+// ---------------------------------------------------------------------------
+let _wisteriaMats = null;
+let _wisteriaGeos = null;
+let _wisteriaRacemeTex = null;
+
+function getWisteriaRacemeTexture() {
+  if (_wisteriaRacemeTex) return _wisteriaRacemeTex;
+  const W = 128;
+  const H = 256;
+  const canvas = document.createElement('canvas');
+  canvas.width = W;
+  canvas.height = H;
+  const ctx = canvas.getContext('2d');
+  ctx.clearRect(0, 0, W, H);
+  const rnd = makeRand(202704);
+  // 主花轴细梗（浅灰紫，乘色后自然）
+  ctx.strokeStyle = '#dcd4e4';
+  ctx.lineWidth = 3;
+  ctx.beginPath();
+  ctx.moveTo(W * 0.5, 4);
+  ctx.quadraticCurveTo(W * 0.48, H * 0.45, W * 0.5, H - 6);
+  ctx.stroke();
+
+  // 总状花序：顶部宽圆、向下收成尖锥（蝶形花小簇层层叠合）
+  const palette = ['#faf5ff', '#f0e4fb', '#e6d3f7', '#f6ecff', '#dcc2f2'];
+  const N = 135;
+  for (let i = 0; i < N; i += 1) {
+    const t = i / (N - 1); // 0 顶部 -> 1 顶端尖部
+    const y = 14 + t * (H - 28) + (rnd() - 0.5) * 6;
+    const halfSpan = (1 - Math.pow(t, 1.35)) * (W * 0.36) + 2.5;
+    const x = W * 0.5 + (rnd() - 0.5) * 2.0 * halfSpan;
+    const rx = (7.5 + rnd() * 4.5) * (1.0 - t * 0.45);
+    const ry = (8.0 + rnd() * 5.0) * (1.0 - t * 0.40);
+    ctx.save();
+    ctx.translate(x, y);
+    ctx.rotate((rnd() - 0.5) * 0.9);
+    ctx.fillStyle = palette[i % palette.length];
+    ctx.beginPath();
+    ctx.ellipse(0, 0, rx, ry, 0, 0, Math.PI * 2);
+    ctx.fill();
+    // 旗瓣浅亮斑与花心暗影（增强花瓣层次）
+    ctx.fillStyle = 'rgba(255,255,255,0.55)';
+    ctx.beginPath();
+    ctx.ellipse(-rx * 0.22, -ry * 0.25, rx * 0.42, ry * 0.34, 0, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.fillStyle = 'rgba(128,92,168,0.22)';
+    ctx.beginPath();
+    ctx.arc(0, ry * 0.18, Math.max(1.4, rx * 0.2), 0, Math.PI * 2);
+    ctx.fill();
+    ctx.restore();
+  }
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.wrapS = THREE.ClampToEdgeWrapping;
+  tex.wrapT = THREE.ClampToEdgeWrapping;
+  tex.anisotropy = 4;
+  tex.needsUpdate = true;
+  _wisteriaRacemeTex = tex;
+  return tex;
+}
+
+export function getWisteriaCardMaterial(kind = 'leaf') {
+  if (!_wisteriaMats) {
+    const leafMap = loadStaticPbrTexture('./assets/textures/foliage/broadleaf_diff.webp', { repeatX: 1, repeatY: 1, srgb: true });
+    leafMap.wrapS = THREE.ClampToEdgeWrapping;
+    leafMap.wrapT = THREE.ClampToEdgeWrapping;
+    const leafMat = applyRoofSnow(new THREE.MeshStandardMaterial({
+      name: 'wisteria_leaf_card',
+      map: leafMap,
+      color: '#4d7a4a',
+      alphaTest: 0.42,
+      side: THREE.DoubleSide,
+      vertexColors: true,
+      roughness: 0.82,
+      metalness: 0.0,
+    }), { minUp: 0.35, maxUp: 0.88, strength: 0.80 });
+    const bloomMat = new THREE.MeshStandardMaterial({
+      name: 'wisteria_bloom_card',
+      map: getWisteriaRacemeTexture(),
+      color: '#7c5d9e',
+      emissive: '#341d4e',
+      emissiveIntensity: 0.16,
+      alphaTest: 0.40,
+      side: THREE.DoubleSide,
+      vertexColors: true,
+      roughness: 0.86,
+      metalness: 0.0,
+    });
+    _wisteriaMats = { leaf: leafMat, bloom: bloomMat };
+  }
+  return kind === 'bloom' ? _wisteriaMats.bloom : _wisteriaMats.leaf;
+}
+
+export function syncWisteriaCardSeason(vineHex, wisteriaHex) {
+  const mats = getWisteriaCardMaterial('leaf') && _wisteriaMats;
+  if (!mats) return;
+  if (vineHex) mats.leaf.color.set(vineHex);
+  if (wisteriaHex) mats.bloom.color.set(wisteriaHex);
+}
+
+export function getWisteriaFoliageGeos() {
+  if (_wisteriaGeos) return _wisteriaGeos;
+  const rnd = makeRand(70713);
+  const leafCards = [];
+  // 顶棚连续绿冠叶簇（4×5 网格微扰 + 多倾角交叠，消除平板拼缝）
+  for (let ix = 0; ix < 4; ix += 1) {
+    for (let iz = 0; iz < 5; iz += 1) {
+      const px = -1.35 + ix * 0.90 + (rnd() - 0.5) * 0.34;
+      const pz = -1.56 + iz * 0.78 + (rnd() - 0.5) * 0.26;
+      leafCards.push({
+        x: px,
+        y: 3.70 + rnd() * 0.24,
+        z: pz,
+        w: 1.62 + rnd() * 0.38,
+        h: 1.48 + rnd() * 0.36,
+        rx: -Math.PI * 0.5 + (rnd() - 0.5) * 0.52,
+        ry: rnd() * Math.PI * 2,
+        rz: (rnd() - 0.5) * 0.36,
+        bend: 0.20,
+        tone: 0.90 + rnd() * 0.22,
+        flipU: rnd() > 0.5,
+      });
+    }
+  }
+  // 两侧檐口自然垂蔓外探叶簇（打破平直边界）
+  for (const side of [-1, 1]) {
+    for (let k = 0; k < 5; k += 1) {
+      leafCards.push({
+        x: side * (1.76 + rnd() * 0.14),
+        y: 3.42 + rnd() * 0.16,
+        z: -1.55 + k * 0.78 + (rnd() - 0.5) * 0.2,
+        w: 1.15 + rnd() * 0.25,
+        h: 1.10 + rnd() * 0.2,
+        rx: -1.08 + (rnd() - 0.5) * 0.25,
+        ry: side > 0 ? Math.PI * 0.5 : -Math.PI * 0.5,
+        rz: side * (0.25 + rnd() * 0.2),
+        bend: 0.18,
+        tone: 0.86 + rnd() * 0.14,
+      });
+    }
+  }
+  const leafGeo = buildCardClusterGeo(leafCards, 3.55, { normalBlend: 0.25, aoMin: 0.70, yBottom: 3.1, yTop: 4.05, radiusRef: 2.2 });
+
+  // 垂挂紫藤花穗（十字交叉双卡保证各视角立体饱满，自椽下 y≈3.46 垂至 2.55）
+  const bloomCards = [];
+  for (let ix = 0; ix < 5; ix += 1) {
+    for (let iz = 0; iz < 4; iz += 1) {
+      if ((ix === 2 && iz === 1) || (ix === 0 && iz === 3)) continue; // 少量自然疏密错落
+      const cx = -1.36 + ix * 0.68 + (rnd() - 0.5) * 0.26;
+      const cz = -1.44 + iz * 0.96 + (rnd() - 0.5) * 0.30;
+      const hC = 0.78 + rnd() * 0.28;
+      const wC = 0.40 + rnd() * 0.10;
+      const yc = 3.46 - hC * 0.5;
+      const baseA = rnd() * Math.PI;
+      for (const off of [0, Math.PI * 0.5]) {
+        bloomCards.push({
+          x: cx + (rnd() - 0.5) * 0.03,
+          y: yc,
+          z: cz + (rnd() - 0.5) * 0.03,
+          w: wC,
+          h: hC,
+          rx: (rnd() - 0.5) * 0.10,
+          ry: baseA + off,
+          rz: (rnd() - 0.5) * 0.08,
+          bend: 0.05,
+          tone: 0.94 + rnd() * 0.14,
+        });
+      }
+    }
+  }
+  const bloomGeo = buildCardClusterGeo(bloomCards, 3.0, { normalBlend: 0.0, aoMin: 0.90, yBottom: 2.5, yTop: 3.5, radiusRef: 1.6 });
+  _wisteriaGeos = { leafGeo, bloomGeo };
+  return _wisteriaGeos;
 }

@@ -2,6 +2,8 @@
 import * as THREE from 'three';
 import { CATEGORY_META } from './config.js';
 import { buildBuildings, loadCampusHeroBuilders } from './buildings.js';
+import { pruneB9RooftopEnvClashes } from './arch-lego-place.js';
+import { preloadCampusBlenderPack } from './blender-models.js';
 import { buildEnvironment } from './environment.js';
 import { createCampusLife } from './life.js';
 import { mergeStaticMeshes } from './static-merge.js';
@@ -78,7 +80,11 @@ export async function createCampus(scene, data, bounds, onProgress = null, optio
   scene.add(campus);
 
   const nextFrame = yieldFrame;
-  const heroBuilders = await loadCampusHeroBuilders(data.元信息?.校区id || '');
+  const campusId = data.元信息?.校区id || '';
+  const [heroBuilders] = await Promise.all([
+    loadCampusHeroBuilders(campusId),
+    preloadCampusBlenderPack(campusId).catch(() => 0),
+  ]);
   onProgress?.('正在搭建校园建筑…');
   await nextFrame();
   const {
@@ -96,6 +102,8 @@ export async function createCampus(scene, data, bounds, onProgress = null, optio
   onProgress?.('正在布置园林与水景…');
   await nextFrame();
   const env = await buildEnvironment(campus, data, bounds, pickables);
+  // Batch 9：环境组屋顶天线/航空障碍灯/高杆灯生成后，对天窗与水箱做后置精确 SAT 净空清扫再合批
+  pruneB9RooftopEnvClashes(buildingsGroup, env.envGroup);
   onProgress?.('正在整理静态景观…');
   await nextFrame();
   // 静态装饰件空间分块合批（全画质生效）：建筑群与环境景观各按材质+120m 分块合并，压低主画面/阴影/倒影三遍场景的 Draw Call

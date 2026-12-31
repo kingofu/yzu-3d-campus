@@ -22,9 +22,77 @@ import {
   applyRoofSnow,
 } from './hero-helpers.js';
 import { getReflectiveWindowTexture, getRoofTexture, getStoneTexture } from './textures.js';
+import { getCachedBlenderModelSync } from './blender-models.js';
+import { buildBambooClumpGroup } from './foliage-cards.js';
 
 // 1. 瘦西湖 036藤花馆（对照 036藤花馆.jpg：砖红墙体+浅灰勒脚+后段红棕四坡顶+前平挑檐门厅+三方匾额）
 export function buildShouxiTenghuaHall(bGroup, ring, obb, mats, darkPortalMat, roofPbr) {
+  const blTenghua = getCachedBlenderModelSync('buildings', 'shouxi_tenghua_hall');
+  if (blTenghua?.group) {
+    const greyTrimMat = getCachedSolidMat('#d2d0c8', 0.8);
+    const plinthPart = createExtrudedPart(ring, [], 0.95, 8.4, {
+      ...mats,
+      wallMat: greyTrimMat,
+      plinthMat: greyTrimMat,
+    });
+    bGroup.add(plinthPart.plinthMesh);
+    bGroup.add(createPerimeterBand(ring, 9.35 - 0.18, 0.42, 0.62, greyTrimMat));
+
+    const wrap = new THREE.Group();
+    wrap.position.set(obb.cx, 0, obb.cz);
+    wrap.rotation.y = -obb.angle;
+    bGroup.add(wrap);
+    blTenghua.group.userData.noMerge = true;
+    blTenghua.group.traverse((o) => {
+      if (!o.isMesh || Array.isArray(o.material)) return;
+      o.userData.noMerge = true;
+      o.castShadow = o.material?.name !== 'shared_glass';
+      o.receiveShadow = true;
+    });
+    wrap.add(blTenghua.group);
+
+    // 红瓦坡顶按 036 精确 ring 生成（对照 036 实拍深红瓦 #8b4338，包裹至女儿墙内缘无黑边台沿）
+    const redRoofMat = getCachedTileRoofMat('#8b4338', roofPbr);
+    // 抽稀轮廓 <1.25m 微折角，避免 PolygonHipRoof 坐标聚类均值把檐口外推到局部墙面外
+    let roofRing = ring;
+    for (let pass = 0; pass < 2; pass += 1) {
+      const out = [];
+      const n = roofRing.length;
+      for (let i = 0; i < n; i += 1) {
+        const [px, pz] = roofRing[(i - 1 + n) % n];
+        const [cx, cz] = roofRing[i];
+        const [nx, nz] = roofRing[(i + 1) % n];
+        const dx = nx - px, dz = nz - pz;
+        const l2 = dx * dx + dz * dz || 1e-9;
+        const t = Math.max(0, Math.min(1, ((cx - px) * dx + (cz - pz) * dz) / l2));
+        const perp = Math.hypot(cx - (px + t * dx), cz - (pz + t * dz));
+        if (perp > 1.25) out.push([cx, cz]);
+      }
+      if (out.length >= 4) roofRing = out;
+    }
+    const roof = createPolygonHipRoof(roofRing, obb, 2.35, redRoofMat);
+    roof.position.y = 9.28;
+    bGroup.add(roof);
+
+    const wall = findWallEdgeFacing(ring, obb.cx, obb.cz, 0, 1, 6);
+    addCompactPortico(bGroup, wall, {
+      width: 6.2, depth: 2.4, canopyY: 3.7, canopyH: 0.36, steps: 2,
+      canopyMat: greyTrimMat, pierMat: getCachedSolidMat('#a85140', 0.8), stepMat: greyTrimMat, darkPortalMat,
+    });
+    if (wall) {
+      const sign = createSignMesh('藤 花 馆', 'library_sign', 3.4, 0.82, { transparent: false });
+      sign.position.set(wall.mx + wall.nx * 0.38, 9.35 - 0.95, wall.mz + wall.nz * 0.38);
+      sign.rotation.y = wall.rotY;
+      sign.userData.noMerge = true;
+      bGroup.add(sign);
+    }
+    const pickProxy = new THREE.Mesh(new THREE.BoxGeometry(obb.length + 4, 12.0, obb.width + 5), new THREE.MeshBasicMaterial({ visible: false }));
+    pickProxy.position.set(obb.cx, 6.0, obb.cz);
+    pickProxy.rotation.y = -obb.angle;
+    pickProxy.userData.noMerge = true;
+    bGroup.add(pickProxy);
+    return { bodyMesh: pickProxy, highlightMeshes: [pickProxy] };
+  }
   const plinthH = 0.95; // 估算：浅灰抹灰墙裙勒脚
   const height = 8.4; // 估算：二层历史馆舍高度
   const topY = plinthH + height;
@@ -658,8 +726,6 @@ export function buildWenhuiluMusicHall(bGroup, ring, obb, mats, darkPortalMat, r
   const darkColMat = getCachedSolidMat('#3d2a22', 0.75);
   const blackTileMat = getCachedTileRoofMat('#2d3339', roofPbr);
   const whiteTrimMat = getCachedSolidMat('#f0ede6', 0.78);
-  const bambooLeafMat = getCachedSolidMat('#3f7a44', 0.88);
-  const bambooStemMat = getCachedSolidMat('#5b8c48', 0.78);
   const rockMat = getCachedSolidMat('#84888a', 0.90);
 
   const part = createExtrudedPart(ring, [], plinthH, totalH, { ...mats, wallMat: greyBrickMat });
@@ -738,24 +804,9 @@ export function buildWenhuiluMusicHall(bGroup, ring, obb, mats, darkPortalMat, r
   rock.scale.set(1.2, 1.4, 0.85);
   rock.position.set(yardX + 1.8, 0.95, yardZ + 0.8);
   rock.castShadow = true;
-  const stemGeos = [];
-  const leafGeos = [];
-  for (let i = 0; i < 6; i += 1) {
-    const a = (i / 6) * Math.PI * 2;
-    const bx = yardX - 1.2 + Math.cos(a) * 1.1;
-    const bz = yardZ - 0.4 + Math.sin(a) * 1.0;
-    const bh = 3.2 + (i % 3) * 0.7;
-    const sg = new THREE.CylinderGeometry(0.05, 0.06, bh, 6);
-    sg.translate(bx, bh * 0.5, bz);
-    stemGeos.push(sg);
-    const lg = new THREE.SphereGeometry(0.72, 7, 6);
-    lg.scale(1.0, 0.8, 1.0);
-    lg.translate(bx, bh + 0.2, bz);
-    leafGeos.push(lg);
-  }
-  bGroup.add(rock);
-  addMerged(bGroup, stemGeos, bambooStemMat);
-  addMerged(bGroup, leafGeos, bambooLeafMat);
+  const bambooClump = buildBambooClumpGroup({ count: 8, radius: 1.05, minH: 3.0, maxH: 4.5, seed: 2002 });
+  bambooClump.position.set(yardX - 1.2, 0.0, yardZ - 0.4);
+  bGroup.add(rock, bambooClump);
 
   return { bodyMesh: part.bodyMesh, highlightMeshes: [part.bodyMesh], extraWallMat: greyBrickMat };
 }

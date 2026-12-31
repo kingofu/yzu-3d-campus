@@ -5,7 +5,7 @@
 //   （hitMesh、zombieBodyHit/HeadHit、zombieEyes、skinMat/shirtMat 染色、四肢占位、bruteArmor/bomberSacs、shadowMeshes）；
 // - updateMeme(t, moving)：静态模型没有骨骼动画，仅做整体待机浮动 / 移动弹跳（与预览页一致）。
 import * as THREE from 'three';
-import { GLTFLoader } from '../vendor/loaders/GLTFLoader.js';
+import { createCampusGltfLoader } from './gltf-loader.js';
 
 const MEME_BASE = './assets/models/meme';
 
@@ -63,7 +63,7 @@ let templatesPromise = null;
 export function loadMemeTemplates() {
   if (!templatesPromise) {
     templatesPromise = (async () => {
-      const loader = new GLTFLoader();
+      const loader = createCampusGltfLoader();
       const ids = Object.keys(MEME_NPC_DEFS);
       const out = {};
       await Promise.all(ids.map(async (id) => {

@@ -91,7 +91,7 @@ export const COLLEGE_GAMES = [
     wideModal: true,
     template: 'flagship',
     variant: 'math24',
-    matchBuildings: ['056商经楼（数学科学院）', '038原数学楼'],
+    matchBuildings: ['056商经楼（数学学院）', '038原数学楼'],
     reward: { yogurt: 1, sticker: { id: 'stk_sx_math', title: '高数护体符印', badge: '∑ 高数护体' } },
     config: {},
   },

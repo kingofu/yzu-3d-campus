@@ -12,6 +12,54 @@ const sharedTileRoofMatCache = new Map();
 export const GLOBAL_SNOW_UNIFORM = { value: 0.0 };
 // 全局建筑/校门招牌夜间自发光强度 uniform（白天 0.0，暮色/凌晨自动点亮，避免暗夜招牌死黑）
 export const GLOBAL_SIGN_NIGHT_UNIFORM = { value: 0.0 };
+// 全局地面积雪进度与季节草坪色 uniform（由 environment.js 的统一气候入口写入，供英雄建筑庭院草坪随季节/天气联动）
+export const GLOBAL_GROUND_SNOW_UNIFORM = { value: 0.0 };
+export const GLOBAL_LAWN_COLOR_UNIFORM = { value: new THREE.Color('#4f7c42') };
+
+// 英雄建筑庭院/花坛草坪材质：季节换色 + 降雪/冬季积雪覆地（与校园底盘草坪同一气候状态，共享 uniform 零重编译）
+export function applySeasonalLawn(material, opts = {}) {
+  const { variation = 0.14 } = opts;
+  material.customProgramCacheKey = () => 'yzu_seasonal_lawn_v1';
+  material.onBeforeCompile = (shader) => {
+    shader.uniforms.uLawnSeasonColor = GLOBAL_LAWN_COLOR_UNIFORM;
+    shader.uniforms.uGroundSnowBlend = GLOBAL_GROUND_SNOW_UNIFORM;
+    shader.uniforms.uLawnVariation = { value: variation };
+    shader.vertexShader = shader.vertexShader
+      .replace(
+        '#include <common>',
+        `#include <common>
+        varying vec3 vLawnWorld;`
+      )
+      .replace(
+        '#include <worldpos_vertex>',
+        `#include <worldpos_vertex>
+        vLawnWorld = (modelMatrix * vec4(transformed, 1.0)).xyz;`
+      );
+    shader.fragmentShader = shader.fragmentShader
+      .replace(
+        '#include <common>',
+        `#include <common>
+        uniform vec3 uLawnSeasonColor;
+        uniform float uGroundSnowBlend;
+        uniform float uLawnVariation;
+        varying vec3 vLawnWorld;`
+      )
+      .replace(
+        '#include <color_fragment>',
+        `#include <color_fragment>
+        vec2 lwp = vLawnWorld.xz;
+        float lA = sin(lwp.x * 0.9 + cos(lwp.y * 0.8) * 1.3) * cos(lwp.y * 1.1 - sin(lwp.x * 0.7) * 1.1);
+        float lB = sin(lwp.x * 2.1 - lwp.y * 1.7) * 0.5;
+        float lawnPatch = clamp(0.5 + lA * 0.32 + lB * 0.18, 0.0, 1.0);
+        diffuseColor.rgb = uLawnSeasonColor * (1.0 - uLawnVariation * 0.5 + lawnPatch * uLawnVariation);
+        if (uGroundSnowBlend > 0.001) {
+          vec3 lawnSnowCol = mix(vec3(0.84, 0.89, 0.94), vec3(0.96, 0.98, 1.00), lawnPatch);
+          diffuseColor.rgb = mix(diffuseColor.rgb, lawnSnowCol, uGroundSnowBlend);
+        }`
+      );
+  };
+  return material;
+}
 
 export function applySignNightGlow(material, boost = 0.58) {
   material.customProgramCacheKey = () => 'yzu_sign_night_v1';
@@ -127,8 +175,9 @@ export function getCachedTileRoofMat(colorHex, roofPbr) {
   if (!sharedTileRoofMatCache.has(key)) {
     const mat = applyRoofSnow(new THREE.MeshStandardMaterial({
       map: getRoofTexture(colorHex),
-      bumpMap: roofPbr?.bumpMap || null,
-      bumpScale: 0.08,
+      ...(roofPbr?.normalMap
+        ? { normalMap: roofPbr.normalMap, normalScale: new THREE.Vector2(0.82, 0.82) }
+        : { bumpMap: roofPbr?.bumpMap || null, bumpScale: 0.08 }),
       roughnessMap: roofPbr?.roughnessMap || null,
       roughness: 0.84,
     }), { minUp: 0.44, maxUp: 0.82, strength: 0.95 });
@@ -240,7 +289,7 @@ export function addCompactPortico(bGroup, wall, {
 // 为建筑立面注入：接地环境光遮蔽 AO + 窗户室内视差映射（Interior Mapping）+ 逐室随机冷暖夜灯 + 宏尺度墙面自然层次
 export function applyGroundContactAO(material, heightSpan = 2.8, minFactor = 0.66, { interiorMapping = false, cellWidth = 2.4, coolRatio = 0.28 } = {}) {
   // 数值参数全部走 uniform（各材质独立取值），key 只保留 interiorMapping 结构开关（该分支会整段增减 GLSL）
-  const key = `yzu_bldg_v3_${interiorMapping ? 1 : 0}`;
+  const key = `yzu_bldg_v4_${interiorMapping ? 1 : 0}`;
   material.customProgramCacheKey = () => key;
   material.onBeforeCompile = (shader) => {
     shader.uniforms.uAoHeightSpan = { value: heightSpan };
@@ -283,28 +332,77 @@ export function applyGroundContactAO(material, heightSpan = 2.8, minFactor = 0.6
         float ledgeAo = mix(0.84, 1.0, smoothstep(0.0, 0.14, 1.0 - storyFrac));
         diffuseColor.rgb *= mix(1.0 + wallMacro, 1.0, glassMask) * mix(ledgeAo, 1.0, glassMask);
 
+        float yzuStripGlow = 0.0;
+        vec3 yzuInteriorEmit = vec3(0.42);
         if (glassMask > 0.02) {
           vec3 V = normalize(vBldgWorldPos - cameraPosition);
           vec3 T = normalize(abs(bN.x) > abs(bN.z) ? vec3(0.0, 0.0, 1.0) : vec3(1.0, 0.0, 0.0));
           vec3 B = vec3(0.0, 1.0, 0.0);
-          vec3 localRay = vec3(dot(V, T), dot(V, B), -abs(dot(V, bN)) - 0.16);
+          float nDotV = clamp(abs(dot(V, bN)), 0.05, 1.0);
+          vec3 rd = vec3(dot(V, T), dot(V, B), -nDotV - 0.06);
           vec2 localUv = vec2(fract(horizCoord / uInteriorCellWidth), storyFrac);
-          float depthT = 0.65 / max(0.20, -localRay.z);
-          vec2 backUv = localUv + localRay.xy * depthT * 0.48;
+          float roomDepth = 0.85;
+          float tBack = -roomDepth / rd.z;
+          float tWallX = abs(rd.x) < 1e-4 ? 1e6 : ((rd.x > 0.0 ? 1.0 : 0.0) - localUv.x) / rd.x;
+          float tWallY = abs(rd.y) < 1e-4 ? 1e6 : ((rd.y > 0.0 ? 1.0 : 0.0) - localUv.y) / rd.y;
+          float tHit = min(tBack, min(tWallX, tWallY));
+          vec3 hitP = vec3(localUv, 0.0) + rd * tHit;
+          float depthFade = exp(hitP.z * 0.92);
 
-          float inBackWall = step(0.07, backUv.x) * step(backUv.x, 0.93) * step(0.12, backUv.y) * step(backUv.y, 0.88);
-          float ceilingBand = smoothstep(0.74, 0.94, backUv.y);
-          float floorBand = 1.0 - smoothstep(0.06, 0.24, backUv.y);
-          float curtainH = 0.64 + rHashB * 0.28;
-          float curtain = smoothstep(curtainH, curtainH + 0.05, localUv.y);
+          float isBack = step(abs(tHit - tBack), 1e-3);
+          float isWallY = step(abs(tHit - tWallY), 1e-3) * (1.0 - isBack);
+          float isCeil = isWallY * step(0.0, rd.y);
+          float isFloor = isWallY * step(rd.y, 0.0);
+          float isSide = (1.0 - isBack) * (1.0 - isWallY);
 
-          // 深邃室内光学反差 + 镜面低粗糙度，让 1K HDRI 天空云层在玻璃上形成锐利建筑幕墙反光
-          vec3 roomTint = mix(vec3(0.05, 0.08, 0.12), vec3(0.14, 0.19, 0.24), inBackWall);
-          roomTint = mix(roomTint, vec3(0.24, 0.28, 0.32), ceilingBand * 0.72);
-          roomTint = mix(roomTint, vec3(0.04, 0.06, 0.08), floorBand * 0.7);
-          roomTint = mix(roomTint, vec3(0.38, 0.36, 0.33), curtain * 0.56 * step(0.34, rHashC));
-          diffuseColor.rgb = mix(diffuseColor.rgb, roomTint, glassMask * 0.78);
+          vec3 wallCol = mix(vec3(0.76, 0.72, 0.65), vec3(0.64, 0.70, 0.74), step(0.5, rHashB)) * (0.80 + 0.22 * rHashB);
+          vec3 floorCol = mix(vec3(0.32, 0.24, 0.17), vec3(0.38, 0.38, 0.36), step(0.55, rHashA));
+          vec3 ceilCol = vec3(0.72, 0.75, 0.76) * (0.94 - 0.12 * step(0.90, fract(hitP.x * 4.0)) - 0.12 * step(0.90, fract(hitP.z * 4.0)));
+
+          float ceilStrip = smoothstep(0.08, 0.02, abs(abs(hitP.x - 0.5) - 0.24)) * step(-0.72, hitP.z) * step(hitP.z, -0.14);
+
+          vec3 roomRaw = wallCol;
+          roomRaw = mix(roomRaw, floorCol, isFloor);
+          roomRaw = mix(roomRaw, ceilCol, isCeil);
+
+          // 后墙细化黑板（带木框粉笔槽）或分层书架横格
+          float boardBand = isBack * step(0.28, hitP.y) * step(hitP.y, 0.68) * step(0.12, hitP.x) * step(hitP.x, 0.88);
+          float boardFrame = isBack * step(0.25, hitP.y) * step(hitP.y, 0.71) * step(0.09, hitP.x) * step(hitP.x, 0.91) * (1.0 - boardBand);
+          float shelfLines = 0.78 + 0.22 * step(0.20, fract(hitP.y * 14.0));
+          vec3 boardCol = mix(vec3(0.10, 0.22, 0.20), vec3(0.34, 0.23, 0.14) * shelfLines, step(0.54, rHashC));
+          roomRaw = mix(roomRaw, vec3(0.42, 0.32, 0.22), boardFrame * 0.80);
+          roomRaw = mix(roomRaw, boardCol, boardBand * 0.90);
+
+          float rib = 0.82 + 0.18 * sin(hitP.z * 18.0);
+          roomRaw = mix(roomRaw, roomRaw * rib, isSide);
+
+          float deskBand = step(0.45, fract(hitP.z * 3.5));
+          roomRaw = mix(roomRaw, roomRaw * (0.76 + 0.24 * deskBand), isFloor);
+
+          roomRaw = mix(roomRaw, vec3(0.96, 0.98, 1.00), ceilStrip * isCeil * 0.90);
+
+          // 百叶窗落位在真实可见窗洞高度区间 (storyFrac ∈ [0.42..0.78])，展现高低错落横条纹理
+          float curtainGate = step(0.44, rHashC);
+          float curtainLine = 0.44 + rHashB * 0.22;
+          float blindZone = curtainGate * smoothstep(curtainLine, curtainLine + 0.035, localUv.y);
+          float blindSlat = 0.54 + 0.46 * sin(localUv.y * 88.0);
+          vec3 blindCol = vec3(0.58, 0.56, 0.52) * blindSlat;
+
+          // 日间物理低反照率（在 3.65 强阳光下保持深邃玻璃层次 + 强菲涅尔天空反射）
+          vec3 dayRoom = roomRaw * mix(0.11, 0.26, depthFade);
+          dayRoom += vec3(0.14, 0.17, 0.20) * ceilStrip * isCeil * (1.0 - blindZone * 0.85);
+          dayRoom = mix(dayRoom, blindCol * 0.36, blindZone * 0.82);
+
+          float glassFresnel = pow(1.0 - nDotV, 2.6);
+          dayRoom = mix(dayRoom, vec3(0.10, 0.18, 0.28), glassFresnel * 0.62);
+          diffuseColor.rgb = mix(diffuseColor.rgb, dayRoom, glassMask * 0.90);
           roughnessFactor = mix(roughnessFactor, 0.055 + rHashA * 0.045, glassMask);
+
+          // 夜景/黄昏自发光保留真实 3D 侧墙/吊顶灯带/黑板/百叶窗明暗纵深（杜绝平涂奶黄色块）
+          yzuStripGlow = ceilStrip * isCeil;
+          vec3 nightRoom = roomRaw * mix(0.28, 0.72, depthFade) + vec3(0.65, 0.68, 0.72) * yzuStripGlow;
+          nightRoom = mix(nightRoom, vec3(0.20, 0.18, 0.16) * blindSlat, blindZone * 0.82);
+          yzuInteriorEmit = nightRoom;
         }
       `
       : '';
@@ -312,15 +410,14 @@ export function applyGroundContactAO(material, heightSpan = 2.8, minFactor = 0.6
     const emissiveChunk = interiorMapping
       ? `
         float roomLitProb = smoothstep(0.44, 0.56, rHashA);
-        float roomBright = 0.48 + rHashB * 0.98;
-        vec3 warmLamp = vec3(1.00, 0.78, 0.44);
-        vec3 neutralLamp = vec3(1.00, 0.90, 0.68);
+        float roomBright = 0.45 + rHashB * 0.75;
+        vec3 warmLamp = vec3(1.00, 0.76, 0.42);
+        vec3 neutralLamp = vec3(1.00, 0.88, 0.66);
         vec3 coolLamp = vec3(0.76, 0.90, 1.00);
         vec3 lampTint = rHashC < uInteriorCoolRatio
           ? coolLamp
           : (rHashC < 0.68 ? warmLamp : neutralLamp);
-        float nightCurtainDim = 1.0 - smoothstep(0.72 + rHashB * 0.22, 0.96, storyFrac) * 0.42;
-        totalEmissiveRadiance *= lampTint * roomLitProb * roomBright * nightCurtainDim * (1.28 + 0.35 * step(0.84, rHashB));
+        totalEmissiveRadiance *= lampTint * roomLitProb * roomBright * yzuInteriorEmit * (1.25 + yzuStripGlow * 1.15);
       `
       : '';
 

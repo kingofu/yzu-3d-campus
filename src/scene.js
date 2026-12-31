@@ -419,7 +419,7 @@ export function createScene(container, campusCenter = { x: -48, z: 15 }, span = 
         exposure: (p.exposure ?? 1.04) * (isDusk ? 0.96 : 0.88),
         cloudDensity: Math.max(0.90, p.cloudDensity || 0.5),
         cloudColor: isDusk ? '#848da0' : '#b4c2cc',
-        fogScale: p.fogScale ? [p.fogScale[0] * 0.58, p.fogScale[1] * 0.54] : [0.64, 1.52],
+        fogScale: p.fogScale ? [p.fogScale[0] * 0.42, p.fogScale[1] * 0.38] : [0.64, 1.52],
         rain: true,
       };
     } else if (!isCombatTime && currentWeatherKey === 'fog') {
@@ -456,7 +456,7 @@ export function createScene(container, campusCenter = { x: -48, z: 15 }, span = 
         cloudColor: isDusk ? '#8d93a2' : (isSnow ? '#d9e1e7' : '#c5ced5'),
         cloudShadowColor: isDusk ? '#3e4150' : '#8f9ca8',
         bloomStrength: (p.bloomStrength ?? 0.22) * 0.85,
-        fogScale: p.fogScale ? [p.fogScale[0] * 0.92, p.fogScale[1] * 0.86] : p.fogScale,
+        fogScale: p.fogScale ? [p.fogScale[0] * 0.68, p.fogScale[1] * 0.64] : p.fogScale,
       };
     }
     return p;

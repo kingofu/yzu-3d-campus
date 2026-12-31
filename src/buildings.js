@@ -21,6 +21,9 @@ import {
 } from './textures.js';
 import { ringBounds, ringCenter } from './data.js';
 import { yieldFrame } from './frame-yield.js';
+import { getMergedBlenderColorGeometrySync } from './blender-models.js';
+import { flushB9, getB9Material, hasB9Subs, queueB9Sub, queueB9Unit, queueBalustradeRun } from './arch-lego.js';
+import { runB9BuildingPostPass } from './arch-lego-place.js';
 import {
   applyGroundContactAO,
   applyRoofSnow,
@@ -68,6 +71,7 @@ import {
   finalizeDormInstancedMeshes,
   isDormBuilding,
   isTeachingEntranceEligible,
+  findNearestRoadDir,
 } from './dormitories.js';
 
 // 015老化学馆东西连廊圆拱过道（对照 12_老建筑连廊_红瓦灰墙圆拱过道.jpg 与官方 2.5D 底图）
@@ -712,37 +716,130 @@ export async function buildBuildings(parentGroup, data, heroBuilders = {}) {
   const dormCollector = createDormDetailCollector();
   const campusName = data.元信息?.校区名称 || '';
 
-  // 辅助：沿真实多边形外墙贴合构建带落地支柱与石台阶的入口雨棚（严格随墙体法线旋转，杜绝脱体悬空）
+  // Batch 9 乐高构件可用性原子开关（全部子网格就绪才启用 GLB 合批，否则完整保留原程序化构件）
+  const blCanopyOk = hasB9Subs('entry_canopy_modern', ['frame', 'glass']);
+  const blCapOk = hasB9Subs('column_capital_classic', ['capital', 'base']);
+  const blBalOk = hasB9Subs('balustrade_stone_seg', ['rail', 'post']);
+
+  // Three 绕 Y 旋转 ry 的局部点转世界平面坐标（wx = mx + lx cos ry + lz sin ry, wz = mz - lx sin ry + lz cos ry）
+  const localToWorldXZ = (mx, mz, ry, lx, lz) => {
+    const c = Math.cos(ry), s = Math.sin(ry);
+    return [mx + lx * c + lz * s, mz - lx * s + lz * c];
+  };
+  const ptInRingXZ = (x, z, poly) => {
+    let inside = false;
+    for (let i = 0, j = poly.length - 1; i < poly.length; j = i, i += 1) {
+      const xi = poly[i][0], zi = poly[i][1];
+      const xj = poly[j][0], zj = poly[j][1];
+      if ((zi > z) !== (zj > z) && x < ((xj - xi) * (z - zi)) / ((zj - zi) || 1e-12) + xi) inside = !inside;
+    }
+    return inside;
+  };
+
+  // 门廊柱础/柱头（圆柱 r≈0.21m 精确配套，柱身底嵌柱础上承盘、顶嵌柱头颈圈）与两侧石栏杆（止于柱础后缘外，不穿柱础）
+  function collectColumnBaseCapAndBalustrade(parent, mx, mz, ry, colHalfOff, colZ, colTopY, platTopY, platHalfW, balZ0, balZ1) {
+    const scB = 0.66, scC = 0.76;
+    const yBase0 = platTopY - 0.002;
+    const yBaseTop = yBase0 + 0.34 * scB;
+    const yCapBot = colTopY - 0.40 * scC;
+    if (blCapOk) {
+      for (const sx of [-1, 1]) {
+        const cx = sx * colHalfOff;
+        const [wx, wz] = localToWorldXZ(mx, mz, ry, cx, colZ);
+        queueB9Sub(parent, 'column_capital_classic', 'base', [{ x: wx, y: yBase0, z: wz, rotY: ry, sx: scB, sy: scB, sz: scB }]);
+        queueB9Sub(parent, 'column_capital_classic', 'capital', [{
+          x: wx, y: yCapBot, z: wz, rotY: ry, sx: scC, sy: scC, sz: scC,
+        }]);
+      }
+    }
+    if (blBalOk) {
+      const zEnd = Math.min(balZ1, colZ - 0.5 * scB - 0.12);
+      if (zEnd - balZ0 >= 0.75) {
+        for (const sx of [-1, 1]) {
+          const [x0, z0] = localToWorldXZ(mx, mz, ry, sx * platHalfW, balZ0);
+          const [x1, z1] = localToWorldXZ(mx, mz, ry, sx * platHalfW, zEnd);
+          queueBalustradeRun(parent, x0, z0, x1, z1, platTopY);
+        }
+      }
+    }
+  }
+
+  // 辅助：沿真实多边形外墙贴合构建带落地圆柱与石台阶的入口雨棚（严格随墙体法线旋转，杜绝脱体悬空）
+  // Batch 9：入口雨棚采用 GLB 钢拉杆玻璃雨棚（frame/glass 双子网格），圆柱顶在雨棚前封口钢梁正下方，配古典柱础柱头与侧石栏杆
   function addGroundedPorticoOnWall(parent, ring, obb, width, depth, heightY, matsBundle, dirX = 0, dirZ = 1) {
     const edge = findWallEdgeFacing(ring, obb.cx, obb.cz, dirX, dirZ, 8);
     if (!edge) return;
     const pWrap = new THREE.Group();
     pWrap.position.set(edge.mx, 0, edge.mz);
-    pWrap.rotation.y = edge.rotY; // 局部 +Z 严格垂直于该段外墙朝外
+    pWrap.rotation.y = edge.rotY;
     const clampedW = Math.min(width, Math.max(7.2, edge.len - 2.4));
     const canopy = new THREE.Mesh(new THREE.BoxGeometry(clampedW, 0.48, depth), matsBundle.trimMat);
     canopy.position.set(0, heightY, depth * 0.48);
     canopy.castShadow = true;
     canopy.receiveShadow = true;
-    const colH = Math.max(2.6, heightY - 0.24);
-    const colOffX = Math.max(2.2, clampedW * 0.42);
+    const sz = depth / 3.0;
+    const zcLocal = -0.03 + 1.50 * sz;
+    const zFrontBeam = zcLocal + 1.46 * sz;
+    const colTopY = heightY - 0.02; // GLB 雨棚原点 y=heightY-1.16，钢梁底 y_local=1.14 → 梁底 heightY-0.02
+    const colH = blCanopyOk ? colTopY : Math.max(2.6, heightY - 0.24);
+    const colOffX = blCanopyOk ? Math.min(Math.max(2.2, clampedW * 0.40), 3.2 * (clampedW / 8.0)) : Math.max(2.2, clampedW * 0.42);
+    const colZ = blCanopyOk ? zFrontBeam : depth * 0.82;
+
+    let shaftYBot = 0, shaftYTop = colH, shaftH = colH;
+    if (blCanopyOk && blCapOk) {
+      shaftYBot = (0.42 - 0.002 + 0.34 * 0.66) - 0.012; // 柱础上承盘顶内 1.2cm
+      shaftYTop = (colTopY - 0.40 * 0.76) + 0.03; // 柱头颈圈内部（颈圈 y∈[0,0.05]*scC）
+      if (shaftYTop - shaftYBot < 1.8) {
+        shaftYBot = 0.42; shaftYTop = colTopY;
+      }
+      shaftH = shaftYTop - shaftYBot;
+    }
+
     for (const side of [-1, 1]) {
-      const col = new THREE.Mesh(new THREE.BoxGeometry(0.42, colH, 0.42), matsBundle.trimMat);
-      col.position.set(side * colOffX, colH * 0.5, depth * 0.82);
+      const col = blCanopyOk
+        ? new THREE.Mesh(new THREE.CylinderGeometry(0.21, 0.23, shaftH, 16), matsBundle.trimMat)
+        : new THREE.Mesh(new THREE.BoxGeometry(0.42, shaftH, 0.42), matsBundle.trimMat);
+      const cy = blCanopyOk ? (shaftYBot + shaftYTop) * 0.5 : shaftH * 0.5;
+      col.position.set(side * colOffX, cy, colZ);
       col.castShadow = true;
       col.receiveShadow = true;
       pWrap.add(col);
     }
-    const step = new THREE.Mesh(new THREE.BoxGeometry(clampedW + 0.8, 0.42, depth + 0.6), matsBundle.plinthMat);
+    const stepMat = blCanopyOk ? (getB9Material('planter_granite_box', 'stone') || matsBundle.plinthMat) : matsBundle.plinthMat;
+    const step = new THREE.Mesh(new THREE.BoxGeometry(clampedW + 0.8, 0.42, depth + 0.6), stepMat);
     step.position.set(0, 0.21, depth * 0.5);
     step.receiveShadow = true;
-    const door = new THREE.Mesh(new THREE.BoxGeometry(Math.min(7.8, clampedW * 0.58), Math.min(3.2, colH - 0.35), 0.35), darkPortalMat);
-    door.position.set(0, Math.min(3.2, colH - 0.35) * 0.5 + 0.38, 0.16);
-    pWrap.add(canopy, step, door);
+    if (blCanopyOk) {
+      const lowerStep = new THREE.Mesh(new THREE.BoxGeometry(clampedW + 2.0, 0.22, depth + 1.75), stepMat);
+      lowerStep.position.set(0, 0.08, depth * 0.5 + 0.15);
+      lowerStep.receiveShadow = true;
+      lowerStep.castShadow = true;
+      pWrap.add(lowerStep);
+    }
+    const doorH = Math.min(3.2, blCanopyOk ? (heightY - 0.93) : (colH - 0.35));
+    const door = new THREE.Mesh(new THREE.BoxGeometry(Math.min(7.8, clampedW * 0.58), doorH, 0.35), darkPortalMat);
+    door.position.set(0, doorH * 0.5 + 0.38, 0.16);
+    if (!blCanopyOk) pWrap.add(canopy);
+    pWrap.add(step, door);
+    if (blCanopyOk) pWrap.userData.b9PreciseCanopy = true;
     parent.add(pWrap);
+    if (blCanopyOk) {
+      const [wx, wz] = localToWorldXZ(edge.mx, edge.mz, edge.rotY, 0, zcLocal);
+      queueB9Unit(parent, 'entry_canopy_modern', [{
+        x: wx, y: heightY - 1.16, z: wz, rotY: edge.rotY, sx: clampedW / 8.0, sy: 1, sz,
+      }]);
+    }
+    collectColumnBaseCapAndBalustrade(
+      parent, edge.mx, edge.mz, edge.rotY, colOffX, colZ, colTopY, 0.42,
+      (clampedW + 0.8) * 0.5 - 0.16, 0.45, depth + 0.05
+    );
   }
 
   let lastYieldAt = performance.now();
+  const b9BldRecords = [];
+  const b9Root = new THREE.Group();
+  b9Root.name = 'b9_arch_lego';
+  buildingsGroup.add(b9Root);
   const aoRings = [];
   for (const building of data.建筑) {
     const styleKey = building.风格 || 'academic';
@@ -764,6 +861,7 @@ export async function buildBuildings(parentGroup, data, heroBuilders = {}) {
       ? 'flat_parapet'
       : rawRoof;
     const extras = new Set(building.附属构件 || []);
+    const roofAvoidLocal = []; // 本栋屋顶机房平面尺寸避让（供水箱太阳能组合落点避开）
 
     let bodyMesh = null;
     let highlightMeshes = null;
@@ -1336,6 +1434,7 @@ export async function buildBuildings(parentGroup, data, heroBuilders = {}) {
         equipLouver.position.set(obb.cx, topY + equipH - 0.52, obb.cz);
         equipLouver.rotation.y = -obb.angle;
         bGroup.add(equip, equipLouver);
+        roofAvoidLocal.push({ lx: 0, lz: 0, hw: padW * 0.5 + 0.4, hd: padD * 0.5 + 0.4 });
         if (obb.length > 34 && obb.width > 14) {
           const cosA = Math.cos(-obb.angle);
           const sinA = Math.sin(-obb.angle);
@@ -1474,8 +1573,8 @@ export async function buildBuildings(parentGroup, data, heroBuilders = {}) {
         const canopy = new THREE.Mesh(new THREE.BoxGeometry(19.5, 0.65, 4.2), mats.trimMat);
         canopy.position.y = 4.4;
         canopy.castShadow = true;
-        const door = new THREE.Mesh(new THREE.BoxGeometry(8.5, 3.2, 0.4), darkPortalMat);
-        door.position.set(0, 1.7, 1.65);
+        const door = new THREE.Mesh(new THREE.BoxGeometry(8.5, 3.2, blCanopyOk ? 0.06 : 0.4), darkPortalMat);
+        door.position.set(0, 1.7, blCanopyOk ? 1.62 : 1.65);
         const gymLabel = (building.名称 || '体育馆').replace(/^\d+/, '').split('').join(' ');
         const gymSignTex = getSignTexture(gymLabel, 'granite_gold');
         const gymSign = new THREE.Mesh(
@@ -1489,9 +1588,20 @@ export async function buildBuildings(parentGroup, data, heroBuilders = {}) {
             emissiveIntensity: 0.20,
           })
         );
-        gymSign.position.set(0, 5.2, 1.7);
-        entry.add(redWall, canopy, door, gymSign);
+        gymSign.position.set(0, blCanopyOk ? 5.15 : 5.2, blCanopyOk ? 1.64 : 1.7);
+        if (!blCanopyOk) entry.add(canopy);
+        entry.add(redWall, door, gymSign);
         bGroup.add(entry);
+        if (blCanopyOk) {
+          // 原提示词点名的第二处厚雨棚（gym 19.5m 厚板）→ 3 个 6.48m 宽 GLB 钢拉杆玻璃雨棚无重叠拼接；
+          // 槽钢背嵌前厅墙（z=1.6 局部墙面前 5cm 嵌墙），梁底 4.075m 对齐原厚板底，斜拉杆下铰点高 3.655m 高于门顶 3.3m 且位于门外 0.11m
+          entry.userData.b9PreciseCanopy = true;
+          const sx = 0.81, sz = 1.0;
+          const items = [-6.5, 0, 6.5].map((dx) => ({
+            x: obb.cx + dx, y: 2.935, z: (bnd.maxZ + 3.2) + 1.51, rotY: 0, sx, sy: 1, sz,
+          }));
+          queueB9Unit(bGroup, 'entry_canopy_modern', items);
+        }
       } else {
         // 严格沿真实多边形轮廓生成女儿墙（彻底消除多边形/L型/U型楼宇的悬空矩形顶框！）
         bGroup.add(createPerimeterBand(ring, topY + 0.24, 0.82, 0.42, mats.trimMat));
@@ -1508,6 +1618,7 @@ export async function buildBuildings(parentGroup, data, heroBuilders = {}) {
           const pentW = Math.min(12.0, obb.length * 0.26);
           const pentD = Math.min(7.2, obb.width * 0.32);
           const pentH = obb.length > 42 ? 2.6 : 2.1;
+          roofAvoidLocal.push({ lx: 0, lz: 0, hw: pentW * 0.5 + 0.4, hd: pentD * 0.5 + 0.4 });
           const pent = new THREE.Mesh(new THREE.BoxGeometry(pentW, pentH, pentD), mats.trimMat);
           pent.position.set(obb.cx, topY + pentH * 0.5, obb.cz);
           pent.rotation.y = -obb.angle;
@@ -1606,9 +1717,9 @@ export async function buildBuildings(parentGroup, data, heroBuilders = {}) {
       let lightX = winX;
       let lightZ = winZ + 1.8;
       if (campusId === 'shouxi' && bName.includes('022文科楼')) {
-        // 对齐新版 022文科楼 居中青砖门楼 3F 最右侧棕色木格窗内（z=southZ+1.44, x=3.1, y=9.25）
+        // 对齐 022文科楼 GLB 门楼 3F 最右侧窗（x=3.1, y=9.25）：灯片置于玻璃面(z=southZ+1.265)与木窗梃(z=southZ+1.31)之间，避免白天灰卡浮在窗棂外
         const southZ = Math.max(3.8, findSouthWallZAtX(ring, obb.cx, obb.cz + obb.width * 0.42) - obb.cz);
-        const gateFrontZ = southZ + 1.41;
+        const gateFrontZ = southZ + 1.285;
         const localX = 3.1;
         winRotY = -obb.angle;
         const sinA = Math.sin(winRotY);
@@ -1653,6 +1764,7 @@ export async function buildBuildings(parentGroup, data, heroBuilders = {}) {
       pickables.push(pm);
     }
     buildingRecords.set(building.OSMid, { group: bGroup, bodyMesh, highlightMeshes, meta });
+    b9BldRecords.push({ bGroup, building, ring, obb, height, fillRatio, roofType, mats, plinthH, hasProceduralHero: Boolean(heroRes) });
     buildingsGroup.add(bGroup);
     // 逐栋让帧：单栋建模较重时（尤其旗舰建筑）按约 80ms 预算让出一帧，避免整段同步阻塞加载动画
     if (performance.now() - lastYieldAt > 80) {
@@ -1664,7 +1776,19 @@ export async function buildBuildings(parentGroup, data, heroBuilders = {}) {
   // 合批绘制全校屋顶空调主机与外墙空调外机（仅增 2 次 Draw Call，大幅提升中近景建筑真实感）
   const detailDummy = new THREE.Object3D();
   if (roofHvacSpots.length > 0) {
-    const hvacInst = new THREE.InstancedMesh(new THREE.BoxGeometry(1, 1, 1), hvacMat, roofHvacSpots.length);
+    const blenderHvacGeo = getMergedBlenderColorGeometrySync('lego', 'roof_hvac');
+    let hvacInst;
+    if (blenderHvacGeo) {
+      const hvacVertexMat = new THREE.MeshStandardMaterial({
+        vertexColors: true,
+        roughness: 0.56,
+        metalness: 0.30,
+      });
+      hvacVertexMat.userData.shared = true;
+      hvacInst = new THREE.InstancedMesh(blenderHvacGeo, hvacVertexMat, roofHvacSpots.length);
+    } else {
+      hvacInst = new THREE.InstancedMesh(new THREE.BoxGeometry(1, 1, 1), hvacMat, roofHvacSpots.length);
+    }
     hvacInst.castShadow = true;
     hvacInst.receiveShadow = true;
     roofHvacSpots.forEach((u, idx) => {
@@ -1678,7 +1802,19 @@ export async function buildBuildings(parentGroup, data, heroBuilders = {}) {
     buildingsGroup.add(hvacInst);
   }
   if (acSpots.length > 0) {
-    const acInst = new THREE.InstancedMesh(new THREE.BoxGeometry(0.82, 0.56, 0.34), acUnitMat, acSpots.length);
+    const blenderAcGeo = getMergedBlenderColorGeometrySync('lego', 'ac_unit');
+    let acInst;
+    if (blenderAcGeo) {
+      const acVertexMat = new THREE.MeshStandardMaterial({
+        vertexColors: true,
+        roughness: 0.48,
+        metalness: 0.22,
+      });
+      acVertexMat.userData.shared = true;
+      acInst = new THREE.InstancedMesh(blenderAcGeo, acVertexMat, acSpots.length);
+    } else {
+      acInst = new THREE.InstancedMesh(new THREE.BoxGeometry(0.82, 0.56, 0.34), acUnitMat, acSpots.length);
+    }
     acInst.castShadow = true;
     acSpots.forEach((u, idx) => {
       detailDummy.position.set(u.x, u.y, u.z);
@@ -1752,13 +1888,12 @@ export async function buildBuildings(parentGroup, data, heroBuilders = {}) {
 
   let hoveredId = null;
   const hoverOverlays = [];
-  function setHover(osmId) {
-    const nextId = osmId || null;
-    if (hoveredId === nextId) return;
-    hoveredId = nextId;
-    clearOverlays(hoverOverlays);
-    if (!hoveredId || !buildingRecords.has(hoveredId)) return;
-    applyOverlay(buildingRecords.get(hoveredId), hoverTintMat, hoverEdgeMat, hoverOverlays);
+  function setHover() {
+    // 取消鼠标悬停在建筑上的高亮覆盖层（仅保留点击选中时的 setHighlight）
+    if (hoveredId !== null || hoverOverlays.length > 0) {
+      hoveredId = null;
+      clearOverlays(hoverOverlays);
+    }
   }
 
   // 固定长明灯点光源槽位（1 盏）：无长明灯窗的校区补一盏强度 0 的占位 PointLight，
@@ -1773,6 +1908,18 @@ export async function buildBuildings(parentGroup, data, heroBuilders = {}) {
   const aoSkirt = buildFootprintAoSkirt(aoRings);
   if (aoSkirt) buildingsGroup.add(aoSkirt);
 
+  await runB9BuildingPostPass({
+    bldRecords: b9BldRecords,
+    roofHvacSpots,
+    campusId: data.元信息?.校区id || '',
+    b9Root,
+    darkPortalMat,
+    roads: data.道路 || [],
+    addEntrance: addTeachingBuildingEntrance,
+    findNearestRoadDir,
+    yieldFrame: () => new Promise((resolve) => setTimeout(resolve, 0)),
+  });
+  flushB9(); // Batch 9：统一落地全部建筑乐高 InstancedMesh（缺失子网格已在收集前回退）
   return {
     buildingsGroup,
     pickables,

@@ -12,6 +12,108 @@ import {
   getStoneTilePadTexture,
 } from './textures.js';
 import { applyRoofSnow } from './hero-helpers.js';
+import { getCachedBlenderModelSync, instantiateBlenderModel } from './blender-models.js';
+
+function tintGlbMaterials(glbRoot, fn) {
+  if (!glbRoot) return;
+  const seen = new Set();
+  glbRoot.traverse((o) => {
+    if (!o.isMesh || !o.material) return;
+    const mats = Array.isArray(o.material) ? o.material : [o.material];
+    for (const m of mats) {
+      if (!m || seen.has(m)) continue;
+      seen.add(m);
+      fn(m);
+    }
+  });
+}
+
+function attachBlenderStatueOrKeepProcedural(parentGroup, proceduralGroup, statueKey, onAttach = null) {
+  parentGroup.userData.noMerge = true;
+  const syncRes = getCachedBlenderModelSync('statues', statueKey);
+  if (syncRes) {
+    proceduralGroup.visible = false;
+    syncRes.group.userData.isBlenderGlb = true;
+    parentGroup.add(syncRes.group);
+    if (onAttach) onAttach(syncRes.group);
+    return true;
+  }
+  parentGroup.add(proceduralGroup);
+  instantiateBlenderModel('statues', statueKey)
+    .then((res) => {
+      if (!res || !parentGroup.parent) return;
+      proceduralGroup.visible = false;
+      res.group.userData.isBlenderGlb = true;
+      parentGroup.add(res.group);
+      if (onAttach) onAttach(res.group);
+    })
+    .catch(() => {});
+  return false;
+}
+
+// Batch 8 Part B：人物铜像 GLB 仅替换铜像本体（原点位于 JS 基座顶面 topY / 马恩 baseTop）。
+// 花岗岩基座、石栏台、生平牌、《半塘》碑、背面《孔圣颂》、马恩铭牌与紫藤架均留在 JS；
+// GLB 未就绪或加载失败时保持 built.figure / 程序化铜像可见作为完整回退。
+function attachBlenderFigureOnPedestal(holderParent, statueKey, baseY, { proceduralFig = null, hiddenNodes = null, keepChildren = [] } = {}) {
+  if (!holderParent) return false;
+  if (proceduralFig) proceduralFig.userData.noMerge = true;
+
+  const mount = (g) => {
+    if (!g) return false;
+    const holder = new THREE.Group();
+    holder.name = `blender-figure-${statueKey}`;
+    holder.position.set(0, baseY, 0);
+    holder.userData.noMerge = true;
+
+    for (const child of keepChildren) {
+      if (child) holder.add(child);
+    }
+    holder.add(g);
+
+    // 人物铜像青铜色温微调：仅作用于本雕像 GLB 独有的烘焙克隆材质（每 key 独立模板材质），
+    // 保持 shared_bronze metalness=0.26 <= 0.28 与 Cycles 烘焙 UV1 AO/旧化叠加，加深暖古铜底色增强面部与衣纹立体度
+    const seenMats = new Set();
+    holder.traverse((o) => {
+      o.userData.noMerge = true;
+      if (o.isMesh) {
+        o.castShadow = true;
+        o.receiveShadow = true;
+        const mats = Array.isArray(o.material) ? o.material : [o.material];
+        for (const m of mats) {
+          if (!m || seenMats.has(m)) continue;
+          seenMats.add(m);
+          if (m.color) m.color.set('#bfa587');
+          if (m.emissive && m.emissive.set) m.emissive.set('#3a2b1c');
+          m.metalness = 0.26;
+          if (m.roughness !== undefined) m.roughness = 0.50;
+          if (m.aoMapIntensity !== undefined) m.aoMapIntensity = 0.28;
+          if (m.emissiveIntensity !== undefined) m.emissiveIntensity = 0.24;
+          m.envMapIntensity = 1.1;
+        }
+      }
+    });
+
+    holderParent.add(holder);
+    if (proceduralFig) proceduralFig.visible = false;
+    if (Array.isArray(hiddenNodes)) {
+      for (const n of hiddenNodes) {
+        if (n) n.visible = false;
+      }
+    }
+    return true;
+  };
+
+  const syncRes = getCachedBlenderModelSync('statues', statueKey);
+  if (syncRes) return mount(syncRes.group);
+
+  instantiateBlenderModel('statues', statueKey)
+    .then((res) => {
+      if (!res || !holderParent.parent) return;
+      mount(res.group);
+    })
+    .catch(() => {});
+  return false;
+}
 
 // 各人物雕像与雕塑的朝向（+Z 为正南，rotation.y 正值为逆时针偏东）与实景定制档案
 const STATUE_PROFILES = {
@@ -2029,6 +2131,7 @@ function buildStandingConfucius(cfg, bronzeMat, trimMat) {
       emissiveIntensity: 0.14,
     })
   );
+  subFace.name = 'confucius_sub_plaque';
   subFace.position.set(0, 0.115, 0.545);
   fig.add(subFace);
 
@@ -2417,8 +2520,8 @@ function buildGranitePedestal(cfg, stoneMat, trimStoneMat) {
         map: backTex,
         roughness: 0.36,
         metalness: 0.08,
-        emissive: '#2b2214',
-        emissiveIntensity: 0.14,
+        emissive: '#4a3820',
+        emissiveIntensity: 0.30,
       })
     );
     backPlane.rotation.y = Math.PI;
@@ -2499,6 +2602,17 @@ function buildGranitePedestal(cfg, stoneMat, trimStoneMat) {
   return { pedGroup, topY };
 }
 
+// Batch 8 Part B 人物铜像 GLB 映射（模型原点 = 基座顶面 topY 局部坐标）
+const STATUE_FIGURE_GLB_KEYS = {
+  孙蔚民先生雕像: 'statue_sun_weimin',
+  任中敏先生塑像: 'statue_ren_zhongmin',
+  成克坚雕像: 'statue_cheng_kejian',
+  张謇雕塑: 'statue_zhang_jian',
+  冯焕文雕像: 'statue_feng_huanwen',
+  方定一雕像: 'statue_fang_dingyi',
+  孔子铜像: 'statue_confucius',
+};
+
 export function buildStatueMesh(item) {
   const cfg = STATUE_PROFILES[item.名称];
   const stGroup = new THREE.Group();
@@ -2560,6 +2674,14 @@ export function buildStatueMesh(item) {
   built.figure.position.y = topY;
   stGroup.add(built.figure);
 
+  const figureKey = STATUE_FIGURE_GLB_KEYS[item.名称];
+  if (figureKey) {
+    const keepChildren = [];
+    const subFace = built.figure.getObjectByName('confucius_sub_plaque');
+    if (subFace) keepChildren.push(subFace);
+    attachBlenderFigureOnPedestal(stGroup, figureKey, topY, { proceduralFig: built.figure, keepChildren });
+  }
+
   const totalLocalH = topY + built.height;
   const hitProxy = new THREE.Mesh(
     new THREE.BoxGeometry(2.6, totalLocalH, 2.4),
@@ -2576,6 +2698,7 @@ export function buildCauldronMesh(item) {
   const [cx, cz] = item.位置;
   const cGroup = new THREE.Group();
   cGroup.position.set(cx, 0.1, cz);
+  const procBody = new THREE.Group();
 
   const blackGranite = makeMat('granite', 'black', { roughness: 0.28 });
   const bronzeMat = makeMat('bronze', 'olive', { roughness: 0.42, metalness: 0.26 });
@@ -2599,12 +2722,12 @@ export function buildCauldronMesh(item) {
   slab.position.y = 0.12;
   slab.receiveShadow = true;
   slab.castShadow = true;
-  cGroup.add(slab);
+  procBody.add(slab);
 
   // 台面中央铭文铜牌
   const centerPlaque = new THREE.Mesh(new THREE.BoxGeometry(0.95, 0.06, 0.55), flangeMat);
   centerPlaque.position.set(0, 0.26, 0);
-  cGroup.add(centerPlaque);
+  procBody.add(centerPlaque);
 
   // 4 条圆柱形带箍兽面纹铜足
   const legPos = [
@@ -2624,26 +2747,26 @@ export function buildCauldronMesh(item) {
     const band = new THREE.Mesh(new THREE.TorusGeometry(0.185, 0.025, 6, 14), flangeMat);
     band.rotation.x = Math.PI / 2;
     band.position.set(lx, 0.80, lz);
-    cGroup.add(footPad, shaft, kneeMask, band);
+    procBody.add(footPad, shaft, kneeMask, band);
   }
 
   // 方鼎腹部（上宽下微收梯形方槽）+ 四面饕餮浮雕壁板
   const belly = new THREE.Mesh(new THREE.BoxGeometry(2.35, 1.18, 1.62), bronzeMat);
   belly.position.y = 2.02;
   belly.castShadow = true;
-  cGroup.add(belly);
+  procBody.add(belly);
 
   for (const sz of [-1, 1]) {
     const panel = new THREE.Mesh(new THREE.PlaneGeometry(2.02, 0.96), reliefMat);
     panel.position.set(0, 2.02, sz * 0.816);
     if (sz < 0) panel.rotation.y = Math.PI;
-    cGroup.add(panel);
+    procBody.add(panel);
   }
   for (const sx of [-1, 1]) {
     const panel = new THREE.Mesh(new THREE.PlaneGeometry(1.36, 0.96), reliefMat);
     panel.position.set(sx * 1.182, 2.02, 0);
     panel.rotation.y = sx > 0 ? Math.PI / 2 : -Math.PI / 2;
-    cGroup.add(panel);
+    procBody.add(panel);
   }
 
   // 四角与四面正中扉棱（凸起铜脊）
@@ -2651,16 +2774,16 @@ export function buildCauldronMesh(item) {
     for (const sz of [-1, 1]) {
       const cornerFlange = new THREE.Mesh(new THREE.BoxGeometry(0.12, 1.24, 0.12), flangeMat);
       cornerFlange.position.set(sx * 1.18, 2.02, sz * 0.81);
-      cGroup.add(cornerFlange);
+      procBody.add(cornerFlange);
     }
     const midFlangeX = new THREE.Mesh(new THREE.BoxGeometry(0.10, 1.20, 0.08), flangeMat);
     midFlangeX.position.set(sx * 1.20, 2.02, 0);
-    cGroup.add(midFlangeX);
+    procBody.add(midFlangeX);
   }
   for (const sz of [-1, 1]) {
     const midFlangeZ = new THREE.Mesh(new THREE.BoxGeometry(0.10, 1.20, 0.08), flangeMat);
     midFlangeZ.position.set(0, 2.02, sz * 0.83);
-    cGroup.add(midFlangeZ);
+    procBody.add(midFlangeZ);
   }
 
   // 外折方口沿 + 内膛阴影底
@@ -2673,7 +2796,7 @@ export function buildCauldronMesh(item) {
   );
   innerHole.rotation.x = -Math.PI / 2;
   innerHole.position.y = 2.735;
-  cGroup.add(lip, innerHole);
+  procBody.add(lip, innerHole);
 
   // 左右两侧直立双耳（立耳 U 形拱环）
   for (const sx of [-1, 1]) {
@@ -2686,7 +2809,7 @@ export function buildCauldronMesh(item) {
     ]);
     const ear = new THREE.Mesh(new THREE.TubeGeometry(archCurve, 16, 0.095, 8, false), flangeMat);
     ear.castShadow = true;
-    cGroup.add(ear);
+    procBody.add(ear);
   }
 
   const hitProxy = new THREE.Mesh(
@@ -2695,6 +2818,19 @@ export function buildCauldronMesh(item) {
   );
   hitProxy.position.y = 1.8;
   cGroup.add(hitProxy);
+  attachBlenderStatueOrKeepProcedural(cGroup, procBody, 'cauldron', (glbRoot) => {
+    // 校准 Blender 线性 Base Color 带来的偏亮灰：还原暗青铜鼎身与暖古铜扉棱（metalness 保持 <=0.28）
+    tintGlbMaterials(glbRoot, (m) => {
+      m.metalness = Math.min(0.26, m.metalness ?? 0.26);
+      if (m.name === 'shared_bronze') {
+        if (m.color) m.color.set('#b29674');
+      } else if (m.name === 'bronze_flange') {
+        if (m.color) m.color.set('#6e5638');
+      } else if (m.name === 'dark_granite_polished') {
+        if (m.color) m.color.set('#2e3034');
+      }
+    });
+  });
 
   return { group: cGroup, pickMesh: hitProxy, topY: 4.4, frontYaw: 0 };
 }
@@ -2768,16 +2904,16 @@ export function buildMottoStoneMesh(item) {
   rockGeo.scale(2.85, 1.62, 1.38);
   rockGeo.computeVertexNormals();
   const stoneMat = makeMat('granite', 'beige', { roughness: 0.86, metalness: 0.04 });
+  const procBody = new THREE.Group();
   const boulder = new THREE.Mesh(rockGeo, stoneMat);
   boulder.position.y = 0.72;
   boulder.castShadow = true;
   boulder.receiveShadow = true;
-  mGroup.add(boulder);
-
-  // 金字《立自苦堅》石刻面板（保持金字，右起读）
+  procBody.add(boulder);
+  // 金字《立自苦堅》石刻面板（保持金字，右起读；深色刻槽描边由 textures.js motto_stone 样式提供）
   const mottoTex = getStatuePlaqueTexture({ title: '立 自 苦 堅', style: 'motto_stone' });
   const mottoPlane = new THREE.Mesh(
-    new THREE.PlaneGeometry(3.65, 1.25),
+    new THREE.PlaneGeometry(3.10, 1.16, 28, 10),
     new THREE.MeshStandardMaterial({
       map: mottoTex,
       transparent: true,
@@ -2789,9 +2925,46 @@ export function buildMottoStoneMesh(item) {
       polygonOffsetFactor: -2,
     })
   );
-  mottoPlane.position.set(0, 1.24, 1.08);
+  mottoPlane.position.set(0, 1.24, 1.11);
   mottoPlane.rotation.x = -0.18;
   mGroup.add(mottoPlane);
+
+  // 字牌逐顶点射线投影到 GLB 校训石曲面上（留 1.4cm 浮雕余量），并校准暖米黄花岗岩本色；
+  // 无 GLB 时程序化巨石与原平面保持不动，完整回退。
+  const fitMottoPlaneToRock = (rockRoot) => {
+    if (!rockRoot || !mGroup.parent) return;
+    mGroup.updateMatrixWorld(true);
+    rockRoot.updateMatrixWorld(true);
+    mottoPlane.updateMatrixWorld(true);
+    const ray = new THREE.Raycaster();
+    const posAttr = mottoPlane.geometry.attributes.position;
+    const invPlane = new THREE.Matrix4().copy(mottoPlane.matrix).invert();
+    const worldQ = new THREE.Quaternion();
+    mGroup.getWorldQuaternion(worldQ);
+    const dirW = new THREE.Vector3(0, 0, -1).applyQuaternion(worldQ).normalize();
+    for (let i = 0; i < posAttr.count; i += 1) {
+      const localP = new THREE.Vector3(posAttr.getX(i), posAttr.getY(i), posAttr.getZ(i)).applyMatrix4(mottoPlane.matrixWorld);
+      const rayOrigin = localP.clone().addScaledVector(dirW, -3.0);
+      ray.set(rayOrigin, dirW);
+      const hits = ray.intersectObject(rockRoot, true);
+      if (hits.length) {
+        const hp = mGroup.worldToLocal(hits[0].point.clone());
+        const lp = hp.applyMatrix4(invPlane);
+        posAttr.setXYZ(i, lp.x, lp.y, lp.z + 0.014);
+      }
+    }
+    posAttr.needsUpdate = true;
+    mottoPlane.geometry.computeVertexNormals();
+    mottoPlane.geometry.computeBoundingSphere();
+  };
+
+  attachBlenderStatueOrKeepProcedural(mGroup, procBody, 'motto_stone', (glbRoot) => {
+    tintGlbMaterials(glbRoot, (m) => {
+      if (m.name === 'beige_granite_rock' && m.color) m.color.set('#b5a389');
+      m.metalness = Math.min(0.06, m.metalness ?? 0.02);
+    });
+    fitMottoPlaneToRock(glbRoot);
+  });
 
   const hitProxy = new THREE.Mesh(
     new THREE.CylinderGeometry(4.8, 4.8, 3.0, 16),
@@ -2871,6 +3044,7 @@ export function buildAbstractSculptureMesh(item) {
   const group = new THREE.Group();
   group.position.set(sx, 0.08, sz);
   group.rotation.y = 0.55; // 面向南门林荫中轴与东南俯视视角
+  const procBody = new THREE.Group();
 
   const concreteMat = new THREE.MeshStandardMaterial({ color: '#c4c8c6', roughness: 0.88 });
   const curbMat = makeMat('granite', 'gray', { roughness: 0.72 });
@@ -2924,11 +3098,11 @@ export function buildAbstractSculptureMesh(item) {
   plinth.position.y = 0.52;
   plinth.castShadow = true;
   plinth.receiveShadow = true;
-  group.add(plinth);
+  procBody.add(plinth);
 
   // 主体银白拉丝不锈钢抽象造型：主立内肋弯成顶部左钩新月 + 并行右肋收尖 + 左侧副弧刃 + 底座飘尾 + 双斜交椭圆环
   addSweptSteelBlade(
-    group,
+    procBody,
     [[0.14, 0.78, 0.0], [0.28, 2.35, 0.04], [0.36, 4.35, 0.06], [0.16, 5.95, 0.02], [-0.45, 6.55, -0.02], [-1.18, 6.18, -0.04]],
     0.26,
     0.045,
@@ -2936,7 +3110,7 @@ export function buildAbstractSculptureMesh(item) {
     steelMat
   );
   addSweptSteelBlade(
-    group,
+    procBody,
     [[0.36, 0.78, -0.04], [0.54, 2.45, -0.04], [0.64, 4.15, 0.0], [0.58, 5.45, 0.02]],
     0.22,
     0.035,
@@ -2944,7 +3118,7 @@ export function buildAbstractSculptureMesh(item) {
     steelMat
   );
   addSweptSteelBlade(
-    group,
+    procBody,
     [[-0.18, 0.78, 0.02], [-0.52, 1.85, 0.08], [-0.98, 2.95, 0.06], [-1.36, 4.08, 0.02]],
     0.20,
     0.03,
@@ -2952,7 +3126,7 @@ export function buildAbstractSculptureMesh(item) {
     steelMat
   );
   addSweptSteelBlade(
-    group,
+    procBody,
     [[0.02, 0.92, 0.14], [-0.45, 1.15, 0.24], [-1.02, 1.62, 0.18]],
     0.15,
     0.03,
@@ -2972,7 +3146,7 @@ export function buildAbstractSculptureMesh(item) {
   ring2.position.set(-0.04, 2.42, 0.0);
   ring2.rotation.set(-0.18, -0.32, -0.48);
   ring2.castShadow = true;
-  group.add(ring1, ring2);
+  procBody.add(ring1, ring2);
 
   const hitProxy = new THREE.Mesh(
     new THREE.CylinderGeometry(4.4, 4.4, 7.2, 14),
@@ -2980,6 +3154,7 @@ export function buildAbstractSculptureMesh(item) {
   );
   hitProxy.position.y = 3.6;
   group.add(hitProxy);
+  attachBlenderStatueOrKeepProcedural(group, procBody, 'abstract_sculpture');
 
   return { group, pickMesh: hitProxy, topY: 7.4, frontYaw: 0.55 };
 }
@@ -3037,6 +3212,7 @@ export function buildEternalSongMesh(item) {
   }
 
   // 双阶深灰磨光花岗岩底座 + 铭牌面
+  const procBody = new THREE.Group();
   const tier1 = new THREE.Mesh(new THREE.BoxGeometry(2.35, 0.52, 2.05), darkGraniteMat);
   tier1.position.y = 0.70;
   tier1.castShadow = true;
@@ -3051,11 +3227,12 @@ export function buildEternalSongMesh(item) {
     new THREE.MeshStandardMaterial({ map: plaqueTex, roughness: 0.34, metalness: 0.16, polygonOffset: true, polygonOffsetFactor: -2 })
   );
   plaque.position.set(0, 1.46, 0.67);
-  group.add(tier1, tier2, plaque);
+  procBody.add(tier1, tier2);
+  group.add(plaque);
 
   // 拉丝不锈钢双弧流线丝带（托举金球与四角金星）
   addSweptSteelBlade(
-    group,
+    procBody,
     [[-0.36, 1.96, 0.08], [-0.78, 2.75, 0.22], [-0.88, 3.68, 0.14], [-0.46, 4.52, -0.06], [0.18, 4.92, -0.10]],
     0.18,
     0.045,
@@ -3063,7 +3240,7 @@ export function buildEternalSongMesh(item) {
     steelMat
   );
   addSweptSteelBlade(
-    group,
+    procBody,
     [[0.38, 1.96, -0.06], [0.84, 2.68, -0.18], [0.96, 3.55, -0.10], [0.62, 4.38, 0.08], [-0.08, 4.86, 0.06]],
     0.18,
     0.045,
@@ -3071,7 +3248,7 @@ export function buildEternalSongMesh(item) {
     steelMat
   );
   addSweptSteelBlade(
-    group,
+    procBody,
     [[0.0, 1.98, 0.12], [-0.28, 2.65, -0.12], [0.30, 3.35, 0.16], [0.02, 4.02, -0.04]],
     0.12,
     0.035,
@@ -3083,7 +3260,7 @@ export function buildEternalSongMesh(item) {
   const orb = new THREE.Mesh(new THREE.SphereGeometry(0.46, 20, 16), goldMat);
   orb.position.set(0, 3.46, 0.02);
   orb.castShadow = true;
-  group.add(orb);
+  procBody.add(orb);
 
   const starGrp = new THREE.Group();
   starGrp.position.set(0, 4.46, 0.02);
@@ -3097,7 +3274,7 @@ export function buildEternalSongMesh(item) {
   }
   const starCore = new THREE.Mesh(new THREE.OctahedronGeometry(0.16, 0), goldMat);
   starGrp.add(starCore);
-  group.add(starGrp);
+  procBody.add(starGrp);
 
   const hitProxy = new THREE.Mesh(
     new THREE.CylinderGeometry(3.2, 3.2, 5.4, 14),
@@ -3105,6 +3282,11 @@ export function buildEternalSongMesh(item) {
   );
   hitProxy.position.y = 2.6;
   group.add(hitProxy);
+  attachBlenderStatueOrKeepProcedural(group, procBody, 'eternal_song', (glbRoot) => {
+    tintGlbMaterials(glbRoot, (m) => {
+      if (m.name === 'dark_granite_polished' && m.color) m.color.set('#2f3237');
+    });
+  });
 
   return { group, pickMesh: hitProxy, topY: 5.6, frontYaw: 0.0 };
 }
@@ -3128,6 +3310,7 @@ export function buildYzjCalligraphySculptureMesh(item) {
     emissiveIntensity: 0.32,
   });
 
+  const procBody = new THREE.Group();
   // 浅灰条石草坪承台与紧贴底座的薄倒角基石（加宽遮净周边草地微凸，错开高度防与选中光环共面）
   const apron = new THREE.Mesh(new THREE.BoxGeometry(3.2, 0.12, 2.8), apronMat);
   apron.position.y = 0.06;
@@ -3136,7 +3319,8 @@ export function buildYzjCalligraphySculptureMesh(item) {
   subBase.position.y = 0.18;
   subBase.castShadow = true;
   subBase.receiveShadow = true;
-  group.add(apron, subBase);
+  group.add(apron);
+  procBody.add(subBase);
 
   // 黑色抛光花岗岩方墩基座（1.14×0.78×1.14）+ 正面淡金捐赠铭文
   const plinth = new THREE.Mesh(new THREE.BoxGeometry(1.14, 0.78, 1.14), darkGraniteMat);
@@ -3157,7 +3341,8 @@ export function buildYzjCalligraphySculptureMesh(item) {
     })
   );
   plaque.position.set(0, 0.65, 0.576);
-  group.add(plinth, plaque);
+  procBody.add(plinth);
+  group.add(plaque);
 
   // 雕塑本体 4 段拓扑（基座顶 y=1.03，本体高约 1.98m，总高约 3.01m，尺寸估算）
   // 1) 底层倾斜扁带椭圆环座
@@ -3166,11 +3351,11 @@ export function buildYzjCalligraphySculptureMesh(item) {
   baseRing.position.set(0.0, 1.18, 0.0);
   baseRing.rotation.set(0.18, 0.15, -0.22);
   baseRing.castShadow = true;
-  group.add(baseRing);
+  procBody.add(baseRing);
 
   // 2) 中段扭转莫比乌斯草书回环 + 向右横扫
   addSweptSteelBlade(
-    group,
+    procBody,
     [
       [-0.24, 1.10, -0.08],
       [-0.44, 1.60, 0.16],
@@ -3189,12 +3374,12 @@ export function buildYzjCalligraphySculptureMesh(item) {
     const pillar = new THREE.Mesh(new THREE.CapsuleGeometry(0.044, 0.40, 8, 12), bronzeRibbonMat);
     pillar.position.set(px, 1.88, 0.0);
     pillar.castShadow = true;
-    group.add(pillar);
+    procBody.add(pillar);
   }
 
   // 4) 高耸飞扬大弯钩/镰刀笔划 + 圆滑收笔端盖
   addSweptSteelBlade(
-    group,
+    procBody,
     [
       [0.46, 1.68, -0.02],
       [0.58, 2.14, 0.02],
@@ -3211,7 +3396,7 @@ export function buildYzjCalligraphySculptureMesh(item) {
   brushTip.scale.set(1.2, 0.9, 0.65);
   brushTip.position.set(-0.46, 2.86, -0.02);
   brushTip.castShadow = true;
-  group.add(brushTip);
+  procBody.add(brushTip);
 
   const hitProxy = new THREE.Mesh(
     new THREE.CylinderGeometry(1.6, 1.6, 3.2, 12),
@@ -3219,6 +3404,17 @@ export function buildYzjCalligraphySculptureMesh(item) {
   );
   hitProxy.position.y = 1.6;
   group.add(hitProxy);
+  attachBlenderStatueOrKeepProcedural(group, procBody, 'yzj_calligraphy', (glbRoot) => {
+    tintGlbMaterials(glbRoot, (m) => {
+      m.metalness = Math.min(0.26, m.metalness ?? 0.26);
+      if (m.name === 'antique_bronze_ribbon') {
+        if (m.color) m.color.set('#6d4f30');
+        m.roughness = 0.42;
+      } else if (m.name === 'dark_granite_polished') {
+        if (m.color) m.color.set('#2d2f33');
+      }
+    });
+  });
 
   return { group, pickMesh: hitProxy, topY: 3.1, frontYaw };
 }
@@ -3274,6 +3470,7 @@ export function buildJynMarxEngelsStatueMesh(item) {
 
   // 精细匀质青铜群像（颈部/翻领衔接，圆润雕琢须发，关节连贯持书持卷）
   const baseTop = 1.94;
+  const meBronzeStartCount = group.children.length;
   // 左侧：坐姿马克思
   const chairBase = new THREE.Mesh(new THREE.BoxGeometry(0.98, 0.66, 0.78), bronzeMat);
   chairBase.position.set(-0.76, baseTop + 0.33, -0.10);
@@ -3385,6 +3582,8 @@ export function buildJynMarxEngelsStatueMesh(item) {
   eBeardLow.position.set(0.76, baseTop + 2.16, 0.11);
   group.add(eCoatLower, eChest, eShoulders, eCollar, eNeck, eScroll, eHead, eHair, eBeardTop, eBeardLow);
   group.traverse((obj) => { if (obj.isMesh && obj.material === bronzeMat) obj.castShadow = true; });
+  const meBronzeNodes = group.children.slice(meBronzeStartCount);
+  attachBlenderFigureOnPedestal(group, 'statue_marx_engels', baseTop, { hiddenNodes: meBronzeNodes });
 
   // 后方镂空混凝土紫藤花架（圆润细碎叶片簇 + 叠加圆球淡紫紫藤花穗，关闭柱底重黑方块阴影）
   for (const px of [-3.6, -1.2, 1.2, 3.6]) {

@@ -299,18 +299,19 @@ export function getFacadeTextures(styleKey = 'academic') {
       }
     }
   } else {
-    // 抹灰/涂料墙面：细腻颗粒质感与微弱粗糙度斑驳
-    for (let i = 0; i < 620; i += 1) {
-      const x = (i * 97 + (i % 13) * 17) % W;
-      const y = (i * 53 + (i % 7) * 11) % H;
-      const w = 10 + (i % 18);
-      const h = 4 + (i % 7);
-      ctx.fillStyle = i % 2 === 0 ? 'rgba(255,255,255,0.055)' : 'rgba(54,48,40,0.045)';
+    // 抹灰/涂料墙面：随机均匀微颗粒肌理（替代线性同余斜纹，杜绝近景斜向锯齿法线伪影）
+    const plasterRand = makeSeededRand(20261230 + styleKey.length * 131);
+    for (let i = 0; i < 680; i += 1) {
+      const x = Math.floor(plasterRand() * W);
+      const y = Math.floor(plasterRand() * H);
+      const w = 4 + Math.floor(plasterRand() * 14);
+      const h = 3 + Math.floor(plasterRand() * 8);
+      ctx.fillStyle = plasterRand() > 0.5 ? 'rgba(255,255,255,0.032)' : 'rgba(54,48,40,0.028)';
       ctx.fillRect(x, y, w, h);
-      const bv = i % 2 === 0 ? 156 : 138;
+      const bv = 144 + Math.floor(plasterRand() * 8);
       bctx.fillStyle = `rgb(${bv},${bv},${bv})`;
-      bctx.fillRect(x, y, w * 0.6, h * 0.6);
-      const rv = i % 3 === 0 ? 236 : 216;
+      bctx.fillRect(x, y, w * 0.5, h * 0.5);
+      const rv = 216 + Math.floor(plasterRand() * 24);
       rctx.fillStyle = `rgb(${rv},${rv},${rv})`;
       rctx.fillRect(x, y, w, h);
     }
@@ -3203,10 +3204,16 @@ export function getStatuePlaqueTexture({
   } else if (style === 'motto_stone') {
     // 校训石横刻金字：立 自 苦 堅（右起传统横排）
     ctx.font = 'bold 92px "KaiTi", "STKaiti", "FangSong", serif';
-    ctx.shadowColor = 'rgba(54, 38, 12, 0.55)';
-    ctx.shadowBlur = 5;
+    ctx.shadowColor = 'rgba(54, 38, 12, 0.65)';
+    ctx.shadowBlur = 4;
     ctx.shadowOffsetY = 3;
-    ctx.fillStyle = '#f3cf6b';
+    // 浅色景石上用深色刻槽描边托住暖金填色，避免金字在白亮石面上发飘看不清
+    ctx.strokeStyle = '#3d2910';
+    ctx.lineWidth = 6;
+    ctx.lineJoin = 'round';
+    ctx.strokeText(title || '立 自 苦 堅', canvas.width / 2, canvas.height * 0.5, 450);
+    ctx.shadowColor = 'transparent';
+    ctx.fillStyle = '#e2ab36';
     ctx.fillText(title || '立 自 苦 堅', canvas.width / 2, canvas.height * 0.5, 450);
   } else if (style === 'stele_gray') {
     // 半塘竖刻红字石碑
@@ -3291,6 +3298,7 @@ export function getRoofPBRMaps() {
   if (textureCache.has('roofPbr')) return textureCache.get('roofPbr');
   const res = {
     bumpMap: loadStaticPbrTexture('./assets/textures/roof_bump.webp', { repeatX: 4, repeatY: 4, srgb: false }),
+    normalMap: loadStaticPbrTexture('./assets/textures/pbr/roof_clay_nor.webp', { repeatX: 4, repeatY: 4, srgb: false }),
     roughnessMap: loadStaticPbrTexture('./assets/textures/roof_rough.webp', { repeatX: 4, repeatY: 4, srgb: false }),
   };
   textureCache.set('roofPbr', res);
@@ -3330,6 +3338,7 @@ export function getPlazaPBRMaps() {
   if (textureCache.has('plazaPbr')) return textureCache.get('plazaPbr');
   const res = {
     bumpMap: loadStaticPbrTexture('./assets/textures/plaza_bump.webp', { repeatX: 1, repeatY: 1, srgb: false }),
+    normalMap: loadStaticPbrTexture('./assets/textures/pbr/paving_nor.webp', { repeatX: 1, repeatY: 1, srgb: false }),
     roughnessMap: loadStaticPbrTexture('./assets/textures/plaza_rough.webp', { repeatX: 1, repeatY: 1, srgb: false }),
   };
   textureCache.set('plazaPbr', res);

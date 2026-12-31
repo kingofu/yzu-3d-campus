@@ -5,6 +5,7 @@
 // - 返回对象与旧 ebikes.js buildEBikeModel 完全兼容（root/bodyGroup/steerPivot/前后轮/脚撑/骑手/大灯/光锥/尾灯/提示灯/拾取盒/label）。
 import * as THREE from 'three';
 import { mergeGeometries } from '../vendor/utils/BufferGeometryUtils.js';
+import { getCachedBlenderModelSync } from './blender-models.js';
 
 export const SCOOTER_PALETTES = {
   mint: { body: '#7cc9b3', trim: '#eef5f2', seat: '#3f3a36', helmet: '#eef7f4', shirt: '#4f869c', label: '薄荷绿' },
@@ -75,6 +76,52 @@ const sharedScooterBakedMat = new THREE.MeshStandardMaterial({
 });
 sharedScooterBakedMat.userData.shared = true;
 
+function toNormalizedBakedGeo(srcGeo, matrix, color, start = 0, count = Infinity) {
+  const posAttr = srcGeo.attributes.position;
+  if (!posAttr) return null;
+  const nrmAttr = srcGeo.attributes.normal;
+  const idxAttr = srcGeo.index;
+  const total = idxAttr ? idxAttr.count : posAttr.count;
+  const s = Math.max(0, start | 0);
+  const e = count === Infinity ? total : Math.min(total, s + (count | 0));
+  const vCount = Math.floor((e - s) / 3) * 3;
+  if (vCount <= 0) return null;
+
+  const positions = new Float32Array(vCount * 3);
+  const normals = new Float32Array(vCount * 3);
+  const colors = new Float32Array(vCount * 4);
+  const indices = new Uint32Array(vCount);
+  const normalMat = new THREE.Matrix3().getNormalMatrix(matrix);
+  const v = new THREE.Vector3();
+  const n = new THREE.Vector3();
+
+  for (let i = 0; i < vCount; i += 1) {
+    const si = idxAttr ? idxAttr.getX(s + i) : s + i;
+    v.fromBufferAttribute(posAttr, si).applyMatrix4(matrix);
+    positions[i * 3] = v.x;
+    positions[i * 3 + 1] = v.y;
+    positions[i * 3 + 2] = v.z;
+    if (nrmAttr) n.fromBufferAttribute(nrmAttr, si).applyMatrix3(normalMat).normalize();
+    else n.set(0, 1, 0);
+    normals[i * 3] = n.x;
+    normals[i * 3 + 1] = n.y;
+    normals[i * 3 + 2] = n.z;
+    colors[i * 4] = color.r;
+    colors[i * 4 + 1] = color.g;
+    colors[i * 4 + 2] = color.b;
+    colors[i * 4 + 3] = 1;
+    indices[i] = i;
+  }
+
+  const out = new THREE.BufferGeometry();
+  out.setAttribute('position', new THREE.BufferAttribute(positions, 3));
+  out.setAttribute('normal', new THREE.BufferAttribute(normals, 3));
+  out.setAttribute('color', new THREE.BufferAttribute(colors, 4));
+  out.setIndex(new THREE.BufferAttribute(indices, 1));
+  if (!nrmAttr) out.computeVertexNormals();
+  return out;
+}
+
 function mergeScooterStaticChildren(container, excludeObjs, keepMats) {
   container.updateMatrixWorld(true);
   const invRoot = new THREE.Matrix4().copy(container.matrixWorld).invert();
@@ -84,32 +131,20 @@ function mergeScooterStaticChildren(container, excludeObjs, keepMats) {
   const col = new THREE.Color();
   const walk = (obj) => {
     if (excludeObjs.has(obj)) return;
+    if (obj.isMesh && Array.isArray(obj.material)) {
+      // 多材质 Blender 壳体不烘焙，保留各槽位材质与大灯自发光
+      for (const ch of obj.children) walk(ch);
+      return;
+    }
     if (obj.isMesh && !obj.userData.noBake && !keepMats.has(obj.material)) {
       rel.multiplyMatrices(invRoot, obj.matrixWorld);
-      const g = obj.geometry.clone();
-      g.applyMatrix4(rel);
-      for (const k of Object.keys(g.attributes)) {
-        if (k !== 'position' && k !== 'normal') g.deleteAttribute(k);
-      }
-      if (!g.attributes.normal) g.computeVertexNormals();
       if (obj.material?.color) col.copy(obj.material.color);
       else col.set('#888888');
-      const n = g.attributes.position.count;
-      const colors = new Float32Array(n * 4);
-      for (let i = 0; i < n; i += 1) {
-        colors[i * 4] = col.r;
-        colors[i * 4 + 1] = col.g;
-        colors[i * 4 + 2] = col.b;
-        colors[i * 4 + 3] = 1;
+      const g = toNormalizedBakedGeo(obj.geometry, rel, col);
+      if (g) {
+        parts.push(g);
+        toRemove.push(obj);
       }
-      g.setAttribute('color', new THREE.BufferAttribute(colors, 4));
-      if (!g.index) {
-        const idx = new Uint32Array(n);
-        for (let i = 0; i < n; i += 1) idx[i] = i;
-        g.setIndex(new THREE.BufferAttribute(idx, 1));
-      }
-      parts.push(g);
-      toRemove.push(obj);
       return;
     }
     for (const ch of obj.children) walk(ch);
@@ -125,12 +160,42 @@ function mergeScooterStaticChildren(container, excludeObjs, keepMats) {
   merged.computeBoundingSphere();
   for (const m of toRemove) {
     if (m.parent) m.parent.remove(m);
-    m.geometry?.dispose?.();
+    if (!m.geometry?.userData?.shared) m.geometry?.dispose?.();
   }
   const baked = new THREE.Mesh(merged, sharedScooterBakedMat);
   baked.castShadow = true;
   baked.receiveShadow = true;
   container.add(baked);
+}
+
+// 将 Blender 壳体网格上的槽位材质名重绑到当前车辆配色材质，并统一投影标记
+function rebindScooterSlotMaterials(root, matMap) {
+  root?.traverse?.((obj) => {
+    if (!obj.isMesh) return;
+    obj.castShadow = true;
+    obj.receiveShadow = true;
+    const isArray = Array.isArray(obj.material);
+    const mats = isArray ? obj.material : [obj.material];
+    const mapped = mats.map((mat) => {
+      if (!mat) return mat;
+      const key = (mat.name || '').toLowerCase().replace(/\.\d+$/, '');
+      return matMap[key] || mat;
+    });
+    obj.material = isArray ? mapped : mapped[0];
+  });
+}
+
+function findBlenderPart(root, name) {
+  if (!root) return null;
+  const direct = root.getObjectByName(name);
+  if (direct) return direct;
+  const target = name.toLowerCase();
+  let found = null;
+  root.traverse((obj) => {
+    if (found || !obj.name) return;
+    if (obj.name.toLowerCase().replace(/\.\d+$/, '') === target) found = obj;
+  });
+  return found;
 }
 
 // 构建一辆电瓶车（估算：车长约 1.72–1.78m、车宽含后视镜约 0.62m、车把高约 1.06m，前向 -Z）
@@ -212,6 +277,50 @@ export function buildScooterModel(lookOrVariant = 'mint', withRider = false, { b
   let beaconRedMat = null;
   let beaconBlueMat = null;
 
+  let usedBlenderShell = false;
+  const blenderTpl = getCachedBlenderModelSync('scooters', style);
+  if (blenderTpl && blenderTpl.group) {
+    const matMap = {
+      slot_paint: paintMat,
+      slot_trim: trimMat,
+      slot_seat: seatMat,
+      slot_dark_metal: darkMetalMat,
+      slot_chrome: chromeMat,
+      slot_basket: basketMat,
+      slot_headlight: headlightMat,
+    };
+    const tplRoot = blenderTpl.group;
+    rebindScooterSlotMaterials(tplRoot, matMap);
+    const bodyShell = findBlenderPart(tplRoot, 'body_shell');
+    const steerShell = findBlenderPart(tplRoot, 'steer_shell');
+    const basketOpt = findBlenderPart(tplRoot, 'basket_opt');
+    if (bodyShell && steerShell) {
+      bodyGroup.add(bodyShell);
+      steerPivot.add(steerShell);
+      if (basketOpt) {
+        if (!isSec) steerPivot.add(basketOpt);
+        else basketOpt.visible = false;
+      }
+      if (isSec) {
+        const tailBox = new THREE.Mesh(new THREE.BoxGeometry(0.32, 0.24, 0.26), trimMat);
+        tailBox.position.set(0, 0.72, 0.70);
+        tailBox.castShadow = true;
+        addTube(bodyGroup, 0, 0.84, 0.76, 0, 1.13, 0.76, 0.02, darkMetalMat);
+        const beaconBar = new THREE.Mesh(new THREE.BoxGeometry(0.18, 0.024, 0.026), chromeMat);
+        beaconBar.position.set(0, 1.13, 0.76);
+        beaconRedMat = new THREE.MeshStandardMaterial({ color: '#ff3030', emissive: '#ff1f1f', emissiveIntensity: 0.4, roughness: 0.2 });
+        beaconBlueMat = new THREE.MeshStandardMaterial({ color: '#2b7fff', emissive: '#1f70ff', emissiveIntensity: 0.4, roughness: 0.2 });
+        const bRed = new THREE.Mesh(new THREE.SphereGeometry(0.065, 8, 8), beaconRedMat);
+        bRed.position.set(-0.075, 1.175, 0.76);
+        const bBlue = new THREE.Mesh(new THREE.SphereGeometry(0.065, 8, 8), beaconBlueMat);
+        bBlue.position.set(0.075, 1.175, 0.76);
+        bodyGroup.add(tailBox, beaconBar, bRed, bBlue);
+      }
+      usedBlenderShell = true;
+    }
+  }
+
+  if (!usedBlenderShell) {
   if (style === 'turtle') {
     // ---------- 小龟王：圆润踏板 + 斜前护板 + 前车筐 ----------
     const deck = new THREE.Mesh(new THREE.BoxGeometry(0.36, 0.09, 0.62), darkMetalMat);
@@ -268,9 +377,9 @@ export function buildScooterModel(lookOrVariant = 'mint', withRider = false, { b
       beaconRedMat = new THREE.MeshStandardMaterial({ color: '#ff3030', emissive: '#ff1f1f', emissiveIntensity: 0.4, roughness: 0.2 });
       beaconBlueMat = new THREE.MeshStandardMaterial({ color: '#2b7fff', emissive: '#1f70ff', emissiveIntensity: 0.4, roughness: 0.2 });
       const bRed = new THREE.Mesh(new THREE.SphereGeometry(0.065, 8, 8), beaconRedMat);
-      bRed.position.set(-0.075, 1.42, 0.76);
+      bRed.position.set(-0.075, 1.15, 0.76);
       const bBlue = new THREE.Mesh(new THREE.SphereGeometry(0.065, 8, 8), beaconBlueMat);
-      bBlue.position.set(0.075, 1.42, 0.76);
+      bBlue.position.set(0.075, 1.15, 0.76);
       bodyGroup.add(tailBox, bRed, bBlue);
     }
   } else if (style === 'classic') {
@@ -420,6 +529,7 @@ export function buildScooterModel(lookOrVariant = 'mint', withRider = false, { b
       steerPivot.add(basket, basketFrame);
     }
   }
+  }
 
   // 公共把手/后视镜 + 前大灯光锥（三造型共用，保证精细度一致）
   const bar = new THREE.Mesh(new THREE.CylinderGeometry(0.018, 0.018, 0.60, 8), darkMetalMat);
@@ -527,6 +637,45 @@ export function buildScooterModel(lookOrVariant = 'mint', withRider = false, { b
   };
 }
 
+// 按 geometry.groups 区间截取子几何（兼容索引与非索引网格），供多材质停放车烘焙
+function sliceScooterGeometryGroup(srcGeo, start, count) {
+  const g = srcGeo.clone();
+  if (g.index) {
+    const src = g.index.array;
+    const s = Math.max(0, start | 0);
+    const e = Math.min(src.length, s + count);
+    const out = new src.constructor(Math.max(0, e - s));
+    for (let i = 0; i < out.length; i += 1) out[i] = src[s + i];
+    g.setIndex(new THREE.BufferAttribute(out, 1));
+  } else {
+    const pos = g.attributes.position;
+    const nrm = g.attributes.normal;
+    const s = Math.max(0, start | 0);
+    const e = Math.min(pos.count, s + count);
+    const sub = new THREE.BufferGeometry();
+    const subPos = new Float32Array(Math.max(0, e - s) * 3);
+    for (let i = s; i < e; i += 1) {
+      subPos[(i - s) * 3] = pos.getX(i);
+      subPos[(i - s) * 3 + 1] = pos.getY(i);
+      subPos[(i - s) * 3 + 2] = pos.getZ(i);
+    }
+    sub.setAttribute('position', new THREE.BufferAttribute(subPos, 3));
+    if (nrm) {
+      const subNrm = new Float32Array(Math.max(0, e - s) * 3);
+      for (let i = s; i < e; i += 1) {
+        subNrm[(i - s) * 3] = nrm.getX(i);
+        subNrm[(i - s) * 3 + 1] = nrm.getY(i);
+        subNrm[(i - s) * 3 + 2] = nrm.getZ(i);
+      }
+      sub.setAttribute('normal', new THREE.BufferAttribute(subNrm, 3));
+    }
+    g.dispose();
+    return sub;
+  }
+  g.clearGroups();
+  return g;
+}
+
 // 把一辆停放态电瓶车烘焙为单几何顶点色网格（供 campus-assets 静态合批，零额外 draw call）
 const parkedCache = new Map();
 export function getParkedScooterGeometry(style, paletteId = 'mint') {
@@ -545,29 +694,21 @@ export function getParkedScooterGeometry(style, paletteId = 'mint') {
     let x = o;
     while (x) { if (!x.visible) { hidden = true; break; } x = x.parent; }
     if (hidden) return;
-    const g = o.geometry.clone();
-    g.applyMatrix4(o.matrixWorld);
-    for (const k of Object.keys(g.attributes)) {
-      if (k !== 'position' && k !== 'normal') g.deleteAttribute(k);
+    const mats = Array.isArray(o.material) ? o.material : [o.material];
+    const groups = Array.isArray(o.geometry.groups) && o.geometry.groups.length > 0
+      ? o.geometry.groups
+      : [null];
+    for (const grp of groups) {
+      const mat = grp ? (mats[grp.materialIndex] || mats[0]) : mats[0];
+      if (mat?.color) col.copy(mat.color); else col.set('#888888');
+      const g = grp
+        ? toNormalizedBakedGeo(o.geometry, o.matrixWorld, col, grp.start, grp.count)
+        : toNormalizedBakedGeo(o.geometry, o.matrixWorld, col);
+      if (g) parts.push(g);
     }
-    if (!g.attributes.normal) g.computeVertexNormals();
-    if (o.material?.color) col.copy(o.material.color); else col.set('#888888');
-    const n = g.attributes.position.count;
-    const colors = new Float32Array(n * 4);
-    for (let i = 0; i < n; i += 1) {
-      colors[i * 4] = col.r; colors[i * 4 + 1] = col.g; colors[i * 4 + 2] = col.b; colors[i * 4 + 3] = 1;
-    }
-    g.setAttribute('color', new THREE.BufferAttribute(colors, 4));
-    if (!g.index) {
-      const idx = new Uint32Array(n);
-      for (let i = 0; i < n; i += 1) idx[i] = i;
-      g.setIndex(new THREE.BufferAttribute(idx, 1));
-    }
-    parts.push(g);
   });
   const merged = parts.length === 1 ? parts[0] : mergeGeometries(parts, false);
   if (parts.length > 1) for (const g of parts) g.dispose();
-  merged.computeVertexNormals();
   merged.computeBoundingBox();
   merged.computeBoundingSphere();
   parkedCache.set(key, merged);

@@ -5,6 +5,7 @@
 // 4) 004行政楼（正东 +X 正对校训石与东门，王字 37 顶点平面 + 三联红顶门廊 + 湛蓝幕墙 + 酒红菱形校徽 + 揚州大學 + 三座 6F 镂空框廊红顶塔亭）
 // 5) 018体育馆（南 +Z 展翼深灰大悬挑主馆双大台阶 + 东 +X 114m 运动场双白塔阶梯看台、10 对竖窗与南塔竖挂金色“体 育 馆”）
 import * as THREE from 'three';
+import { getCachedBlenderModelSync } from './blender-models.js';
 import {
   getChineseLatticeTexture,
   getCrispTileRoofTexture,
@@ -39,6 +40,8 @@ import {
   buildBroadleafCanopyCardsGeo,
   buildShrubCardsGeo,
   getBarkMaterial,
+  getBlenderTreeFullTrunkSync,
+  getBlenderTreePartsSync,
   getHeroFoliageMaterial,
 } from './foliage-cards.js';
 
@@ -74,6 +77,21 @@ function makeTealGlassMat(tint = '#458a94', emissive = '#1c4249') {
 // - 正南镜像通高青绿幕墙 + 贴地 4 柱 3 跨粉褐花岗岩夹墩门廊（移除旧 2.5D 误描南凸报告厅与南翼小门厅）
 // - 东西 5F 连接翼为中空露天天井内院（深黑防水顶+成排空调制冷机组）；3F 报告厅/6F 角塔为单层红瓦裙顶+宽深灰平顶凹井
 export function buildHehuachiMainTowerComplex(bGroup, ring, mats, darkPortalMat, roofPbr, stoneBump) {
+  const blHero = getCachedBlenderModelSync('buildings', 'hehuachi_main_tower');
+  if (blHero?.group) {
+    const wrap = new THREE.Group();
+    wrap.position.set(188.0, 0, -106.0);
+    wrap.rotation.y = (1.8 * Math.PI) / 180;
+    bGroup.add(wrap);
+    blHero.group.userData.noMerge = true;
+    blHero.group.traverse((o) => { o.userData.noMerge = true; });
+    wrap.add(blHero.group);
+    const pickProxy = new THREE.Mesh(new THREE.BoxGeometry(144.0, 61.5, 62.0), new THREE.MeshBasicMaterial({ visible: false }));
+    pickProxy.position.set(0.5, 30.75, 1.0);
+    pickProxy.userData.noMerge = true;
+    wrap.add(pickProxy);
+    return { bodyMesh: pickProxy, highlightMeshes: [pickProxy] };
+  }
   const rusticatedPlinthMat = applyGroundContactAO(new THREE.MeshStandardMaterial({
     map: getSmoothPanelTexture('#7f8280', '#5e615f', { cols: 5, rows: 3 }),
     bumpMap: stoneBump,
@@ -763,6 +781,31 @@ export function buildHehuachiMainTowerComplex(bGroup, ring, mats, darkPortalMat,
 
 // 2) 荷花池 002逸夫图书馆（Round 2 精修：平滑米砂/玫瑰褐石材零波点零叠影 + 缩紧凑镂空冠架 + 矮平五红顶 + 东附楼护栏与菱形窗）
 export function buildHehuachiYifuLibrary(bGroup, ring, mats, darkPortalMat, roofPbr, stoneBump) {
+  const blHero = getCachedBlenderModelSync('buildings', 'hehuachi_yifu_library');
+  if (blHero?.group) {
+    const wrap = new THREE.Group();
+    wrap.position.set(291.0, 0, -211.9);
+    wrap.rotation.y = (2.0 * Math.PI) / 180;
+    bGroup.add(wrap);
+    blHero.group.userData.noMerge = true;
+    blHero.group.traverse((o) => { o.userData.noMerge = true; });
+    wrap.add(blHero.group);
+    const yifuSign = createSignMesh('逸 夫 图 书 馆', 'yifu_terracotta_gold', 10.6, 2.4, { transparent: false });
+    yifuSign.rotation.y = -Math.PI / 2;
+    yifuSign.position.set(-58.42, 14.3, 0.0);
+    yifuSign.userData.noMerge = true;
+    wrap.add(yifuSign);
+    const subLibSign = createSignMesh('扬州大学图书馆', 'gold_brown_plaque', 5.2, 0.92, { transparent: false });
+    subLibSign.rotation.y = -Math.PI / 2;
+    subLibSign.position.set(-55.72, 4.15, 0.0);
+    subLibSign.userData.noMerge = true;
+    wrap.add(subLibSign);
+    const pickProxy = new THREE.Mesh(new THREE.BoxGeometry(126.5, 30.0, 67.0), new THREE.MeshBasicMaterial({ visible: false }));
+    pickProxy.position.set(0.75, 15.0, 0.0);
+    pickProxy.userData.noMerge = true;
+    wrap.add(pickProxy);
+    return { bodyMesh: pickProxy, highlightMeshes: [pickProxy] };
+  }
   const redTileMat = applyRoofSnow(new THREE.MeshStandardMaterial({
     map: getCrispTileRoofTexture('#dc3230'),
     bumpMap: roofPbr.bumpMap,
@@ -1319,6 +1362,26 @@ export function buildHehuachiYifuLibrary(bGroup, ring, mats, darkPortalMat, roof
 
 // 3) 荷花池 001大学生活动中心（对照 DY1080_0057 & BV1q_0014_4K & BV1tq_0106：二阶错落 6F 端翼 + 截顶平凹井红顶 + 大礼堂深黑平顶 + LED 移入门廊内正中）
 export function buildHehuachiActivityCenter(bGroup, ring, mats, darkPortalMat, roofPbr, stoneBump) {
+  const blHero = getCachedBlenderModelSync('buildings', 'hehuachi_activity_center');
+  if (blHero?.group) {
+    const wrap = new THREE.Group();
+    wrap.position.set(94.6, 0, -202.3);
+    wrap.rotation.y = (3.0 * Math.PI) / 180;
+    bGroup.add(wrap);
+    blHero.group.userData.noMerge = true;
+    blHero.group.traverse((o) => { o.userData.noMerge = true; });
+    wrap.add(blHero.group);
+    const ledScreen = createSignMesh('扬州大学大学生活动中心', 'gate_led_scroll', 8.4, 1.15, { transparent: false });
+    ledScreen.rotation.y = Math.PI * 0.5;
+    ledScreen.position.set(20.32, 4.55, 0);
+    ledScreen.userData.noMerge = true;
+    wrap.add(ledScreen);
+    const pickProxy = new THREE.Mesh(new THREE.BoxGeometry(56.0, 24.0, 64.0), new THREE.MeshBasicMaterial({ visible: false }));
+    pickProxy.position.set(1.0, 12.0, 0.0);
+    pickProxy.userData.noMerge = true;
+    wrap.add(pickProxy);
+    return { bodyMesh: pickProxy, highlightMeshes: [pickProxy] };
+  }
   const redTileMat = makeBrickRedRoofMat(roofPbr, '#ba4938');
   const cleanFac = getFacadeTextures('modern_cream');
   const coolWhiteWall = applyGroundContactAO(new THREE.MeshStandardMaterial({
@@ -1545,6 +1608,79 @@ export function buildHehuachiActivityCenter(bGroup, ring, mats, darkPortalMat, r
 
 // 4) 荷花池 004行政楼（对照 BV1ws_0034/0212 & DY1080_0016：5 座 6F 镂空框廊红顶塔亭 + 西凸 2.5F–3F 白大会堂 + 连续宽红瓦翼顶 + 镂空酒红菱框校徽 + 实体窗阵）
 export function buildHehuachiAdminBuilding(bGroup, ring, mats, darkPortalMat, roofPbr, stoneBump) {
+  const blHero = getCachedBlenderModelSync('buildings', 'hehuachi_admin_building');
+  if (blHero?.group) {
+    const wrap = new THREE.Group();
+    wrap.position.set(313.6, 0, -104.1);
+    wrap.rotation.y = (2.3 * Math.PI) / 180;
+    bGroup.add(wrap);
+    blHero.group.userData.noMerge = true;
+    blHero.group.traverse((o) => { o.userData.noMerge = true; });
+    wrap.add(blHero.group);
+
+    const crimsonMat = getCachedSolidMat('#9a2a28', 0.45, 0.20);
+    const emblemGrp = new THREE.Group();
+    emblemGrp.position.set(5.56, 12.6, -0.2);
+    const barT = 0.42, sz = 5.4;
+    for (const s of [-1, 1]) {
+      const hB = new THREE.Mesh(new THREE.BoxGeometry(0.26, barT, sz), crimsonMat);
+      hB.position.set(0, s * (sz * 0.5 - barT * 0.5), 0);
+      const vB = new THREE.Mesh(new THREE.BoxGeometry(0.26, sz, barT), crimsonMat);
+      vB.position.set(0, 0, s * (sz * 0.5 - barT * 0.5));
+      emblemGrp.add(hB, vB);
+    }
+    const diaGrp = new THREE.Group();
+    diaGrp.rotation.x = Math.PI * 0.25;
+    const diaSz = 3.6;
+    for (const s of [-1, 1]) {
+      const hD = new THREE.Mesh(new THREE.BoxGeometry(0.28, barT * 0.85, diaSz), crimsonMat);
+      hD.position.set(0, s * (diaSz * 0.5 - barT * 0.4), 0);
+      const vD = new THREE.Mesh(new THREE.BoxGeometry(0.28, diaSz, barT * 0.85), crimsonMat);
+      vD.position.set(0, 0, s * (diaSz * 0.5 - barT * 0.4));
+      diaGrp.add(hD, vD);
+    }
+    emblemGrp.add(diaGrp);
+    // 中央校徽圆徽徽芯（对照 004行政楼_02.jpg 方框菱架内嵌圆徽：酒红圆环 + 金芯圆章，嵌于菱形内不触玻璃）
+    const goldSealMat = getCachedSolidMat('#d9b45b', 0.42, 0.28);
+    const sealRing = new THREE.Mesh(new THREE.TorusGeometry(1.12, 0.14, 10, 32), crimsonMat);
+    sealRing.rotation.y = Math.PI / 2;
+    const sealDisc = new THREE.Mesh(new THREE.CylinderGeometry(1.0, 1.0, 0.14, 32), crimsonMat);
+    sealDisc.rotation.z = Math.PI / 2;
+    sealDisc.position.x = -0.04;
+    const goldRing = new THREE.Mesh(new THREE.TorusGeometry(0.68, 0.09, 8, 28), goldSealMat);
+    goldRing.rotation.y = Math.PI / 2;
+    goldRing.position.x = 0.06;
+    const goldCore = new THREE.Mesh(new THREE.CylinderGeometry(0.42, 0.42, 0.12, 24), goldSealMat);
+    goldCore.rotation.z = Math.PI / 2;
+    goldCore.position.x = 0.05;
+    emblemGrp.add(sealRing, sealDisc, goldRing, goldCore);
+    emblemGrp.traverse((o) => { o.userData.noMerge = true; });
+    wrap.add(emblemGrp);
+
+    const titleBack = new THREE.Mesh(new THREE.BoxGeometry(0.18, 1.34, 5.8), getCachedSolidMat('#5e1918', 0.48, 0.16));
+    titleBack.position.set(6.54, 18.6, -0.2);
+    titleBack.userData.noMerge = true;
+    wrap.add(titleBack);
+    const titleSign = createSignMesh('揚 州 大 學', 'granite_gold', 5.3, 1.14, { transparent: true });
+    titleSign.rotation.y = Math.PI / 2;
+    titleSign.position.set(6.66, 18.6, -0.2);
+    titleSign.userData.noMerge = true;
+    wrap.add(titleSign);
+
+    const ledBar = new THREE.Mesh(new THREE.PlaneGeometry(5.6, 0.52), new THREE.MeshStandardMaterial({
+      map: getSignTexture('扬州大学行政楼 欢迎您', 'gate_led_scroll'), roughness: 0.35, emissive: '#d83820', emissiveIntensity: 0.55,
+    }));
+    ledBar.rotation.y = Math.PI * 0.5;
+    ledBar.position.set(10.95, 4.15, -0.2);
+    ledBar.userData.noMerge = true;
+    wrap.add(ledBar);
+
+    const pickProxy = new THREE.Mesh(new THREE.BoxGeometry(34.0, 25.0, 62.0), new THREE.MeshBasicMaterial({ visible: false }));
+    pickProxy.position.set(0.5, 12.5, 0.0);
+    pickProxy.userData.noMerge = true;
+    wrap.add(pickProxy);
+    return { bodyMesh: pickProxy, highlightMeshes: [pickProxy] };
+  }
   const redTileMat = makeBrickRedRoofMat(roofPbr, '#bd4c3a');
   const wallWhite = applyGroundContactAO(new THREE.MeshStandardMaterial({
     map: getSmoothPanelTexture('#e8e9ea', '#ced1d4', { cols: 5, rows: 4 }),
@@ -1676,9 +1812,16 @@ export function buildHehuachiAdminBuilding(bGroup, ring, mats, darkPortalMat, ro
   entryGlass.position.set(9.2, 2.2, -0.2);
   wrap.add(lintel, ledBar, entryGlass);
   // 北翼拐角 3 株法桐（真树皮分枝树干 + 阔叶叶簇卡）
-  const northTreeTrunkGeo = buildBranchTrunkGeometry({ trunkH: 2.6, trunkR: 0.18, baseY: 0, branches: 4, branchStartY: 1.8, branchLen: 1.1, seed: 404 });
-  const northTreeCrownGeo = buildBroadleafCanopyCardsGeo(404);
-  const northTreeBarkMat = getBarkMaterial('platanus');
+  const blNorthTrunk = getBlenderTreeFullTrunkSync('tree_broadleaf_a');
+  const blNorth = getBlenderTreePartsSync('tree_broadleaf_a');
+  const useBlNorth = Boolean(blNorthTrunk && blNorth?.crownGeo);
+  const northTreeTrunkGeo = useBlNorth
+    ? blNorthTrunk
+    : buildBranchTrunkGeometry({ trunkH: 2.6, trunkR: 0.18, baseY: 0, branches: 4, branchStartY: 1.8, branchLen: 1.1, seed: 404 });
+  const northTreeCrownGeo = useBlNorth ? blNorth.crownGeo : buildBroadleafCanopyCardsGeo(404);
+  const northTreeBarkMat = useBlNorth
+    ? getBarkMaterial('platanus', null, { vertexColors: true })
+    : getBarkMaterial('platanus');
   const northTreeLeafMat = getHeroFoliageMaterial('broadleaf', { color: '#4c703e', deciduous: false });
   for (const [px, pz] of [[12.6, -15.5], [15.4, -14.8], [13.8, -12.6]]) {
     const trunk = new THREE.Mesh(northTreeTrunkGeo, northTreeBarkMat);
@@ -1775,6 +1918,25 @@ export function buildHehuachiAdminBuilding(bGroup, ring, mats, darkPortalMat, ro
 
 // 5) 荷花池 018体育馆（对照 BV1q_0027_4K & BV1ws_0327 & BV1tq_0322/0343：微拱古铜金属屋顶+3x2天窗+弧形双台阶半圆花坛+10x9百叶连廊+繁体「體育館」切角白塔+翠绿棚与冷却塔）
 export function buildHehuachiGymComplex(bGroup, ring, mats, darkPortalMat, stoneBump) {
+  const blHero = getCachedBlenderModelSync('buildings', 'hehuachi_gym');
+  if (blHero?.group) {
+    const wrap = new THREE.Group();
+    wrap.position.set(-340.3, 0, 215.1);
+    wrap.rotation.y = (3.6 * Math.PI) / 180;
+    bGroup.add(wrap);
+    blHero.group.userData.noMerge = true;
+    blHero.group.traverse((o) => { o.userData.noMerge = true; });
+    wrap.add(blHero.group);
+    const vSign = createSignMesh('體育館', 'transparent_gold_vert', 3.6, 11.2, { transparent: true });
+    vSign.position.set(47.2, 11.8, 54.12);
+    vSign.userData.noMerge = true;
+    wrap.add(vSign);
+    const pickProxy = new THREE.Mesh(new THREE.BoxGeometry(124.0, 22.0, 122.0), new THREE.MeshBasicMaterial({ visible: false }));
+    pickProxy.position.set(2.0, 11.0, 0.0);
+    pickProxy.userData.noMerge = true;
+    wrap.add(pickProxy);
+    return { bodyMesh: pickProxy, highlightMeshes: [pickProxy] };
+  }
   const whitePanelMat = applyGroundContactAO(new THREE.MeshStandardMaterial({
     map: getStoneTexture('#e4e6e7'),
     bumpMap: stoneBump,
@@ -2070,9 +2232,16 @@ export function buildHehuachiCenterCanteen(bGroup, ring, obb, mats, darkPortalMa
   const steelMat = getCachedSolidMat('#d8dfe6', 0.34, 0.28);
   const darkLampMat = getCachedSolidMat('#2c3035', 0.48, 0.26);
   const curtainRedMat = getCachedSolidMat('#b5282b', 0.76, 0.04);
-  const canteenTrunkGeo = buildBranchTrunkGeometry({ trunkH: 2.8, trunkR: 0.18, baseY: 0, branches: 4, branchStartY: 2.0, branchLen: 1.1, seed: 224 });
-  const canteenBarkMat = getBarkMaterial('platanus');
-  const canteenCrownGeo = buildBroadleafCanopyCardsGeo(224);
+  const blCanteenTrunk = getBlenderTreeFullTrunkSync('tree_broadleaf_a');
+  const blCanteen = getBlenderTreePartsSync('tree_broadleaf_a');
+  const useBlCanteen = Boolean(blCanteenTrunk && blCanteen?.crownGeo);
+  const canteenTrunkGeo = useBlCanteen
+    ? blCanteenTrunk
+    : buildBranchTrunkGeometry({ trunkH: 2.8, trunkR: 0.18, baseY: 0, branches: 4, branchStartY: 2.0, branchLen: 1.1, seed: 224 });
+  const canteenBarkMat = useBlCanteen
+    ? getBarkMaterial('platanus', null, { vertexColors: true })
+    : getBarkMaterial('platanus');
+  const canteenCrownGeo = useBlCanteen ? blCanteen.crownGeo : buildBroadleafCanopyCardsGeo(224);
   const canteenCrownMat = getHeroFoliageMaterial('broadleaf', { color: '#4c703e', deciduous: false });
 
   const H = 8.8; // 估算：二层餐厅主体 8.8m

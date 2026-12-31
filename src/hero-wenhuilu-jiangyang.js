@@ -3,6 +3,7 @@
 // 江阳路北：005新教学楼（修正 180° 倒置回正南 +Z 面南门 + 裁平南雨棚 + 屋顶红字 + 东北 3F 翼）、016留学生教学楼（还原 2F 青砖灰瓦 U 形楼 + 双卡其拱门塔与金色五角星）、017图书馆（2F+4F 跌落 + 南竖向遮阳肋）、019医学院综合楼（4 柱门廊 + 12m 屋顶铁塔）、006办公楼（降回 3F + 西门廊）、038食堂（南 2F 悬挑 + 双圆舷窗）
 // 江阳路南：004老教学楼（裁平南门廊实墙 + 居中 4 枣红方柱 + 7 段对齐双坡灰瓦顶）、013原图书馆（4F 东书库蛋格南廊 + 1F 西红砖边裙房）、018工程馆（西南角 5F 镂空塔与竖书“工 程 馆” + 绿幕墙）、025教学楼（6F 珍珠白 + 双深灰竖带 + 南双圆柱门洞）、020原体育馆（蓝双坡老馆 + 南白平房）、036食堂（修正 90° 朝东 +X 贴墙入口与红栏室外楼梯）
 import * as THREE from 'three';
+import { getCachedBlenderModelSync } from './blender-models.js';
 import {
   getCurtainWallTexture,
   getRoofTexture,
@@ -58,6 +59,28 @@ function makeGlassMat(tint, emissive = '#162c34') {
 
 // 1) 文汇路 024校史馆（核心修正：正立面由南 +Z 改回正西 -X 双对称浅灰花岗岩方石罗马拱门楼 + 镂空合院双坡红瓦顶）
 export function buildWenhuiluHistoryHall(bGroup, ring, obb, mats, darkPortalMat, roofPbr, stoneBump) {
+  const bl = getCachedBlenderModelSync('buildings', 'wenhuilu_history_hall');
+  if (bl?.group) {
+    const wrap = new THREE.Group();
+    wrap.position.set(obb.cx, 0, obb.cz);
+    wrap.rotation.y = -obb.angle;
+    bGroup.add(wrap);
+    bl.group.userData.noMerge = true;
+    bl.group.traverse((o) => {
+      if (o.isMesh) o.userData.noMerge = true;
+    });
+    wrap.add(bl.group);
+    const sign = createSignMesh('校 史 馆', 'gold_brown_plaque', 5.2, 1.25, { transparent: false });
+    sign.rotation.y = -Math.PI / 2;
+    sign.position.set(-35.30, 6.55, -11.0);
+    sign.userData.noMerge = true;
+    wrap.add(sign);
+    const pickProxy = new THREE.Mesh(new THREE.BoxGeometry(66.0, 9.0, 51.0), new THREE.MeshBasicMaterial({ visible: false }));
+    pickProxy.position.set(0, 4.5, 0);
+    pickProxy.userData.noMerge = true;
+    wrap.add(pickProxy);
+    return { bodyMesh: pickProxy, highlightMeshes: [pickProxy] };
+  }
   const brickInfillMat = applyGroundContactAO(new THREE.MeshStandardMaterial({
     map: getStoneTexture('#4a4f52'),
     bumpMap: stoneBump,
@@ -186,6 +209,28 @@ export function buildWenhuiluHistoryHall(bGroup, ring, obb, mats, darkPortalMat,
 
 // 2) 文汇路 009大礼堂（修扶壁柱向内收分倾角 + 对齐 -2.9° + 西侧铁锈红双坡大厅 + 东侧 70.6m 有窗 2F 前厅与正东 +X 主入口）
 export function buildWenhuiluGrandHall(bGroup, ring, obb, mats, darkPortalMat, roofPbr, stoneBump) {
+  const bl = getCachedBlenderModelSync('buildings', 'wenhuilu_grand_hall');
+  if (bl?.group) {
+    const wrap = new THREE.Group();
+    wrap.position.set(obb.cx, 0, obb.cz);
+    wrap.rotation.y = -obb.angle;
+    bGroup.add(wrap);
+    bl.group.userData.noMerge = true;
+    bl.group.traverse((o) => {
+      if (o.isMesh) o.userData.noMerge = true;
+    });
+    wrap.add(bl.group);
+    const hallSign = createSignMesh('大 礼 堂', 'gold_brown_plaque', 8.4, 1.85, { transparent: false });
+    hallSign.rotation.y = Math.PI / 2;
+    hallSign.position.set(27.78, 6.2, -0.4);
+    hallSign.userData.noMerge = true;
+    wrap.add(hallSign);
+    const pickProxy = new THREE.Mesh(new THREE.BoxGeometry(58.0, 13.5, 71.0), new THREE.MeshBasicMaterial({ visible: false }));
+    pickProxy.position.set(2.0, 6.75, 0);
+    pickProxy.userData.noMerge = true;
+    wrap.add(pickProxy);
+    return { bodyMesh: pickProxy, highlightMeshes: [pickProxy] };
+  }
   const stuccoMat = applyGroundContactAO(new THREE.MeshStandardMaterial({
     map: getStoneTexture('#c8cbc7'),
     bumpMap: stoneBump,
@@ -271,6 +316,51 @@ export function buildWenhuiluGrandHall(bGroup, ring, obb, mats, darkPortalMat, r
 
 // 3) 文汇路 068生命科学大楼（双开放合院 + 灰白模块化框架配暖橙褐腰线 + 仅覆盖实体屋翼的白色钢花架与机电房 + 正西大门厅，对照 BV18_0236/0248 & 024校史馆_01.jpg）
 export function buildWenhuiluLifeScienceComplex(bGroup, ring, obb, mats, darkPortalMat, roofPbr) {
+  const blLife = getCachedBlenderModelSync('buildings', 'wenhuilu_life_science');
+  if (blLife?.group) {
+    const modernWhiteWall = cloneFacadeMat(mats.wallMat, '#e5e7e6', { cellWidth: 2.2, coolRatio: 0.48 });
+    const terracottaBandMat = makeRoofMat(roofPbr, '#c26444');
+    const holes = [
+      [[136, -102], [178, -102], [178, -54], [136, -54]],
+      [[218, -108], [262, -108], [262, -62], [218, -62]],
+    ];
+    const part = createExtrudedPart(ring, holes, 0.85, 21.6, { ...mats, wallMat: modernWhiteWall });
+    bGroup.add(part.plinthMesh);
+    bGroup.add(createPerimeterBand(ring, 21.55, 0.85, 0.65, terracottaBandMat));
+    bGroup.add(createPerimeterBand(ring, 7.4, 0.36, 0.38, terracottaBandMat));
+    bGroup.add(createPerimeterBand(ring, 14.6, 0.36, 0.38, terracottaBandMat));
+
+    const wrap = new THREE.Group();
+    wrap.position.set(obb.cx, 0, obb.cz);
+    wrap.rotation.y = -obb.angle;
+    bGroup.add(wrap);
+    blLife.group.userData.noMerge = true;
+    blLife.group.traverse((o) => {
+      if (!o.isMesh || Array.isArray(o.material)) return;
+      o.userData.noMerge = true;
+      o.castShadow = o.material?.name !== 'shared_glass';
+      o.receiveShadow = true;
+    });
+    wrap.add(blLife.group);
+
+    const westX = part.bnd.minX;
+    const signBack = new THREE.Mesh(new THREE.BoxGeometry(0.24, 1.85, 13.8), getCachedSolidMat('#28343e', 0.62));
+    signBack.position.set(westX - 6.95, 7.73, -74.0);
+    signBack.castShadow = true;
+    signBack.userData.noMerge = true;
+    const sign = createSignMesh('生 命 科 学 大 楼', 'yzj_gold_header', 13.2, 1.68, { transparent: true });
+    sign.rotation.y = -Math.PI / 2;
+    sign.position.set(westX - 7.28, 7.73, -74.0);
+    sign.userData.noMerge = true;
+    bGroup.add(signBack, sign);
+
+    const pickProxy = new THREE.Mesh(new THREE.BoxGeometry(170.0, 25.5, 172.0), new THREE.MeshBasicMaterial({ visible: false }));
+    pickProxy.position.set(obb.cx, 12.75, obb.cz);
+    pickProxy.rotation.y = -obb.angle;
+    pickProxy.userData.noMerge = true;
+    bGroup.add(pickProxy);
+    return { bodyMesh: pickProxy, highlightMeshes: [pickProxy] };
+  }
   const modernWhiteWall = cloneFacadeMat(mats.wallMat, '#e5e7e6', { cellWidth: 2.2, coolRatio: 0.48 });
   const terracottaBandMat = makeRoofMat(roofPbr, '#c26444');
   const whiteSteelMat = getCachedSolidMat('#eff1ef', 0.52, 0.25);
@@ -687,6 +777,34 @@ export function buildWenhuiluCanteen056(bGroup, ring, obb, mats, darkPortalMat) 
 
 // 7) 文汇路 015原图书馆南楼（实景 3F 米灰带阳台 + 深灰四坡顶，对照 BV18_0042）
 export function buildWenhuiluOldLibSouth015(bGroup, ring, obb, mats, darkPortalMat, roofPbr) {
+  const blOldLib = getCachedBlenderModelSync('buildings', 'wenhuilu_old_lib_south');
+  if (blOldLib?.group) {
+    const trimMat = getCachedSolidMat('#eeeae2', 0.76, 0.04);
+    const H = 10.6;
+    const part = createExtrudedPart(ring, null, 0.65, H, { ...mats, plinthMat: mats.plinthMat });
+    bGroup.add(part.plinthMesh);
+    bGroup.add(createPerimeterBand(ring, H - 0.1, 0.42, 0.55, trimMat));
+
+    const wrap = new THREE.Group();
+    wrap.position.set(obb.cx, 0, obb.cz);
+    wrap.rotation.y = -obb.angle;
+    bGroup.add(wrap);
+    blOldLib.group.userData.noMerge = true;
+    blOldLib.group.traverse((o) => {
+      if (!o.isMesh || Array.isArray(o.material)) return;
+      o.userData.noMerge = true;
+      o.castShadow = o.material?.name !== 'shared_glass';
+      o.receiveShadow = true;
+    });
+    wrap.add(blOldLib.group);
+
+    const pickProxy = new THREE.Mesh(new THREE.BoxGeometry(obb.length + 2, 14.0, obb.width + 5), new THREE.MeshBasicMaterial({ visible: false }));
+    pickProxy.position.set(obb.cx, 7.0, obb.cz);
+    pickProxy.rotation.y = -obb.angle;
+    pickProxy.userData.noMerge = true;
+    bGroup.add(pickProxy);
+    return { bodyMesh: pickProxy, highlightMeshes: [pickProxy] };
+  }
   const creamGreyWall = cloneFacadeMat(mats.wallMat, '#dcd8cf', { cellWidth: 2.2, coolRatio: 0.28 });
   const darkTileMat = makeRoofMat(roofPbr, '#50565c');
   const trimMat = getCachedSolidMat('#eeeae2', 0.76, 0.04);
@@ -736,6 +854,177 @@ export function buildWenhuiluOldLibSouth015(bGroup, ring, obb, mats, darkPortalM
 
 // 8) 江阳路北 005新教学楼（最高危修正：全部正面构件由 -Z 180° 翻转回正南偏东 +Z 面向南门 + 裁平南雨棚脚印 + 屋顶红字 + 东北 3F 翼）
 export function buildJybNewTeachingComplex(bGroup, ring, obb, mats, darkPortalMat) {
+  // Blender GLB 早返回分支：05 新教学楼（白 5F 主体 + 薄荷绿竖带 + 门架红字 + 银色旗杆 + 北绿棚）
+  // Blender GLB 早返回分支：05 新教学楼（白 5F 主体 + 薄荷绿竖带 + 门架红字 + 北绿棚；南侧国旗杆沿用 environment.js 既有 [92,62] 旗杆不重复建）
+  const bl005 = getCachedBlenderModelSync('buildings', 'jyb_new_teaching_005');
+  if (bl005?.group) {
+    const bandMat = getCachedSolidMat('#8a7352', 0.78, 0.04);
+    const bannerMat = getCachedSolidMat('#b53932', 0.70, 0.04);
+    const mintGlassMat = makeGlassMat('#529289', '#1d403b');
+    const whiteTrimMat = getCachedSolidMat('#f4f5f2', 0.62, 0.04);
+    const shedRoofMat = applyRoofSnow(new THREE.MeshStandardMaterial({ color: '#3b9482', roughness: 0.42, metalness: 0.22, transparent: true, opacity: 0.88, side: THREE.DoubleSide }));
+
+    const cosA = Math.cos(-obb.angle);
+    const sinA = Math.sin(-obb.angle);
+    const cosB = Math.cos(obb.angle);
+    const sinB = Math.sin(obb.angle);
+    const tlrLocal = ring.map(([x, z]) => {
+      const dx = x - obb.cx;
+      const dz = z - obb.cz;
+      const lx = dx * cosA - dz * sinA;
+      const lz = dx * sinA + dz * cosA;
+      return [lx, (Math.abs(lx) < 7.5 && lz > 7.9) ? 7.8 : lz];
+    });
+    const trimmedRing = tlrLocal.map(([lx, lz]) => [obb.cx + lx * cosB - lz * sinB, obb.cz + lx * sinB + lz * cosB]);
+
+    const frontGroup = new THREE.Group();
+    frontGroup.position.set(obb.cx, 0, obb.cz);
+    frontGroup.rotation.y = -obb.angle;
+    bGroup.add(frontGroup);
+    const frontZ = 7.8;
+
+    let mintGlass005 = null;
+    bl005.group.userData.noMerge = true;
+    bl005.group.traverse((o) => {
+      if (!o.isMesh || Array.isArray(o.material)) return;
+      o.userData.noMerge = true;
+      o.castShadow = o.material?.name !== 'shared_glass';
+      o.receiveShadow = true;
+      if (o.material?.name === 'shared_glass') {
+        if (!mintGlass005) {
+          mintGlass005 = o.material.clone();
+          mintGlass005.onBeforeCompile = o.material.onBeforeCompile;
+          mintGlass005.customProgramCacheKey = o.material.customProgramCacheKey;
+          // 乘色将默认蓝灰反光窗贴图压成 005 实拍标志性薄荷绿玻璃（仅 005 实例内共享 1 份克隆）
+          mintGlass005.color.set('#8ae8be');
+          mintGlass005.name = 'teach005_mint_glass';
+        }
+        o.material = mintGlass005;
+      }
+    });
+    frontGroup.add(bl005.group);
+
+    // 5 道橄榄褐楼层腰带：精确落在 GLB 窗间空白墙带中心（避开各层窗顶/窗底），南墙断开绕过三道薄荷玻璃竖带
+    const pip2 = (px, pz) => {
+      let inside = false;
+      for (let i = 0, j = tlrLocal.length - 1; i < tlrLocal.length; j = i, i += 1) {
+        const [xi, zi] = tlrLocal[i];
+        const [xj, zj] = tlrLocal[j];
+        if (((zi > pz) !== (zj > pz)) && (px < ((xj - xi) * (pz - zi)) / (zj - zi + 1e-12) + xi)) inside = !inside;
+      }
+      return inside;
+    };
+    const bandCentersY = [4.175, 7.625, 11.075, 14.50, 17.62];
+    const bandGeos = [];
+    for (const yb of bandCentersY) {
+      for (let i = 0; i < tlrLocal.length; i += 1) {
+        const [x0, z0] = tlrLocal[i];
+        const [x1, z1] = tlrLocal[(i + 1) % tlrLocal.length];
+        const dx = x1 - x0;
+        const dz = z1 - z0;
+        const L = Math.hypot(dx, dz);
+        if (L < 1.2) continue;
+        const ux = dx / L;
+        const uz = dz / L;
+        let nx = uz;
+        let nz = -ux;
+        const mx = (x0 + x1) * 0.5;
+        const mz = (z0 + z1) * 0.5;
+        if (pip2(mx + nx * 0.5, mz + nz * 0.5)) { nx = -nx; nz = -nz; }
+
+        let intervals = [[0.2, L - 0.2]];
+        if (nz > 0.82 && mz > 5.0) {
+          const cutX = [[-14.0, -11.2], [11.2, 14.2]];
+          if (yb >= 7.0) cutX.push([-1.96, 1.96]);
+          for (const [cx0, cx1] of cutX) {
+            const ua = (cx0 - x0) / (Math.abs(ux) > 1e-4 ? ux : 1e-4);
+            const ub = (cx1 - x0) / (Math.abs(ux) > 1e-4 ? ux : 1e-4);
+            const lo = Math.min(ua, ub);
+            const hi = Math.max(ua, ub);
+            const next = [];
+            for (const [a, b] of intervals) {
+              if (hi <= a || lo >= b) { next.push([a, b]); continue; }
+              if (lo > a) next.push([a, lo]);
+              if (hi < b) next.push([hi, b]);
+            }
+            intervals = next;
+          }
+        }
+        const ryB = Math.atan2(-uz, ux);
+        for (const [ua, ub] of intervals) {
+          const segL = ub - ua;
+          if (segL < 0.65) continue;
+          const um = (ua + ub) * 0.5;
+          const px = x0 + ux * um + nx * 0.09;
+          const pz = z0 + uz * um + nz * 0.09;
+          pushBox(bandGeos, segL, 0.44, 0.30, px, yb, pz, 0, ryB, 0);
+        }
+      }
+    }
+    addMerged(frontGroup, bandGeos, bandMat, { castShadow: false });
+
+    // 屋顶动态红字牌「扬 州 大 学」「医 学 院」（原坐标，牌面距 GLB 门架前表面 0.45m 净距）
+    const roofSignL = createSignMesh('扬 州 大 学', 'jyb_roof_red', 11.2, 2.8, { transparent: true });
+    roofSignL.position.set(-8.4, 26.55, frontZ + 0.55);
+    roofSignL.userData.noMerge = true;
+    const roofSignR = createSignMesh('医 学 院', 'jyb_roof_red', 9.8, 2.8, { transparent: true });
+    roofSignR.position.set(7.5, 26.55, frontZ + 0.55);
+    roofSignR.userData.noMerge = true;
+    frontGroup.add(roofSignL, roofSignR);
+
+    // 正红校训横幅（背面嵌入 GLB 雨棚前表面 frontZ+4.40，正面 frontZ+4.57）
+    const banner = new THREE.Mesh(new THREE.BoxGeometry(11.8, 0.78, 0.20), bannerMat);
+    banner.position.set(0, 5.62, frontZ + 4.47);
+    banner.userData.noMerge = true;
+    frontGroup.add(banner);
+
+    // 北侧外墙薄荷绿玻璃采光区与青翠半透明弧顶单车棚（沿用原 JS 精确 northEdge 组）
+    const northEdge = findWallEdgeFacing(trimmedRing, obb.cx, obb.cz, 0, -1, 18);
+    if (northEdge) {
+      const ng = new THREE.Group();
+      ng.position.set(northEdge.mx, 0, northEdge.mz);
+      ng.rotation.y = northEdge.rotY;
+      const nCenterGlass = new THREE.Mesh(new THREE.BoxGeometry(7.8, 7.6, 0.38), mintGlassMat);
+      nCenterGlass.position.set(0, 12.2, 0.16);
+      ng.add(nCenterGlass);
+      for (const gx of [-Math.min(13.2, northEdge.len * 0.42), Math.min(13.2, northEdge.len * 0.42)]) {
+        const nVGlass = new THREE.Mesh(new THREE.BoxGeometry(2.4, 17.6, 0.38), mintGlassMat);
+        nVGlass.position.set(gx, 9.4, 0.16);
+        ng.add(nVGlass);
+      }
+      const shedLen = Math.min(22.0, northEdge.len - 6.0);
+      const pad = new THREE.Mesh(new THREE.BoxGeometry(shedLen + 1.4, 0.14, 4.9), getCachedSolidMat('#b4b6b8', 0.88));
+      pad.position.set(0, 0.07, 2.6);
+      pad.receiveShadow = true;
+      const shedArch = new THREE.Mesh(
+        new THREE.CylinderGeometry(2.2, 2.2, shedLen, 14, 1, true, 0, Math.PI),
+        shedRoofMat
+      );
+      shedArch.rotation.z = Math.PI * 0.5;
+      shedArch.scale.set(1, 0.42, 1);
+      shedArch.position.set(0, 2.52, 2.6);
+      shedArch.castShadow = true;
+      const shedPostGeos = [];
+      const railSpan = shedLen - 0.6;
+      for (let sx = -railSpan * 0.5; sx <= railSpan * 0.5 + 0.01; sx += railSpan / 4) {
+        pushBox(shedPostGeos, 0.12, 2.45, 0.12, sx, 1.32, 0.65);
+        pushBox(shedPostGeos, 0.12, 2.45, 0.12, sx, 1.32, 4.55);
+      }
+      pushBox(shedPostGeos, railSpan, 0.12, 0.12, 0, 2.52, 0.65);
+      pushBox(shedPostGeos, railSpan, 0.12, 0.12, 0, 2.52, 4.55);
+      addMerged(ng, shedPostGeos, whiteTrimMat);
+      ng.add(pad, shedArch);
+      ng.userData.noMerge = true;
+      bGroup.add(ng);
+    }
+
+    const pickProxy = new THREE.Mesh(new THREE.BoxGeometry(obb.length, 30.0, obb.width), new THREE.MeshBasicMaterial({ visible: false }));
+    pickProxy.position.set(0, 15.0, 0);
+    pickProxy.userData.noMerge = true;
+    frontGroup.add(pickProxy);
+    return { bodyMesh: pickProxy, highlightMeshes: [pickProxy] };
+  }
+
   const whiteWallMat = cloneFacadeMat(mats.wallMat, '#f4f6f4', { cellWidth: 2.4, coolRatio: 0.36 });
   const bandMat = getCachedSolidMat('#8a7352', 0.78, 0.04);
   const mintGlassMat = makeGlassMat('#529289', '#1d403b');
@@ -897,6 +1186,76 @@ export function buildJybNewTeachingComplex(bGroup, ring, obb, mats, darkPortalMa
 
 // 9) 江阳路北 016留学生教学楼（彻底还原：50 年代 2F 青砖深灰瓦 U 形历史楼 + 南 2F 外廊 + 双卡其抹灰拱门塔楼与金色五角星浮雕！）
 export function buildJybIntlTeaching016(bGroup, ring, obb, mats, darkPortalMat, roofPbr, stoneBump) {
+  // Blender GLB 早返回分支：16 留学生教学楼（青砖灰瓦 U 形 + 双卡其塔金五角星 + 木栏杆外廊）
+  // Blender GLB 早返回分支：16 留学生教学楼（青砖灰瓦 U 形 + 双卡其塔金五角星 + 木栏杆外廊）
+  const bl016 = getCachedBlenderModelSync('buildings', 'jyb_intl_teaching_016');
+  if (bl016?.group) {
+    const wrap = new THREE.Group();
+    wrap.position.set(obb.cx, 0, obb.cz);
+    wrap.rotation.y = -obb.angle;
+    bGroup.add(wrap);
+
+    let khakiTowerMat = null;
+    let blueGreyBrickMat = null;
+    bl016.group.userData.noMerge = true;
+    bl016.group.traverse((o) => {
+      if (!o.isMesh || Array.isArray(o.material)) return;
+      o.userData.noMerge = true;
+      o.castShadow = o.material?.name !== 'shared_glass';
+      o.receiveShadow = true;
+      const mname = o.material?.name;
+      if (mname === 'shared_plaster_warm') {
+        if (!khakiTowerMat) {
+          khakiTowerMat = o.material.clone();
+          khakiTowerMat.onBeforeCompile = o.material.onBeforeCompile;
+          khakiTowerMat.customProgramCacheKey = o.material.customProgramCacheKey;
+          khakiTowerMat.color.set('#d2b384');
+          khakiTowerMat.name = 'intl016_khaki_tower';
+        }
+        o.material = khakiTowerMat;
+      } else if (mname === 'shared_grey_brick') {
+        if (!blueGreyBrickMat) {
+          blueGreyBrickMat = o.material.clone();
+          blueGreyBrickMat.onBeforeCompile = o.material.onBeforeCompile;
+          blueGreyBrickMat.customProgramCacheKey = o.material.customProgramCacheKey;
+          blueGreyBrickMat.color.set('#c2ccd6'); // 中青灰青砖（略提亮还原青砖灰瓦清爽感）
+          blueGreyBrickMat.name = 'intl016_blue_grey_brick';
+        }
+        o.material = blueGreyBrickMat;
+      } else if (mname === 'shared_bronze') {
+        // BN 槽带烘焙 AO 通道，小星体 UV1 采样偏暗发黑；隐藏 GLB 星体，改用下方原 JS 参数的无 AO 3D 金星
+        o.visible = false;
+      }
+    });
+    wrap.add(bl016.group);
+
+    // 原 JS 立体五角星参数（外径 0.70/内径 0.29、厚 0.22），材质纯金无烘焙暗斑，精确贴两塔正面 t_front=6.32
+    const starShape016 = new THREE.Shape();
+    for (let si = 0; si < 10; si += 1) {
+      const a = (si * Math.PI) / 5 + Math.PI * 0.5;
+      const r = si % 2 === 0 ? 0.70 : 0.29;
+      if (si === 0) starShape016.moveTo(Math.cos(a) * r, Math.sin(a) * r);
+      else starShape016.lineTo(Math.cos(a) * r, Math.sin(a) * r);
+    }
+    starShape016.closePath();
+    const starGeo016 = new THREE.ExtrudeGeometry(starShape016, { depth: 0.22, bevelEnabled: false });
+    starGeo016.translate(0, 0, -0.11);
+    const goldStarClean016 = new THREE.MeshStandardMaterial({ color: '#e8be4c', roughness: 0.32, metalness: 0.25 });
+    for (const txStar of [-11.32, 10.82]) {
+      const st = new THREE.Mesh(starGeo016, goldStarClean016);
+      st.position.set(txStar, 7.88, 6.32 + 0.13);
+      st.castShadow = true;
+      st.userData.noMerge = true;
+      wrap.add(st);
+    }
+
+    const pickProxy = new THREE.Mesh(new THREE.BoxGeometry(obb.length + 2.0, 12.6, obb.width + 2.0), new THREE.MeshBasicMaterial({ visible: false }));
+    pickProxy.position.set(0, 6.3, 0);
+    pickProxy.userData.noMerge = true;
+    wrap.add(pickProxy);
+    return { bodyMesh: pickProxy, highlightMeshes: [pickProxy] };
+  }
+
   const blueBrickMat = applyGroundContactAO(new THREE.MeshStandardMaterial({
     color: '#d4dad8',
     map: getStoneTexture('#969d9e'),
@@ -989,6 +1348,43 @@ export function buildJybIntlTeaching016(bGroup, ring, obb, mats, darkPortalMat, 
 
 // 10) 江阳路北 017图书馆（北 4F 13.5m + 南 2F 7.8m 跌落淡米白现代楼 + 南立面 2F 竖向梭形混凝土遮阳肋）
 export function buildJybLibrary017(bGroup, obb, mats, darkPortalMat, stoneBump) {
+  // Blender GLB 早返回分支：17 图书馆（奶油墙 + 灰石柱 + 南遮阳肋 + 西花格窗幕）；未预载时回退下方原 JS
+  // Blender GLB 早返回分支：17 图书馆（奶油墙 + 灰石柱 + 南遮阳肋 + 西花格窗幕）；未预载时回退下方原 JS
+  const bl017 = getCachedBlenderModelSync('buildings', 'jyb_library_017');
+  if (bl017?.group) {
+    const wrap = new THREE.Group();
+    wrap.position.set(obb.cx, 0, obb.cz);
+    wrap.rotation.y = -obb.angle;
+    bGroup.add(wrap);
+
+    let creamPlasterMat = null;
+    bl017.group.userData.noMerge = true;
+    bl017.group.traverse((o) => {
+      if (!o.isMesh || Array.isArray(o.material)) return;
+      o.userData.noMerge = true;
+      o.castShadow = o.material?.name !== 'shared_glass';
+      o.receiveShadow = true;
+      if (o.material?.name === 'shared_plaster') {
+        if (!creamPlasterMat) {
+          creamPlasterMat = o.material.clone();
+          creamPlasterMat.onBeforeCompile = o.material.onBeforeCompile;
+          creamPlasterMat.customProgramCacheKey = o.material.customProgramCacheKey;
+          // shared_plaster 漫反射均值约 0.41 线性，用线性倍率校成奶油米白 #e4ded1 同时保留贴图肌理与烘焙 AO
+          creamPlasterMat.color.setRGB(1.88, 1.96, 1.82);
+          creamPlasterMat.name = 'lib017_cream_plaster';
+        }
+        o.material = creamPlasterMat;
+      }
+    });
+    wrap.add(bl017.group);
+
+    const pickProxy = new THREE.Mesh(new THREE.BoxGeometry(obb.length + 2.4, 14.2, obb.width + 2.4), new THREE.MeshBasicMaterial({ visible: false }));
+    pickProxy.position.set(0, 7.1, 0);
+    pickProxy.userData.noMerge = true;
+    wrap.add(pickProxy);
+    return { bodyMesh: pickProxy, highlightMeshes: [pickProxy] };
+  }
+
   const creamWall = cloneFacadeMat(mats.wallMat, '#e8e6dc', { cellWidth: 2.0, coolRatio: 0.32 });
   const grayPierMat = applyGroundContactAO(new THREE.MeshStandardMaterial({
     map: getStoneTexture('#a2a6a8'),
@@ -1363,6 +1759,29 @@ export function buildJybCanteen038(bGroup, ring, obb, mats, darkPortalMat) {
 
 // 14) 江阳路南 004老教学楼（裁平 2–3F 南门廊实墙 + 居中 lx=-2.35 四根枣红方柱门廊 + 7 段精准落位双坡深灰板岩瓦大屋顶！）
 export function buildJynOldTeachingComplex(bGroup, ring, obb, mats, darkPortalMat, roofPbr) {
+  // Blender GLB 早返回分支：04 老教学楼（珍珠白墙灰石勒脚 + 7 段灰瓦坡顶按真实轮廓 + 南红砖柱礼仪门廊）
+  const bl004 = getCachedBlenderModelSync('buildings', 'jyn_old_teaching_004');
+  if (bl004?.group) {
+    const wrap = new THREE.Group();
+    wrap.position.set(obb.cx, 0, obb.cz);
+    wrap.rotation.y = -obb.angle;
+    bGroup.add(wrap);
+
+    bl004.group.userData.noMerge = true;
+    bl004.group.traverse((o) => {
+      if (!o.isMesh || Array.isArray(o.material)) return;
+      o.userData.noMerge = true;
+      o.castShadow = o.material?.name !== 'shared_glass';
+      o.receiveShadow = true;
+    });
+    wrap.add(bl004.group);
+
+    const pickProxy = new THREE.Mesh(new THREE.BoxGeometry(obb.length + 2.0, 15.6, obb.width + 2.0), new THREE.MeshBasicMaterial({ visible: false }));
+    pickProxy.position.set(0, 7.8, 0);
+    pickProxy.userData.noMerge = true;
+    wrap.add(pickProxy);
+    return { bodyMesh: pickProxy, highlightMeshes: [pickProxy] };
+  }
   const pearlWallMat = cloneFacadeMat(mats.wallMat, '#eceee9', { cellWidth: 2.4, coolRatio: 0.22 });
   const charcoalTileMat = makeRoofMat(roofPbr, '#4a5058');
   const burgundyBrickMat = getCachedSolidMat('#6e2f2c', 0.82, 0.04);
@@ -1446,6 +1865,36 @@ export function buildJynOldTeachingComplex(bGroup, ring, obb, mats, darkPortalMa
 
 // 15) 江阳路南 013原图书馆（东侧 4F 14.4m 纯白现代书库含西竖窗与正南深遮阳蛋格廊 + 西侧 1F 4.2m 枣红马赛克压顶矮裙房与西向入口）
 export function buildJynOldLibrary013(bGroup, obb, mats, darkPortalMat, stoneBump) {
+  // Blender GLB 早返回分支：13 原图书馆（东 4F 白书库 + 2x4 西竖窗 + 南水平板外廊 + 西 1F 枣红压顶裙房）
+  const bl013 = getCachedBlenderModelSync('buildings', 'jyn_old_library_013');
+  if (bl013?.group) {
+    const wrap = new THREE.Group();
+    wrap.position.set(obb.cx, 0, obb.cz);
+    wrap.rotation.y = -obb.angle;
+    bGroup.add(wrap);
+
+    bl013.group.userData.noMerge = true;
+    bl013.group.traverse((o) => {
+      if (!o.isMesh || Array.isArray(o.material)) return;
+      o.userData.noMerge = true;
+      o.castShadow = o.material?.name !== 'shared_glass';
+      o.receiveShadow = true;
+    });
+    wrap.add(bl013.group);
+
+    // 动态竖排金字「图 书 馆」：贴合主库西斜墙（墙线 (-3.01,11.98)->(-2.72,-6.62)，z=8.8 处墙 x≈-2.960，微转角平行墙线）
+    const libSign = createSignMesh('图书馆', 'transparent_gold_vert', 1.8, 5.4, { transparent: true });
+    libSign.rotation.y = -Math.PI * 0.5 - 0.0156;
+    libSign.position.set(-3.13, 8.4, 8.8);
+    libSign.userData.noMerge = true;
+    wrap.add(libSign);
+
+    const pickProxy = new THREE.Mesh(new THREE.BoxGeometry(obb.length, 15.4, obb.width), new THREE.MeshBasicMaterial({ visible: false }));
+    pickProxy.position.set(0, 7.7, 0);
+    pickProxy.userData.noMerge = true;
+    wrap.add(pickProxy);
+    return { bodyMesh: pickProxy, highlightMeshes: [pickProxy] };
+  }
   const pureWhiteWall = cloneFacadeMat(mats.wallMat, '#f2f3ef', { cellWidth: 2.2, coolRatio: 0.35 });
   const pureWhiteSolid = getCachedSolidMat('#f2f3ef', 0.72, 0.04);
   const burgundyMosaicMat = getCachedSolidMat('#7d2c28', 0.74, 0.04);
@@ -1687,6 +2136,78 @@ export function buildJynTeaching025(bGroup, ring, obb, mats, darkPortalMat) {
 
 // 18) 江阳路南 020原体育馆（重写：砖红色低坡金属双坡顶 + 东向粉褐山墙青绿玻璃幕墙与 5 开间锯齿折板雨篷 + 南北 1F 白平顶附房）
 export function buildJynOldGym020(bGroup, obb, mats, darkPortalMat, roofPbr) {
+  // Blender GLB 早返回分支：20 原体育馆（暗粉山墙框 + 青蓝玻璃五边形 + 正 ∧ 锯齿折板雨棚 + 红瓦坡顶）
+  // Blender GLB 早返回分支：20 原体育馆（暗粉山墙框 + 青蓝玻璃五边形 + 正 ∧ 锯齿折板雨棚 + 红瓦坡顶）
+  const bl020 = getCachedBlenderModelSync('buildings', 'jyn_old_gym_020');
+  if (bl020?.group) {
+    const wrap = new THREE.Group();
+    wrap.position.set(obb.cx, 0, obb.cz);
+    wrap.rotation.y = -obb.angle;
+    bGroup.add(wrap);
+
+    let dustyPinkMat = null;
+    let brickRedRoofMat = null;
+    let whitePlaster020 = null;
+    bl020.group.userData.noMerge = true;
+    bl020.group.traverse((o) => {
+      if (!o.isMesh || Array.isArray(o.material)) return;
+      o.userData.noMerge = true;
+      o.castShadow = o.material?.name !== 'shared_glass';
+      o.receiveShadow = true;
+      const mname = o.material?.name;
+      if (mname === 'shared_plaster_warm') {
+        if (!dustyPinkMat) {
+          dustyPinkMat = o.material.clone();
+          dustyPinkMat.onBeforeCompile = o.material.onBeforeCompile;
+          dustyPinkMat.customProgramCacheKey = o.material.customProgramCacheKey;
+          dustyPinkMat.color.set('#c69a92'); // 暗粉灰泥山花外框（略提明度还原实拍粉灰泥）
+          dustyPinkMat.name = 'gym020_dusty_pink';
+        }
+        o.material = dustyPinkMat;
+      } else if (mname === 'shared_plaster') {
+        if (!whitePlaster020) {
+          whitePlaster020 = o.material.clone();
+          whitePlaster020.onBeforeCompile = o.material.onBeforeCompile;
+          whitePlaster020.customProgramCacheKey = o.material.customProgramCacheKey;
+          whitePlaster020.color.setRGB(1.92, 2.06, 2.12); // 校成亮白抹灰墙身（保留贴图肌理与烘焙 AO）
+          whitePlaster020.name = 'gym020_white_plaster';
+        }
+        o.material = whitePlaster020;
+      } else if (mname === 'shared_roof_clay') {
+        if (!brickRedRoofMat) {
+          brickRedRoofMat = o.material.clone();
+          brickRedRoofMat.onBeforeCompile = o.material.onBeforeCompile;
+          brickRedRoofMat.customProgramCacheKey = o.material.customProgramCacheKey;
+          // 橙红陶瓦漫反射贴图难乘出深砖红，去 map 改纯砖红乘色，保留瓦楞法线/粗糙度与烘焙、覆雪钩子
+          brickRedRoofMat.map = null;
+          brickRedRoofMat.color.set('#b84035');
+          brickRedRoofMat.name = 'gym020_brick_red_roof';
+          brickRedRoofMat.needsUpdate = true;
+        }
+        o.material = brickRedRoofMat;
+      }
+    });
+    wrap.add(bl020.group);
+
+    // 动态金「体」「育」「馆」三字：transparent_gold_vert 画布恰为 128x384（1:3），牌面取 1:3 使单字方正不拉伸；
+    // 置于东凸翼前墙 ex=20.27 窗棂前 0.14m 净距处，三字牌面互不重叠
+    const exFront = 20.27; // 东凸翼前墙局部 lx（GIS 实测 20.2684）
+    // 视线朝 -X 时屏幕左方为 +Z、右方为 -Z，故 体 置 +Z、馆 置 -Z，使正视从左到右读作「体 育 馆」
+    for (const [ch, cz] of [['体', 3.7], ['育', 0.0], ['馆', -3.7]]) {
+      const s = createSignMesh(ch, 'transparent_gold_vert', 2.3, 6.9, { transparent: true });
+      s.position.set(exFront + 0.28, 7.10, cz);
+      s.rotation.y = Math.PI * 0.5;
+      s.userData.noMerge = true;
+      wrap.add(s);
+    }
+
+    const pickProxy = new THREE.Mesh(new THREE.BoxGeometry(obb.length + 5.0, 12.4, obb.width + 1.2), new THREE.MeshBasicMaterial({ visible: false }));
+    pickProxy.position.set(2.0, 6.2, 0);
+    pickProxy.userData.noMerge = true;
+    wrap.add(pickProxy);
+    return { bodyMesh: pickProxy, highlightMeshes: [pickProxy] };
+  }
+
   const redMetalMat = makeRoofMat(roofPbr, '#b24a3e');
   const whiteWall = cloneFacadeMat(mats.wallMat, '#e9ebe6', { cellWidth: 2.2, coolRatio: 0.32 });
   const trimWhite = getCachedSolidMat('#eff0ec', 0.72, 0.04);

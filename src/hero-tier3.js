@@ -8,6 +8,7 @@ import {
   addUvBox,
   applyGroundContactAO,
   applyRoofSnow,
+  applySeasonalLawn,
   buildMerged,
   getCachedSolidMat,
   getCachedTileRoofMat,
@@ -36,7 +37,10 @@ import {
 import {
   buildBranchTrunkGeometry,
   buildBroadleafCanopyCardsGeo,
+  buildCedarCanopyCardsGeo,
   getBarkMaterial,
+  getBlenderTreeFullTrunkSync,
+  getBlenderTreePartsSync,
   getHeroFoliageMaterial,
 } from './foliage-cards.js';
 
@@ -199,10 +203,8 @@ export function buildShouxiShangjing056(bGroup, ring, obb, mats, darkPortalMat, 
   const stepMat = getCachedSolidMat('#c4c2bc', 0.76);
   const goldAwardMat = getCachedSolidMat('#d4a644', 0.30, 0.75);
   const sconceMat = new THREE.MeshStandardMaterial({ color: '#f5e2a8', emissive: '#ffcf70', emissiveIntensity: 0.6, roughness: 0.3 });
-  const lawnMat = getCachedSolidMat('#4e7d40', 0.94);
+  const lawnMat = applySeasonalLawn(new THREE.MeshStandardMaterial({ color: '#4e7d40', roughness: 0.94 }));
   const taihuMat = new THREE.MeshStandardMaterial({ map: getStoneTexture('#c9cdd0'), bumpMap: stoneBump, bumpScale: 0.08, roughness: 0.84 });
-  const cedarMat = getCachedSolidMat('#2d5630', 0.90);
-  const barkMat = getCachedSolidMat('#5a4636', 0.92);
 
   // 1) 三段体量精准对齐官方 10 顶点 GIS 轮廓（x∈[101.35, 162.54], z∈[-133.19, -105.64]）
   const mainBody = addUvBox(bGroup, 130.7, -123.1, 58.0, 19.6, 0, H, whiteWallMat, roofDeckMat, pebbleBrownMat);
@@ -348,7 +350,7 @@ export function buildShouxiShangjing056(bGroup, ring, obb, mats, darkPortalMat, 
   pushBox(parapetGeos, 0.60, H - 1.0, 0.24, 101.26, H * 0.52, -113.15);
   pushBox(parapetGeos, 0.60, H - 1.0, 0.24, 101.26, H * 0.52, -109.25);
 
-  // 前庭草坪（x=123..148, z=-109.5..-105.8）+ 2.6m 浅灰太湖石与朱红篆印“數” + 4 株垂枝雪松
+  // 前庭草坪（x=123..148, z=-109.5..-105.8）+ 2.6m 浅灰太湖石与朱红篆印“數” + 4 株摄影级枝叶卡垂枝雪松
   const fLawn = new THREE.Mesh(new THREE.BoxGeometry(25.0, 0.14, 3.7), lawnMat);
   fLawn.position.set(135.5, 0.07, -107.65);
   fLawn.receiveShadow = true;
@@ -360,20 +362,46 @@ export function buildShouxiShangjing056(bGroup, ring, obb, mats, darkPortalMat, 
   const seal = createSignMesh('數', 'taihu_seal_red', 0.95, 0.95, { transparent: true });
   seal.position.set(134.5, 1.48, -106.72);
   bGroup.add(rock, seal);
-  const trunkGeos = [];
-  const leafGeos = [];
-  for (const [cx, cz, ch] of [[126.5, -107.8, 6.2], [130.2, -107.2, 5.4], [140.5, -107.5, 6.6], [145.0, -107.9, 5.8]]) {
-    const t = new THREE.CylinderGeometry(0.10, 0.18, ch * 0.65, 6);
-    t.translate(cx, ch * 0.325, cz);
-    trunkGeos.push(t);
-    for (let lv = 0; lv < 4; lv += 1) {
-      const cone = new THREE.ConeGeometry(1.45 - lv * 0.24, 1.55, 8);
-      cone.translate(cx, 2.2 + lv * (ch * 0.18), cz);
-      leafGeos.push(cone);
-    }
-  }
-  addMerged(bGroup, trunkGeos, barkMat);
-  addMerged(bGroup, leafGeos, cedarMat);
+  const cedarSpecs = [[126.5, -107.8, 6.2], [130.2, -107.2, 5.4], [140.5, -107.5, 6.6], [145.0, -107.9, 5.8]];
+  const blCedar = getBlenderTreePartsSync('tree_cedar');
+  const useBlCedar = Boolean(blCedar?.trunkGeo && blCedar?.crownGeo);
+  const cedarTrunkGeo = useBlCedar
+    ? blCedar.trunkGeo
+    : buildBranchTrunkGeometry({
+      trunkH: 9.45, trunkR: 0.32, topRadiusRatio: 0.08, baseY: 0.0,
+      branches: 12, branchStartY: 2.7, branchSpanY: 5.8, branchLen: 1.85,
+      taperBranches: true, seed: 561, barkRepeatY: 3.5,
+    });
+  const cedarCrownGeo = useBlCedar ? blCedar.crownGeo : buildCedarCanopyCardsGeo(562);
+  const cedarTrunkInst = new THREE.InstancedMesh(
+    cedarTrunkGeo,
+    useBlCedar ? getBarkMaterial('cedar', null, { vertexColors: true }) : getBarkMaterial('cedar'),
+    cedarSpecs.length
+  );
+  const cedarCrownInst = new THREE.InstancedMesh(
+    cedarCrownGeo,
+    getHeroFoliageMaterial('cedar', { color: '#3b583a', deciduous: false }),
+    cedarSpecs.length
+  );
+  cedarTrunkInst.castShadow = true;
+  cedarTrunkInst.receiveShadow = true;
+  cedarTrunkInst.frustumCulled = false;
+  cedarCrownInst.castShadow = true;
+  cedarCrownInst.receiveShadow = true;
+  cedarCrownInst.frustumCulled = false;
+  const cedarDummy = new THREE.Object3D();
+  cedarSpecs.forEach(([cx, cz, ch], ci) => {
+    const sc = ch / 9.8;
+    cedarDummy.position.set(cx, 0.12, cz);
+    cedarDummy.rotation.set(0, ci * 1.45 + 0.35, 0);
+    cedarDummy.scale.setScalar(sc);
+    cedarDummy.updateMatrix();
+    cedarTrunkInst.setMatrixAt(ci, cedarDummy.matrix);
+    cedarCrownInst.setMatrixAt(ci, cedarDummy.matrix);
+  });
+  cedarTrunkInst.instanceMatrix.needsUpdate = true;
+  cedarCrownInst.instanceMatrix.needsUpdate = true;
+  bGroup.add(cedarTrunkInst, cedarCrownInst);
 
   bGroup.add(swGroup);
   for (const [geos, mat] of [
@@ -612,7 +640,7 @@ export function buildShouxiTeaching008(bGroup, ring, obb, mats, darkPortalMat, r
     roughness: 0.86,
   });
   const walkwayCurbMat = getCachedSolidMat('#dcdfe2', 0.82);
-  const lawnMat = getCachedSolidMat('#4f7c42', 0.94);
+  const lawnMat = applySeasonalLawn(new THREE.MeshStandardMaterial({ color: '#4f7c42', roughness: 0.94 }));
   const skylightBaseMat = getCachedSolidMat('#565d64', 0.80);
   const skylightGlassMat = new THREE.MeshPhysicalMaterial({
     color: '#7aa6bc',
@@ -2250,9 +2278,18 @@ export function buildYangzijinDuxue009(bGroup, ring, obb, mats, darkPortalMat, r
   cPath.receiveShadow = true;
   mainWrap.add(cPath);
   const courtTrees = [[-54, 42], [-44, 35], [-35, 43], [-54, 53], [-42, 54]];
-  const courtTrunkGeo = buildBranchTrunkGeometry({ trunkH: 3.1, trunkR: 0.22, baseY: 0, branches: 5, branchStartY: 2.2, branchLen: 1.4, seed: 909 });
-  const courtCrownGeo = buildBroadleafCanopyCardsGeo(910);
-  const courtTrunkInst = new THREE.InstancedMesh(courtTrunkGeo, getBarkMaterial('platanus'), courtTrees.length);
+  const blCourtTrunk = getBlenderTreeFullTrunkSync('tree_broadleaf_a');
+  const blCourt = getBlenderTreePartsSync('tree_broadleaf_a');
+  const useBlCourt = Boolean(blCourtTrunk && blCourt?.crownGeo);
+  const courtTrunkGeo = useBlCourt
+    ? blCourtTrunk
+    : buildBranchTrunkGeometry({ trunkH: 3.1, trunkR: 0.22, baseY: 0, branches: 5, branchStartY: 2.2, branchLen: 1.4, seed: 909 });
+  const courtCrownGeo = useBlCourt ? blCourt.crownGeo : buildBroadleafCanopyCardsGeo(910);
+  const courtTrunkInst = new THREE.InstancedMesh(
+    courtTrunkGeo,
+    useBlCourt ? getBarkMaterial('platanus', null, { vertexColors: true }) : getBarkMaterial('platanus'),
+    courtTrees.length
+  );
   const courtCrownInst = new THREE.InstancedMesh(courtCrownGeo, getHeroFoliageMaterial('broadleaf', { color: '#547840', deciduous: true }), courtTrees.length);
   courtTrunkInst.castShadow = true;
   courtTrunkInst.frustumCulled = false;

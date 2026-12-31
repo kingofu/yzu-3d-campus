@@ -2822,7 +2822,7 @@ export function setupUI({
     const hits = raycaster.intersectObjects(campus.pickables, false);
     const hoverMeta = hits.length > 0 ? resolvePickMeta(hits[0]) : null;
     if (hoverMeta) {
-      campus.setHover(hoverMeta.kind === 'building' ? hoverMeta.id : null);
+      campus.setHover(null);
       campus.setLandmarkHover?.(hoverMeta);
       dom.style.cursor = 'pointer';
       hoverTip.textContent = hoverMeta.name;

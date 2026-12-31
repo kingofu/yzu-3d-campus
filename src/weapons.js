@@ -2,6 +2,7 @@
 import * as THREE from 'three';
 import { getSoftGlowTexture } from './textures.js';
 import { getSharedSfxAudioContext } from './audio.js';
+import { getCachedBlenderModelSync, instantiateBlenderModel } from './blender-models.js';
 
 export const WEAPON_DEFS = {
   rifle: {
@@ -398,8 +399,37 @@ function buildStarMuzzleFlash(colorHex = '#ffd26b', scale = 1.0) {
   return grp;
 }
 
+// 优先挂载已预载的 Blender 武器模型并隐藏程序化主体；未命中时先保留程序化模型并异步替换
+function attachBlenderWeaponOrKeepProcedural(gunGroup, procGroup, weaponKey) {
+  const cached = getCachedBlenderModelSync('weapons', weaponKey);
+  if (cached) {
+    cached.group.traverse((o) => {
+      if (o.isMesh) o.frustumCulled = false;
+    });
+    procGroup.visible = false;
+    gunGroup.add(cached.group);
+    return;
+  }
+  gunGroup.add(procGroup);
+  instantiateBlenderModel('weapons', weaponKey)
+    .then((res) => {
+      if (!res) return;
+      res.group.traverse((o) => {
+        if (o.isMesh) {
+          o.castShadow = false;
+          o.receiveShadow = false;
+          o.frustumCulled = false;
+        }
+      });
+      procGroup.visible = false;
+      gunGroup.add(res.group);
+    })
+    .catch(() => {});
+}
+
 export function buildRifleViewmodel() {
   const gun = new THREE.Group();
+  const procGroup = new THREE.Group();
   const metal = getGunmetalTextures();
   const gripTex = getPolymerGripTextures();
   const reticleTex = getReticleTexture();
@@ -481,7 +511,7 @@ export function buildRifleViewmodel() {
   for (let i = 0; i < 11; i += 1) {
     const tooth = new THREE.Mesh(new THREE.BoxGeometry(0.040, 0.007, 0.018), accentMat);
     tooth.position.set(0, 0.055, 0.11 - i * 0.038);
-    gun.add(tooth);
+    procGroup.add(tooth);
   }
 
   // M-LOK 镂空护木 + 侧面微光状态灯条
@@ -490,7 +520,7 @@ export function buildRifleViewmodel() {
   for (let i = 0; i < 4; i += 1) {
     const vent = new THREE.Mesh(new THREE.BoxGeometry(0.060, 0.014, 0.032), darkMat);
     vent.position.set(0, 0.016, -0.21 - i * 0.055);
-    gun.add(vent);
+    procGroup.add(vent);
   }
   const statusLed = new THREE.Mesh(new THREE.BoxGeometry(0.006, 0.007, 0.046), ledCyanMat);
   statusLed.position.set(-0.029, 0.028, -0.22);
@@ -557,17 +587,20 @@ export function buildRifleViewmodel() {
   const flash = buildStarMuzzleFlash('#ffd26b', 1.0);
   flash.position.set(0, 0.016, -0.66);
 
-  gun.add(
+  procGroup.add(
     upperReceiver, lowerReceiver, ejectPort, railBase, handguard, statusLed,
-    barrel, muzzle, suppressor,
-    opticMount, opticHoodTop, opticWallL, opticWallR, opticGlass, reticlePlane,
-    chargeHandle, magUpper, magLower, grip, foregrip, stockTube, stockBody, flash
+    barrel, muzzle,
+    opticMount, opticHoodTop, opticWallL, opticWallR,
+    chargeHandle, magUpper, magLower, grip, foregrip, stockTube, stockBody
   );
+  gun.add(suppressor, opticGlass, reticlePlane, flash);
+  attachBlenderWeaponOrKeepProcedural(gun, procGroup, 'rifle');
   return { group: gun, flash, suppressor, muzzleTipLocal: new THREE.Vector3(0, 0.016, -0.64) };
 }
 
 export function buildShotgunViewmodel() {
   const gun = new THREE.Group();
+  const procGroup = new THREE.Group();
   const metal = getGunmetalTextures();
   const walnut = getWalnutTextures();
   const gripTex = getPolymerGripTextures();
@@ -614,7 +647,7 @@ export function buildShotgunViewmodel() {
     shell.position.set(-0.046, -0.008, sz);
     const cap = new THREE.Mesh(new THREE.CylinderGeometry(0.0095, 0.0095, 0.014, 8), brassMat);
     cap.position.set(-0.046, 0.020, sz);
-    gun.add(shell, cap);
+    procGroup.add(shell, cap);
   }
 
   const topBarrel = new THREE.Mesh(new THREE.CylinderGeometry(0.019, 0.020, 0.46, 12), barrelMat);
@@ -639,7 +672,7 @@ export function buildShotgunViewmodel() {
   for (let i = 0; i < 4; i += 1) {
     const groove = new THREE.Mesh(new THREE.BoxGeometry(0.070, 0.006, 0.016), rubberMat);
     groove.position.set(0, -0.018, -0.21 - i * 0.042);
-    gun.add(groove);
+    procGroup.add(groove);
   }
 
   const stock = new THREE.Mesh(new THREE.BoxGeometry(0.058, 0.108, 0.28), woodMat);
@@ -651,12 +684,15 @@ export function buildShotgunViewmodel() {
   const flash = buildStarMuzzleFlash('#ffae52', 1.45);
   flash.position.set(0, 0.026, -0.62);
 
-  gun.add(receiver, ejectPort, saddleBase, topBarrel, heatShield, frontSight, tubeMag, barrelClamp, pump, stock, buttpad, flash);
+  procGroup.add(receiver, ejectPort, saddleBase, topBarrel, heatShield, frontSight, tubeMag, barrelClamp, pump, stock, buttpad);
+  gun.add(flash);
+  attachBlenderWeaponOrKeepProcedural(gun, procGroup, 'shotgun');
   return { group: gun, flash, muzzleTipLocal: new THREE.Vector3(0, 0.026, -0.58) };
 }
 
 export function buildCrowbarViewmodel() {
   const bar = new THREE.Group();
+  const procGroup = new THREE.Group();
   const metal = getGunmetalTextures();
   const gripTex = getPolymerGripTextures();
 
@@ -702,7 +738,8 @@ export function buildCrowbarViewmodel() {
   grip.rotation.x = -0.35;
   grip.position.set(0.02, -0.22, -0.07);
 
-  bar.add(shaft, hook, clawL, clawR, grip);
+  procGroup.add(shaft, hook, clawL, clawR, grip);
+  attachBlenderWeaponOrKeepProcedural(bar, procGroup, 'crowbar');
   return { group: bar, flash: null, muzzleTipLocal: new THREE.Vector3(0, 0.2, -0.35) };
 }
 

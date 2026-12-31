@@ -5,7 +5,7 @@
 // - 随机配置：模板轮换、身高系数（由 life.js 传入）、配色（确定性随机种子，跨刷新稳定）、双肩包；
 // - 冬季深色厚装由 life.js 的 setSeason 驱动（围巾/雨伞因低模躯干易穿模已取消）；位置/路网避让/丧尸追击仍由 life.js 驱动。
 import * as THREE from 'three';
-import { GLTFLoader } from '../vendor/loaders/GLTFLoader.js';
+import { createCampusGltfLoader } from './gltf-loader.js';
 import { clone as cloneSkinned } from '../vendor/utils/SkeletonUtils.js';
 
 const PEOPLE_BASE = './assets/models/people';
@@ -141,7 +141,7 @@ let templatePromise = null;
 export function loadPeopleTemplates() {
   if (!templatePromise) {
     templatePromise = (async () => {
-      const loader = new GLTFLoader();
+      const loader = createCampusGltfLoader();
       const [charAnimGltf, humanAnimGltf, womanAnimGltf, ...charGltfs] = await Promise.all([
         loader.loadAsync(`${PEOPLE_BASE}/quaternius_people_anims.glb`),
         loader.loadAsync(`${PEOPLE_BASE}/quaternius_human_anims.glb`),

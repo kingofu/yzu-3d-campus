@@ -10,6 +10,8 @@ import {
   getBalconyRailingTexture,
 } from './textures.js';
 import { createSignMesh } from './hero-helpers.js';
+import { getMergedBlenderColorGeometrySync } from './blender-models.js';
+import { hasB9Subs, getB9Material, queueB9Sub, queueB9Unit, queueBalustradeRun } from './arch-lego.js';
 
 const NON_DORM_RE = /幼儿园|招待所|食堂|餐厅|锅炉|水泵|配电|浴室|仓库|值班|车棚|传达室|医院|社团|活动中心/;
 
@@ -43,7 +45,7 @@ function formatDormPlaqueLabel(rawName) {
 }
 
 // 寻找距离宿舍最近校内道路的方向向量，使宿舍入口雨篷与楼号牌正对学生步行道路
-function findNearestRoadDir(cx, cz, roads) {
+export function findNearestRoadDir(cx, cz, roads) {
   let bestDist2 = Infinity;
   let bestDx = 0;
   let bestDz = 1;
@@ -370,7 +372,30 @@ export function finalizeDormInstancedMeshes(parentGroup, collector) {
   buildInst(collector.rails, railPlane, railMat, false, true);
   buildInst(collector.fins, unitBox, finMat, true, true);
   buildInst(collector.acShelves, unitBox, shelfMat, false, true);
-  buildInst(collector.acUnits, unitBox, acUnitMat, true, true);
+  const blenderAcGeo = getMergedBlenderColorGeometrySync('lego', 'ac_unit');
+  if (blenderAcGeo && collector.acUnits.length > 0) {
+    const acVertexMat = new THREE.MeshStandardMaterial({
+      color: '#ffffff',
+      vertexColors: true,
+      roughness: 0.54,
+      metalness: 0.16,
+    });
+    const acInst = new THREE.InstancedMesh(blenderAcGeo, acVertexMat, collector.acUnits.length);
+    acInst.castShadow = true;
+    acInst.receiveShadow = true;
+    for (let i = 0; i < collector.acUnits.length; i += 1) {
+      const u = collector.acUnits[i];
+      dummy.position.set(u.x, u.y, u.z);
+      dummy.rotation.set(0, u.rotY, 0);
+      dummy.scale.set(u.sx / 0.82, u.sy / 0.56, u.sz / 0.34);
+      dummy.updateMatrix();
+      acInst.setMatrixAt(i, dummy.matrix);
+    }
+    acInst.instanceMatrix.needsUpdate = true;
+    parentGroup.add(acInst);
+  } else {
+    buildInst(collector.acUnits, unitBox, acUnitMat, true, true);
+  }
   buildInst(collector.ledges, unitBox, finMat, false, true);
 
   // 标记宿舍亮窗材质与实例网格，供 campus.js 按深夜时钟减少亮灯寝室数量（缩 count 即关闭靠后的亮灯寝室）
@@ -443,35 +468,120 @@ export function addTeachingBuildingEntrance(bGroup, building, ring, obb, height,
   const porchW = Math.min(10.5, Math.max(6.4, bestEdge.len * 0.24));
   const porchD = 2.6;
   const canopyY = Math.min(4.2, Math.max(3.6, plinthH + 3.35));
+  // Batch 9：教学楼入口升级为 GLB 钢拉杆玻璃雨棚 + 古典柱础柱头 + 平台侧石栏杆（原子检查缺失时保留原程序化回退）
+  const blCan = hasB9Subs('entry_canopy_modern', ['frame', 'glass']);
+  const blCap = hasB9Subs('column_capital_classic', ['capital', 'base']);
+  const blBal = hasB9Subs('balustrade_stone_seg', ['rail', 'post']);
 
   const canopy = new THREE.Mesh(new THREE.BoxGeometry(porchW, 0.44, porchD), mats.trimMat);
   canopy.position.set(0, canopyY, porchD * 0.48);
   canopy.castShadow = true;
   canopy.receiveShadow = true;
 
-  const colH = Math.max(2.6, canopyY - 0.22);
+  const szC = porchD / 3.0;
+  const zcLocal = -0.03 + 1.50 * szC;
+  const zFrontBeam = zcLocal + 1.46 * szC; // GLB 前封口钢梁中心（z_local=1.46）在 pWrap 下的精确位置
+  const colTopY = blCan ? canopyY : canopyY - 0.22; // GLB 原点 y=canopyY-1.14 → 钢梁底恰为 canopyY
+  const scB = 0.66, scC = 0.76;
+  const platTopY = 0.42; // step 顶面（0.21 + 0.42/2）
+  const yBase0 = platTopY - 0.002;
+  const yCapBot = colTopY - 0.40 * scC;
+  const colOffX = blCan ? Math.min(porchW * 0.42, 3.2 * (porchW / 8.0)) : porchW * 0.42;
+  const colZ = blCan ? zFrontBeam : porchD * 0.82;
+
+  let shaftYBot = 0, shaftYTop = colTopY;
+  if (blCan && blCap) {
+    shaftYBot = (yBase0 + 0.34 * scB) - 0.012;
+    shaftYTop = yCapBot + 0.03;
+  } else {
+    shaftYBot = 0;
+    shaftYTop = blCap ? colTopY - 0.06 : colTopY;
+  }
+  if (shaftYTop - shaftYBot < 1.8) { shaftYBot = 0.42; shaftYTop = colTopY; }
+  const shaftH = shaftYTop - shaftYBot;
+
   for (const side of [-1, 1]) {
-    const col = new THREE.Mesh(new THREE.BoxGeometry(0.42, colH, 0.42), mats.trimMat);
-    col.position.set(side * (porchW * 0.42), colH * 0.5, porchD * 0.82);
+    const col = blCan
+      ? new THREE.Mesh(new THREE.CylinderGeometry(0.21, 0.23, shaftH, 16), mats.trimMat)
+      : new THREE.Mesh(new THREE.BoxGeometry(0.42, shaftH, 0.42), mats.trimMat);
+    col.position.set(side * colOffX, (shaftYBot + shaftYTop) * 0.5, colZ);
     col.castShadow = true;
     col.receiveShadow = true;
     pWrap.add(col);
   }
 
-  const step = new THREE.Mesh(new THREE.BoxGeometry(porchW + 0.9, 0.42, porchD + 0.65), mats.plinthMat);
+  const stepMat = blCan ? (getB9Material('planter_granite_box', 'stone') || mats.plinthMat) : mats.plinthMat;
+  const step = new THREE.Mesh(new THREE.BoxGeometry(porchW + 0.9, 0.42, porchD + 0.65), stepMat);
   step.position.set(0, 0.21, porchD * 0.5);
   step.receiveShadow = true;
+  step.castShadow = true;
+  if (blCan) {
+    // 两级浅灰花岗岩台阶：下阶踏步台从地面托起上阶，替代原深灰厚黑箱观感（上阶顶面仍严格为 0.42，柱础栏杆基准不变）
+    const lowerStep = new THREE.Mesh(new THREE.BoxGeometry(porchW + 2.2, 0.22, porchD + 1.85), stepMat);
+    lowerStep.position.set(0, 0.08, porchD * 0.5 + 0.18);
+    lowerStep.receiveShadow = true;
+    lowerStep.castShadow = true;
+    pWrap.add(lowerStep);
+  }
 
-  const doorW = Math.min(5.8, porchW * 0.62);
-  const doorH = Math.min(3.15, colH - 0.25);
+  const doorW = Math.min(5.8, porchW * (blCan ? 0.54 : 0.62));
+  const doorH = Math.min(3.15, blCan ? canopyY - 0.95 : colTopY - 0.25);
   const door = new THREE.Mesh(new THREE.BoxGeometry(doorW, doorH, 0.28), darkPortalMat);
   door.position.set(0, 0.42 + doorH * 0.5, 0.14);
+  if (blCan) {
+    // 浅灰石材门框包边（左右门梃与门楣），使入口呈真实门框造型而非黑蓝薄板
+    const frameW = 0.24;
+    for (const sxS of [-1, 1]) {
+      const jamb = new THREE.Mesh(new THREE.BoxGeometry(frameW, doorH + 0.24, 0.44), stepMat);
+      jamb.position.set(sxS * (doorW * 0.5 + frameW * 0.5 - 0.01), 0.42 + (doorH + 0.24) * 0.5 - 0.04, 0.15);
+      jamb.castShadow = true; jamb.receiveShadow = true;
+      pWrap.add(jamb);
+    }
+    const lintelBar = new THREE.Mesh(new THREE.BoxGeometry(doorW + frameW * 2 + 0.12, 0.24, 0.46), stepMat);
+    lintelBar.position.set(0, 0.42 + doorH + 0.12, 0.15);
+    lintelBar.castShadow = true; lintelBar.receiveShadow = true;
+    pWrap.add(lintelBar);
+  }
 
   const label = formatTeachingPlaqueLabel(building.名称);
   const plaqueW = Math.min(porchW * 0.84, Math.max(4.0, label.length * 0.92));
-  const plaque = createSignMesh(label, 'teaching_plaque', plaqueW, 1.18, { transparent: false });
-  plaque.position.set(0, canopyY + 0.68, porchD * 0.96);
+  const plaque = createSignMesh(label, 'teaching_plaque', blCan ? Math.min(porchW * 0.78, Math.max(3.2, label.length * 0.66)) : plaqueW, blCan ? 0.62 : 1.18, { transparent: false });
+  // GLB 模式下楼名牌贴墙嵌装于雨棚上方实墙面（底 canopyY+0.10 高于玻璃顶 canopyY+0.06 4cm，背面嵌墙不悬空不飘）
+  // GLB 模式下楼名牌作雨棚前沿楣板招牌立于前封口钢梁顶（底嵌梁顶 1.5cm，距墙 2.5m 与墙面窗框/竖梃永不重叠）
+  plaque.position.set(0, blCan ? (canopyY + 0.385) : (canopyY + 0.68), blCan ? (zFrontBeam + 0.01) : porchD * 0.96);
+  plaque.userData.noMerge = true;
 
-  pWrap.add(canopy, step, door, plaque);
+  if (!blCan) pWrap.add(canopy);
+  pWrap.add(step, door, plaque);
+  if (blCan) pWrap.userData.b9PreciseCanopy = true;
   bGroup.add(pWrap);
+
+  const cosY = Math.cos(bestEdge.rotY), sinY = Math.sin(bestEdge.rotY);
+  const toW = (lx, lz) => [bestEdge.mx + lx * cosY + lz * sinY, bestEdge.mz - lx * sinY + lz * cosY];
+  if (blCan) {
+    const [wx, wz] = toW(0, zcLocal);
+    queueB9Unit(bGroup, 'entry_canopy_modern', [{
+      x: wx, y: canopyY - 1.14, z: wz, rotY: bestEdge.rotY, sx: porchW / 8.0, sy: 1, sz: szC,
+    }]);
+  }
+  if (blCap) {
+    for (const side of [-1, 1]) {
+      const [wx, wz] = toW(side * colOffX, colZ);
+      queueB9Sub(bGroup, 'column_capital_classic', 'base', [{ x: wx, y: yBase0, z: wz, rotY: bestEdge.rotY, sx: scB, sy: scB, sz: scB }]);
+      queueB9Sub(bGroup, 'column_capital_classic', 'capital', [{
+        x: wx, y: yCapBot, z: wz, rotY: bestEdge.rotY, sx: scC, sy: scC, sz: scC,
+      }]);
+    }
+  }
+  if (blBal) {
+    const halfX = (porchW + 0.9) * 0.5 - 0.16;
+    const zEnd = Math.min(porchD + 0.05, colZ - 0.5 * scB - 0.12);
+    if (zEnd - 0.45 >= 0.75) {
+      for (const side of [-1, 1]) {
+        const [x0, z0] = toW(side * halfX, 0.45);
+        const [x1, z1] = toW(side * halfX, zEnd);
+        queueBalustradeRun(bGroup, x0, z0, x1, z1, platTopY);
+      }
+    }
+  }
 }

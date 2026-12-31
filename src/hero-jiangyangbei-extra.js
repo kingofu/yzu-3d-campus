@@ -23,6 +23,8 @@ import {
   buildBranchTrunkGeometry,
   buildBroadleafCanopyCardsGeo,
   getBarkMaterial,
+  getBlenderTreeFullTrunkSync,
+  getBlenderTreePartsSync,
   getHeroFoliageMaterial,
 } from './foliage-cards.js';
 
@@ -918,9 +920,18 @@ export function buildJybKindergarten023(bGroup, ring, obb, mats, darkPortalMat) 
     [92.0, -102.6, 3.4, 2.7, true],
     [104.5, -102.2, 3.2, 2.5, false],
   ];
-  const treeTrunkGeo = buildBranchTrunkGeometry({ trunkH: 3.1, trunkR: 0.22, baseY: 0, branches: 5, branchStartY: 2.2, branchLen: 1.4, seed: 231 });
-  const treeCrownGeo = buildBroadleafCanopyCardsGeo(232);
-  const treeTrunkInst = new THREE.InstancedMesh(treeTrunkGeo, getBarkMaterial('platanus'), treeSpecs.length);
+  const blTreeTrunk = getBlenderTreeFullTrunkSync('tree_broadleaf_b');
+  const blTree = getBlenderTreePartsSync('tree_broadleaf_b');
+  const useBlTree = Boolean(blTreeTrunk && blTree?.crownGeo);
+  const treeTrunkGeo = useBlTree
+    ? blTreeTrunk
+    : buildBranchTrunkGeometry({ trunkH: 3.1, trunkR: 0.22, baseY: 0, branches: 5, branchStartY: 2.2, branchLen: 1.4, seed: 231 });
+  const treeCrownGeo = useBlTree ? blTree.crownGeo : buildBroadleafCanopyCardsGeo(232);
+  const treeTrunkInst = new THREE.InstancedMesh(
+    treeTrunkGeo,
+    useBlTree ? getBarkMaterial('platanus', null, { vertexColors: true }) : getBarkMaterial('platanus'),
+    treeSpecs.length
+  );
   const treeCrownInst = new THREE.InstancedMesh(treeCrownGeo, getHeroFoliageMaterial('broadleaf', { color: '#587c44', deciduous: true }), treeSpecs.length);
   treeTrunkInst.castShadow = true;
   treeTrunkInst.frustumCulled = false;
