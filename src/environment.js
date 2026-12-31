@@ -12524,11 +12524,22 @@ function createNightRainSystem(group) {
   let modeKey = 'afternoon';
   let weatherKey = 'clear';
   let quality = 'high';
+  let extremeRain = null;
 
   function refreshState() {
-    const active = (modeKey === 'dawn' || weatherKey === 'rain') && quality !== 'low';
+    const active = Boolean(extremeRain) || ((modeKey === 'dawn' || weatherKey === 'rain') && quality !== 'low');
     rainGroup.visible = active;
     if (active) {
+      if (extremeRain) {
+        rainMat.uniforms.uOpacity.value = extremeRain.opacity ?? 0.75;
+        const w = extremeRain.wind || [7.2, -27.0, 3.8];
+        rainMat.uniforms.uWind.value.set(w[0], w[1], w[2]);
+        const tierRatio = quality === 'low' ? 0.32 : quality === 'medium' ? 0.80 : 1.0;
+        const count = Math.max(120, Math.floor(MAX_DROPS * tierRatio * (extremeRain.density ?? 1.0)));
+        rainGeo.setDrawRange(0, Math.min(MAX_DROPS, count) * 6);
+        ripMesh.visible = quality !== 'low';
+        return;
+      }
       const isDawn = modeKey === 'dawn';
       const isDusk = modeKey === 'dusk';
       rainMat.uniforms.uOpacity.value = isDawn ? 0.44 : isDusk ? 0.42 : 0.50;
@@ -12541,6 +12552,10 @@ function createNightRainSystem(group) {
   }
 
   return {
+    setExtremeRain(opts = null) {
+      extremeRain = opts ? { ...opts } : null;
+      refreshState();
+    },
     setLightingPreset(nextKey) {
       modeKey = nextKey || 'afternoon';
       refreshState();
@@ -12730,12 +12745,13 @@ export async function buildEnvironment(parentGroup, data, bounds, pickables) {
       if (preset.skyMid) waterUniforms.uSkyMid.value.set(preset.skyMid);
       if (preset.skyHorizon) waterUniforms.uSkyHorizon.value.set(preset.skyHorizon);
       if (preset.sunColor) waterUniforms.uSunColor.value.set(preset.sunColor);
-      waterUniforms.uRain.value = isRainNow ? 1.0 : 0.0;
+      waterUniforms.uRain.value = extremeEnv?.waterRain != null ? extremeEnv.waterRain : (isRainNow ? 1.0 : 0.0);
     }
 
     // 叶片/树皮天气与四季联动 Uniform（uSkyFillColor 采用线性空间 RGB，与原天光包裹漫射量级一致）
     envUniforms.uRain.value = isRainNow ? 1.0 : 0.0;
-    envUniforms.uWindBoost.value = isRainNow ? 1.85 : isSnowing ? 1.50 : isOvercast ? 1.25 : 1.0;
+    const baseWindBoost = isRainNow ? 1.85 : isSnowing ? 1.50 : isOvercast ? 1.25 : 1.0;
+    envUniforms.uWindBoost.value = extremeEnv?.windBoost != null ? extremeEnv.windBoost : baseWindBoost;
     const isWinterVis = climateState.visualSeason === 'winter';
     const skyFillRgb = (isRainNight || isDampNight)
       ? [0.03, 0.045, 0.065]
@@ -12771,12 +12787,16 @@ export async function buildEnvironment(parentGroup, data, bounds, pickables) {
                 ? (currentSeasonKey === 'winter' ? '#9cb2c2' : '#bccad4')
                 : (currentSeasonKey === 'winter' ? '#9cb4c6' : '#ffffff');
     const lakeEnv = isDusk ? 2.65 : (isRainNight || isDampNight) ? 2.2 : (isDryMuted ? 1.75 : (currentSeasonKey === 'winter' ? 2.35 : 2.05));
+    const finalLakeTint = preset?.lakeTint || lakeTint;
     for (const lm of lakeMaterials || []) {
-      lm.color.set(lakeTint);
+      lm.color.set(finalLakeTint);
       lm.envMapIntensity = lakeEnv;
     }
     refreshHeroWater();
   }
+
+  let extremeEnv = null;
+  let powerFlickerMul = 1.0;
 
   // ===== 统一环境状态：季节(物候) × 天气(降水/大气) 的唯一派生入口 =====
   // 规则（积雪固定强度，暂不分档）：
@@ -12807,10 +12827,12 @@ export async function buildEnvironment(parentGroup, data, bounds, pickables) {
 
   function applyClimate() {
     climateState = deriveClimate(currentSeasonKey, currentWeatherKey);
-    envUniforms.uSnowBlend.value = climateState.groundSnow;
-    envUniforms.uRoofSnow.value = climateState.roofSnow;
-    GLOBAL_SNOW_UNIFORM.value = climateState.roofSnow;
-    GLOBAL_GROUND_SNOW_UNIFORM.value = climateState.groundSnow;
+    const gSnow = extremeEnv?.groundSnow != null ? extremeEnv.groundSnow : climateState.groundSnow;
+    const rSnow = extremeEnv?.roofSnow != null ? extremeEnv.roofSnow : climateState.roofSnow;
+    envUniforms.uSnowBlend.value = gSnow;
+    envUniforms.uRoofSnow.value = rSnow;
+    GLOBAL_SNOW_UNIFORM.value = rSnow;
+    GLOBAL_GROUND_SNOW_UNIFORM.value = gSnow;
     return climateState;
   }
 
@@ -12928,9 +12950,47 @@ export async function buildEnvironment(parentGroup, data, bounds, pickables) {
     applySurfaceWetness(lastPresetKey, lastPreset);
   }
 
+  function applyLampIntensity() {
+    const presetKey = lastPresetKey;
+    const lampBoost = lastPreset?.lampGlow != null ? Math.max(0, lastPreset.lampGlow) : 0;
+    const nightActive = Boolean(nightSchedule) && presetKey === 'dusk';
+    const lampRatio = nightActive ? nightSchedule.ratio : 1;
+    streetCtrl.setNightLightRatio?.(lampRatio, nightActive);
+    streetCtrl.setLightingPreset?.(lampBoost >= 0.65 && presetKey !== 'dusk' ? 'dusk' : presetKey);
+    const lampFactor = (nightActive ? (0.35 + 0.65 * lampRatio) : 1) * powerFlickerMul;
+    const baseBridge = presetKey === 'dusk' ? 3.0 : (presetKey === 'dawn' || presetKey === 'apocalypse') ? 2.6 : (lampBoost > 0.2 ? 2.5 * lampBoost : 0.06);
+    for (const m of bridgeLampMats) m.emissiveIntensity = baseBridge * lampFactor;
+    const baseFlood = presetKey === 'dusk' ? 3.4 : (presetKey === 'dawn' || presetKey === 'apocalypse') ? 3.2 : (lampBoost > 0.2 ? 2.4 * lampBoost : 0.14);
+    for (const m of floodlightMats) m.emissiveIntensity = baseFlood * (nightActive ? (0.45 + 0.55 * lampRatio) : 1) * powerFlickerMul;
+    for (const entry of parkNightMats || []) {
+      const base = presetKey === 'dusk' ? entry.dusk : (presetKey === 'dawn' || presetKey === 'apocalypse') ? entry.dusk * 0.78 : (lampBoost > 0.2 ? entry.dusk * Math.min(1, lampBoost) : entry.day);
+      entry.mat.emissiveIntensity = base * lampFactor;
+    }
+  }
+
   return {
     envGroup,
     bridges,
+    setExtremeOverrides(ov = null) {
+      extremeEnv = ov ? { ...ov } : null;
+      applyClimate();
+      if (extremeEnv?.rainWind) {
+        rainSystem.setExtremeRain?.({ wind: extremeEnv.rainWind, opacity: extremeEnv.rainOpacity, density: extremeEnv.rainDensity });
+      } else {
+        rainSystem.setExtremeRain?.(null);
+      }
+      if (extremeEnv?.snowWind) {
+        snowSystem.setExtremeSnow?.({ wind: extremeEnv.snowWind, fallSpeed: extremeEnv.snowFallSpeed, opacity: extremeEnv.snowOpacity });
+      } else {
+        snowSystem.setExtremeSnow?.(null);
+      }
+      atmosphere.setWindBoost?.(extremeEnv?.windBoost ?? 1.0);
+      applySurfaceWetness(lastPresetKey, lastPreset);
+    },
+    setPowerFlicker(mult = 1.0) {
+      powerFlickerMul = Math.max(0, Math.min(1.5, Number(mult) ?? 1.0));
+      applyLampIntensity();
+    },
     getSolidCircles: () => streetCtrl.getSolidCircles?.() || [],
     setSolidCircleSink: (sink) => streetCtrl.setSolidCircleSink?.(sink),
     setSeason: applySeason,
@@ -12964,21 +13024,10 @@ export async function buildEnvironment(parentGroup, data, bounds, pickables) {
       lastPresetKey = presetKey;
       lastPreset = preset;
       const nightActive = Boolean(nightSchedule) && presetKey === 'dusk';
-      const lampRatio = nightActive ? nightSchedule.ratio : 1;
-      streetCtrl.setNightLightRatio?.(lampRatio, nightActive);
-      streetCtrl.setLightingPreset?.(presetKey);
-      const lampFactor = nightActive ? (0.35 + 0.65 * lampRatio) : 1;
-      const bridgeLampEm = (presetKey === 'dusk' ? 3.0 : (presetKey === 'dawn' || presetKey === 'apocalypse') ? 2.6 : 0.06) * lampFactor;
-      for (const m of bridgeLampMats) m.emissiveIntensity = bridgeLampEm;
-      const floodEm = (presetKey === 'dusk' ? 3.4 : (presetKey === 'dawn' || presetKey === 'apocalypse') ? 3.2 : 0.14) * (nightActive ? (0.45 + 0.55 * lampRatio) : 1);
-      for (const m of floodlightMats) m.emissiveIntensity = floodEm;
-      for (const entry of parkNightMats || []) {
-        const base = presetKey === 'dusk' ? entry.dusk : (presetKey === 'dawn' || presetKey === 'apocalypse') ? entry.dusk * 0.78 : entry.day;
-        entry.mat.emissiveIntensity = base * lampFactor;
-      }
+      applyLampIntensity();
       particles.setLightingPreset(presetKey);
       lightPools.setNightLightRatio?.(nightActive ? nightSchedule.pointRatio : 1, nightActive);
-      lightPools.setLightingPreset(presetKey);
+      lightPools.setLightingPreset(preset?.lampGlow >= 0.65 && presetKey !== 'dusk' ? 'dusk' : presetKey);
       rainSystem.setLightingPreset(presetKey);
       snowSystem.setLightingPreset(presetKey);
       atmosphere.setLightingPreset?.(presetKey);

@@ -183,6 +183,8 @@ const COMPOSITE_FRAG = `
   uniform float uVignette;
   uniform vec3 uGradeTint;
   uniform float uSaturation;
+  uniform float uHeatHaze;
+  uniform float uTime;
   uniform vec2 uUvScale;
   uniform vec2 uUvMax;
   varying vec2 vUv;
@@ -203,7 +205,17 @@ const COMPOSITE_FRAG = `
   }
 
   void main() {
-    vec2 sceneUv = min(vUv * uUvScale, uUvMax);
+    vec2 baseUv = vUv;
+    if (uHeatHaze > 0.001) {
+      // 柔和贴地热浪折射：严格限定在画面最底部 24% 路面区域，保证所有建筑与 3D 悬浮铭牌锐利无糊
+      float lowerMask = smoothstep(0.24, 0.01, baseUv.y);
+      float w1 = sin(baseUv.y * 62.0 - uTime * 6.0 + baseUv.x * 18.0);
+      float w2 = cos(baseUv.y * 92.0 - uTime * 8.5 - baseUv.x * 24.0);
+      baseUv.x += (w1 * 0.65 + w2 * 0.35) * 0.00085 * uHeatHaze * lowerMask;
+      baseUv.y += w2 * 0.00035 * uHeatHaze * lowerMask;
+      baseUv = clamp(baseUv, vec2(0.001), vec2(0.999));
+    }
+    vec2 sceneUv = min(baseUv * uUvScale, uUvMax);
     vec3 sceneCol = texture2D(tScene, sceneUv).rgb;
     if (uAoStrength > 0.001) {
       float ao = texture2D(tAo, vUv).r;
@@ -266,6 +278,7 @@ export function createPostProcessor(renderer) {
       supported: false,
       setEnabled() {},
       setParams() {},
+      setHeatHaze() {},
       setQuality() {},
       resize() {},
       warmUp() {},
@@ -415,6 +428,8 @@ export function createPostProcessor(renderer) {
       uVignette: { value: 0.16 },
       uGradeTint: { value: new THREE.Color('#ffffff') },
       uSaturation: { value: 0.92 },
+      uHeatHaze: { value: 0.0 },
+      uTime: { value: 0.0 },
       uUvScale: { value: new THREE.Vector2(1, 1) },
       uUvMax: { value: new THREE.Vector2(1, 1) },
     },
@@ -825,6 +840,10 @@ export function createPostProcessor(renderer) {
     },
     setQuality,
     setParams,
+    setHeatHaze(amount = 0, time = 0) {
+      compositeMat.uniforms.uHeatHaze.value = Math.max(0, Math.min(2, Number(amount) || 0));
+      compositeMat.uniforms.uTime.value = Number(time) || 0;
+    },
     resize,
     warmUp,
     warmUpSceneOnly,

@@ -520,6 +520,7 @@ export function createCampusAtmosphere(parentGroup, data, bounds, envUniforms) {
   }
 
   const dummy = new THREE.Object3D();
+  let windBoostMul = 1.0;
 
   function refreshFlagAndHorizon() {
     const isNight = lightingKey === 'dawn' || lightingKey === 'apocalypse';
@@ -528,7 +529,8 @@ export function createCampusAtmosphere(parentGroup, data, bounds, envUniforms) {
     uplightMat.opacity = isDusk ? 0.62 : 0.42;
     baseGlowMat.opacity = isDusk ? 0.36 : 0.25;
 
-    flagUniformAmp.value = (weatherKey === 'rain' || seasonKey === 'winter') ? 0.38 : 0.24;
+    const baseAmp = (weatherKey === 'rain' || seasonKey === 'winter') ? 0.38 : 0.24;
+    flagUniformAmp.value = Math.min(1.15, baseAmp * windBoostMul);
 
     if (shouxiHorizon) {
       horizonMats.knollMat.color.set(seasonKey === 'winter' ? '#b8c8d4' : seasonKey === 'autumn' ? '#9e8f64' : '#7a9874');
@@ -539,7 +541,8 @@ export function createCampusAtmosphere(parentGroup, data, bounds, envUniforms) {
 
   function update(elapsed, dt = 0.016) {
     const safeDt = Math.min(0.05, Math.max(0.001, dt || 0.016));
-    flagUniformTime.value = elapsed * (weatherKey === 'rain' || seasonKey === 'winter' ? 1.45 : 1.0);
+    const flagRate = (weatherKey === 'rain' || seasonKey === 'winter' ? 1.45 : 1.0) * Math.max(0.5, Math.min(3.5, windBoostMul));
+    flagUniformTime.value = elapsed * flagRate;
 
     // 锦鲤游动
     if (koiInst && koiInst.visible) {
@@ -562,7 +565,7 @@ export function createCampusAtmosphere(parentGroup, data, bounds, envUniforms) {
     }
 
     // 楼顶风速仪旋转
-    const windMul = (weatherKey === 'rain' || seasonKey === 'winter') ? 1.85 : 1.0;
+    const windMul = ((weatherKey === 'rain' || seasonKey === 'winter') ? 1.85 : 1.0) * windBoostMul;
     for (const a of anemometers) {
       a.rotor.rotation.y += a.speed * windMul * safeDt;
     }
@@ -571,6 +574,10 @@ export function createCampusAtmosphere(parentGroup, data, bounds, envUniforms) {
   refreshFlagAndHorizon();
 
   return {
+    setWindBoost(mult = 1.0) {
+      windBoostMul = Math.max(0.2, Math.min(5.0, Number(mult) || 1.0));
+      refreshFlagAndHorizon();
+    },
     setSeason(sk) {
       seasonKey = sk || 'summer';
       refreshFlagAndHorizon();

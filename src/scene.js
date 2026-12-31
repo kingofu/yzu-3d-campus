@@ -375,6 +375,12 @@ export function createScene(container, campusCenter = { x: -48, z: 15 }, span = 
   let currentPreset = LIGHTING_PRESETS.afternoon;
   let currentSeasonKey = 'summer';
   let currentWeatherKey = 'clear';
+  let atmosphereOverride = null;
+  let baseSunIntensity = 3.65;
+  let baseHemiIntensity = 0.44;
+  let baseExposure = 1.04;
+  let basePostParams = { bloomStrength: 0.18, bloomThreshold: 1.0, exposure: 1.04, vignette: 0.16, gradeTint: '#ffffff', saturation: 0.92 };
+  const cameraShake = { x: 0, y: 0, z: 0, roll: 0 };
   const _blendBase = new THREE.Color();
   const _blendTint = new THREE.Color();
   function blendHex(baseHex, tintHex, amt) {
@@ -459,6 +465,9 @@ export function createScene(container, campusCenter = { x: -48, z: 15 }, span = 
         fogScale: p.fogScale ? [p.fogScale[0] * 0.68, p.fogScale[1] * 0.64] : p.fogScale,
       };
     }
+    if (atmosphereOverride && !isCombatTime) {
+      p = { ...p, ...atmosphereOverride };
+    }
     return p;
   }
   const shadowFocus = { active: false, x: 0, z: 0, half: shadowHalf };
@@ -477,9 +486,12 @@ export function createScene(container, campusCenter = { x: -48, z: 15 }, span = 
       return;
     }
     const [nearMul, farMul] = p.fogScale || [1.15, 3.1];
+    const isExtremeFog = Boolean(atmosphereOverride && Array.isArray(atmosphereOverride.fogScale));
     const isFogWeather = currentWeatherKey === 'fog' && currentPresetKey !== 'apocalypse' && currentPresetKey !== 'dawn';
-    scene.fog.near = Math.max(isFogWeather ? 60 : 240, Math.round(campusSpan * nearMul));
-    scene.fog.far = Math.max(isFogWeather ? 360 : 920, Math.round(campusSpan * farMul));
+    const minNear = isExtremeFog ? 6 : (isFogWeather ? 60 : 240);
+    const minFar = isExtremeFog ? 48 : (isFogWeather ? 360 : 920);
+    scene.fog.near = Math.max(minNear, Math.round(campusSpan * nearMul));
+    scene.fog.far = Math.max(minFar, Math.round(campusSpan * farMul));
   }
 
   function requestShadowUpdate() {
@@ -613,6 +625,7 @@ export function createScene(container, campusCenter = { x: -48, z: 15 }, span = 
   function resolvePhotoSkyKey() {
     if (!isHdriEnabled()) return null;
     if (currentPresetKey === 'dawn' || currentPresetKey === 'apocalypse') return null;
+    if (atmosphereOverride?.forceProceduralSky) return null;
     if (currentWeatherKey === 'overcast' || currentWeatherKey === 'rain' || currentWeatherKey === 'snow') {
       return 'overcast';
     }
@@ -666,10 +679,13 @@ export function createScene(container, campusCenter = { x: -48, z: 15 }, span = 
     sun.position.set(tx + ox, oy, tz + oz);
     sun.color.set(p.sunColor);
     sun.intensity = p.sunIntensity;
+    baseSunIntensity = p.sunIntensity;
 
     hemisphere.color.set(p.hemiSky);
     hemisphere.groundColor.set(p.hemiGround);
     hemisphere.intensity = p.hemiIntensity;
+    baseHemiIntensity = p.hemiIntensity;
+    baseExposure = p.exposure ?? 1.04;
 
     fillLight.color.set(p.fillColor);
     fillLight.intensity = p.fillIntensity;
@@ -710,17 +726,43 @@ export function createScene(container, campusCenter = { x: -48, z: 15 }, span = 
     scene.environment = envRt.texture;
     scene.environmentIntensity = envIntensityFor(p);
 
-    postProcessor.setParams({
+    basePostParams = {
       bloomStrength: p.bloomStrength ?? 0.18,
       bloomThreshold: p.bloomThreshold ?? 1.0,
       exposure: p.exposure ?? 1.04,
       vignette: p.vignette ?? 0.16,
       gradeTint: p.gradeTint ?? '#ffffff',
       saturation: p.saturation ?? 0.92,
-    });
+    };
+    postProcessor.setParams(basePostParams);
 
     for (const cb of listeners) cb(p, key, currentSeasonKey);
     requestShadowUpdate();
+  }
+
+  function setAtmosphereOverride(overrideObj = null) {
+    atmosphereOverride = overrideObj ? { ...overrideObj } : null;
+    applyLightingAndSeason();
+  }
+
+  function setFlashBoost(amount = 0) {
+    const a = Math.max(0, Math.min(2.0, Number(amount) || 0));
+    sun.intensity = baseSunIntensity + a * 3.8;
+    hemisphere.intensity = baseHemiIntensity + a * 1.45;
+    const exp = baseExposure + a * 0.42;
+    renderer.toneMappingExposure = exp;
+    postProcessor.setParams({
+      ...basePostParams,
+      exposure: exp,
+      bloomStrength: (basePostParams.bloomStrength ?? 0.18) + a * 0.25,
+    });
+  }
+
+  function setCameraShake(x = 0, y = 0, z = 0, roll = 0) {
+    cameraShake.x = x || 0;
+    cameraShake.y = y || 0;
+    cameraShake.z = z || 0;
+    cameraShake.roll = roll || 0;
   }
 
   function setTimeOfDay(presetKey) {
@@ -815,7 +857,25 @@ export function createScene(container, campusCenter = { x: -48, z: 15 }, span = 
   window.addEventListener('resize', resize);
 
   function renderFrame() {
-    postProcessor.render(scene, camera);
+    const hasShake = cameraShake.x !== 0 || cameraShake.y !== 0 || cameraShake.z !== 0 || cameraShake.roll !== 0;
+    if (!hasShake) {
+      postProcessor.render(scene, camera);
+      return;
+    }
+    const px = camera.position.x;
+    const py = camera.position.y;
+    const pz = camera.position.z;
+    const rz = camera.rotation.z;
+    camera.position.set(px + cameraShake.x, py + cameraShake.y, pz + cameraShake.z);
+    camera.rotation.z = rz + cameraShake.roll;
+    camera.updateMatrixWorld();
+    try {
+      postProcessor.render(scene, camera);
+    } finally {
+      camera.position.set(px, py, pz);
+      camera.rotation.z = rz;
+      camera.updateMatrixWorld();
+    }
   }
 
   // 着色器程序保活锚点：为每个已编译程序保留一个材质引用（标记 shared 不被 dispose），
@@ -1101,6 +1161,12 @@ export function createScene(container, campusCenter = { x: -48, z: 15 }, span = 
     setSeason,
     setWeather,
     setAtmosphere,
+    setAtmosphereOverride,
+    setFlashBoost,
+    setCameraShake,
+    setHeatHaze(amount = 0, time = 0) {
+      postProcessor.setHeatHaze?.(amount, time);
+    },
     getSeason: () => currentSeasonKey,
     getWeather: () => currentWeatherKey,
     onLightingChange(cb) {

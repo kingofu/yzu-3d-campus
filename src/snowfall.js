@@ -112,20 +112,35 @@ export function createSnowfallSystem(group) {
   let modeKey = 'afternoon';
   let weatherKey = 'clear';
   let quality = 'high';
+  let extremeSnow = null;
 
   function refreshState() {
-    const active = weatherKey === 'snow';
+    const active = weatherKey === 'snow' || Boolean(extremeSnow);
     snowGroup.visible = active;
     if (!active) return;
+    if (extremeSnow) {
+      const count = quality === 'low' ? 520 : quality === 'medium' ? 1120 : MAX_FLAKES;
+      geo.setDrawRange(0, count);
+      mat.uniforms.uOpacity.value = extremeSnow.opacity ?? 0.94;
+      const w = extremeSnow.wind || [6.2, 0, -2.6];
+      mat.uniforms.uWind.value.set(w[0], w[1], w[2]);
+      mat.uniforms.uFallSpeed.value = extremeSnow.fallSpeed ?? 4.8;
+      return;
+    }
     const count = quality === 'low' ? 320 : quality === 'medium' ? 760 : MAX_FLAKES;
     geo.setDrawRange(0, count);
     const isDusk = modeKey === 'dusk';
     const isNight = modeKey === 'apocalypse' || modeKey === 'dawn';
     mat.uniforms.uOpacity.value = isDusk ? 0.72 : isNight ? 0.5 : 0.82;
     mat.uniforms.uWind.value.set(isDusk ? 1.6 : 1.1, 0, isDusk ? 0.6 : -0.45);
+    mat.uniforms.uFallSpeed.value = 2.6;
   }
 
   return {
+    setExtremeSnow(opts = null) {
+      extremeSnow = opts ? { ...opts } : null;
+      refreshState();
+    },
     setLightingPreset(nextKey) {
       modeKey = nextKey || 'afternoon';
       refreshState();

@@ -2030,6 +2030,27 @@ export async function createCampusLife(parentGroup, data, pickables, bounds = nu
     }
   }
 
+  let drillMode = null;
+  let drillRefuges = [];
+  let drillHazard = null;
+
+  function setDrillMode(mode = null, refuges = [], hazard = null) {
+    drillMode = (mode === 'evacuate' || mode === 'hurry') ? mode : null;
+    drillRefuges = Array.isArray(refuges) ? refuges : [];
+    drillHazard = hazard || null;
+    if (drillMode === 'evacuate') {
+      for (const ped of pedestrians.values()) {
+        if (ped.isCombatOnly || ped.isBoss || ped.isFixed) continue;
+        ped.state = 'walk';
+        ped.stateTimer = 0.2;
+      }
+    }
+  }
+
+  function setDrillHazard(pos = null) {
+    drillHazard = pos || null;
+  }
+
   // 天气联动（人物）：统一环境状态——降雪切冬季厚装围巾，雨天撑伞
   function setWeather(weatherKey) {
     currentWeatherKey = weatherKey || 'clear';
@@ -4907,19 +4928,31 @@ export async function createCampusLife(parentGroup, data, pickables, bounds = nu
       } else {
         model.rightArm.rotation.z = 0;
         ped.stateTimer -= stepDt;
+        const speedMul = drillMode === 'evacuate' ? 2.25 : drillMode === 'hurry' ? 1.45 : 1.0;
+        if (drillMode === 'evacuate' && drillHazard) {
+          const hdx = pos.x - drillHazard.x;
+          const hdz = pos.z - drillHazard.z;
+          const hdist = Math.hypot(hdx, hdz);
+          if (hdist < 58 && hdist > 0.5) {
+            ped.state = 'walk';
+            ped.targetX = pos.x + (hdx / hdist) * 28;
+            ped.targetZ = pos.z + (hdz / hdist) * 28;
+            ped.stateTimer = 1.6;
+          }
+        }
         if (ped.state === 'walk') {
           const dx = ped.targetX - pos.x;
           const dz = ped.targetZ - pos.z;
           const dist = Math.hypot(dx, dz);
-          if (dist < 0.5 || ped.stateTimer <= 0) {
+          if (dist < (drillMode === 'evacuate' ? 2.2 : 0.5) || ped.stateTimer <= 0) {
             ped.state = 'idle';
-            ped.stateTimer = 1.5 + rand() * 3.5;
+            ped.stateTimer = drillMode === 'evacuate' ? (0.4 + rand() * 0.9) : drillMode === 'hurry' ? (0.6 + rand() * 1.4) : (1.5 + rand() * 3.5);
             model.leftLeg.rotation.x = 0;
             model.rightLeg.rotation.x = 0;
             model.leftArm.rotation.x = 0;
             model.rightArm.rotation.x = 0;
           } else {
-            const step = Math.min(dist, ped.speed * stepDt);
+            const step = Math.min(dist, ped.speed * speedMul * stepDt);
             const nx = pos.x + (dx / dist) * step;
             const nz = pos.z + (dz / dist) * step;
             if (isWalkable(nx, nz, 1.1)) {
@@ -4927,14 +4960,14 @@ export async function createCampusLife(parentGroup, data, pickables, bounds = nu
               pos.y = getGroundY(nx, nz);
               pos.z = nz;
               model.root.rotation.y = Math.atan2(dx, dz);
-              const swing = Math.sin(safeElapsed * 6.5 + pos.x * 0.2) * 0.42;
+              const swing = Math.sin(safeElapsed * (6.5 * Math.min(1.8, speedMul)) + pos.x * 0.2) * (drillMode === 'evacuate' ? 0.62 : 0.42);
               model.leftLeg.rotation.x = swing;
               model.rightLeg.rotation.x = -swing;
-              model.leftArm.rotation.x = -swing * 0.7;
-              model.rightArm.rotation.x = swing * 0.7;
+              model.leftArm.rotation.x = -swing * 0.75;
+              model.rightArm.rotation.x = swing * 0.75;
             } else {
               ped.state = 'idle';
-              ped.stateTimer = 1.2;
+              ped.stateTimer = drillMode === 'evacuate' ? 0.35 : 1.2;
             }
           }
         } else {
@@ -4943,14 +4976,30 @@ export async function createCampusLife(parentGroup, data, pickables, bounds = nu
           model.leftArm.rotation.x = 0;
           model.rightArm.rotation.x = 0;
           if (ped.stateTimer <= 0) {
-            const next = pickWalkTarget(pos.x, pos.z, 10, 32);
+            let next = null;
+            if (drillMode === 'evacuate' && drillRefuges.length > 0) {
+              let best = drillRefuges[0];
+              let bestD = Infinity;
+              for (const rf of drillRefuges) {
+                const d = Math.hypot(rf[0] - pos.x, rf[1] - pos.z);
+                if (d < bestD) { bestD = d; best = rf; }
+              }
+              if (bestD > 14) {
+                const ang = ((ped.index || 0) * 2.39996) % (Math.PI * 2);
+                const rad = 3.5 + ((ped.index || 0) % 5) * 2.4;
+                const tx = best[0] + Math.cos(ang) * rad;
+                const tz = best[1] + Math.sin(ang) * rad;
+                next = isWalkable(tx, tz, 1.1) ? [tx, tz] : [best[0], best[1]];
+              }
+            }
+            if (!next) next = pickWalkTarget(pos.x, pos.z, 10, 32);
             if (next) {
               ped.state = 'walk';
               ped.targetX = next[0];
               ped.targetZ = next[1];
-              ped.stateTimer = 8.0 + rand() * 8.0;
+              ped.stateTimer = drillMode === 'evacuate' ? 7.0 : (8.0 + rand() * 8.0);
             } else {
-              ped.stateTimer = 2.0;
+              ped.stateTimer = drillMode === 'evacuate' ? 0.8 : 2.0;
             }
           }
         }
@@ -5072,6 +5121,8 @@ export async function createCampusLife(parentGroup, data, pickables, bounds = nu
     setTimeOfDay,
     setSeason,
     setWeather,
+    setDrillMode,
+    setDrillHazard,
     setApocalypseModifiers,
     setCatCombatBoost,
     setQuestTargetPos,

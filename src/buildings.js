@@ -1832,69 +1832,8 @@ export async function buildBuildings(parentGroup, data, heroBuilders = {}) {
   const dormLitMeshes = dormNightRes.litMeshes;
   facadeMaterials.push(...dormNightMats);
 
-  const selectEdgeMat = new THREE.LineBasicMaterial({ color: '#ffd56b', linewidth: 2 });
-  const selectTintMat = new THREE.MeshBasicMaterial({
-    color: '#ffd56b',
-    transparent: true,
-    opacity: 0.16,
-    depthWrite: false,
-    polygonOffset: true,
-    polygonOffsetFactor: -2,
-  });
-  const hoverEdgeMat = new THREE.LineBasicMaterial({ color: '#9effec', linewidth: 2 });
-  const hoverTintMat = new THREE.MeshBasicMaterial({
-    color: '#58e6c8',
-    transparent: true,
-    opacity: 0.25,
-    depthWrite: false,
-    polygonOffset: true,
-    polygonOffsetFactor: -3,
-  });
-
-  function applyOverlay(rec, tintMat, edgeMat, list) {
-    const meshes = rec.highlightMeshes || [rec.bodyMesh];
-    for (const m of meshes) {
-      if (!m || !m.parent) continue;
-      const edge = new THREE.LineSegments(new THREE.EdgesGeometry(m.geometry, 25), edgeMat);
-      edge.position.copy(m.position);
-      edge.rotation.copy(m.rotation);
-      edge.scale.copy(m.scale);
-      const tint = new THREE.Mesh(m.geometry, tintMat);
-      tint.position.copy(m.position);
-      tint.rotation.copy(m.rotation);
-      tint.scale.copy(m.scale);
-      m.parent.add(tint, edge);
-      list.push({ obj: tint, disposeGeo: false }, { obj: edge, disposeGeo: true });
-    }
-  }
-
-  function clearOverlays(list) {
-    while (list.length > 0) {
-      const item = list.pop();
-      item.obj.parent?.remove(item.obj);
-      if (item.disposeGeo) item.obj.geometry.dispose();
-    }
-  }
-
-  let selectedId = null;
-  const highlightOverlays = [];
-  function setHighlight(osmId) {
-    if (selectedId === osmId) return;
-    selectedId = osmId || null;
-    clearOverlays(highlightOverlays);
-    if (!selectedId || !buildingRecords.has(selectedId)) return;
-    applyOverlay(buildingRecords.get(selectedId), selectTintMat, selectEdgeMat, highlightOverlays);
-  }
-
-  let hoveredId = null;
-  const hoverOverlays = [];
-  function setHover() {
-    // 取消鼠标悬停在建筑上的高亮覆盖层（仅保留点击选中时的 setHighlight）
-    if (hoveredId !== null || hoverOverlays.length > 0) {
-      hoveredId = null;
-      clearOverlays(hoverOverlays);
-    }
-  }
+  // 建筑选中/悬停均不再叠加 3D 描边与蒙版；选中提示改由校园铭牌文字变色（campus.js setLabelHighlight）
+  function setHover() {}
 
   // 固定长明灯点光源槽位（1 盏）：无长明灯窗的校区补一盏强度 0 的占位 PointLight，
   // 让 Three.js 的 NUM_POINT_LIGHTS 跨校区保持一致，已编译的着色器程序才能直接复用而无需重编译。
@@ -1929,7 +1868,6 @@ export async function buildBuildings(parentGroup, data, heroBuilders = {}) {
     nightPointLights,
     dormLitMeshes,
     buildingRecords,
-    setHighlight,
     setHover,
   };
 }

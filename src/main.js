@@ -174,6 +174,7 @@ async function start() {
   let savedSeasonPref = isValidSeasonPref(urlSeason) ? urlSeason : 'auto';
   const isValidWeatherPref = (v) => Boolean(v && WEATHER_PRESETS[v]);
   const urlWeather = initParams.get('weather');
+  const urlDemo = initParams.get('demo');
   const urlWeatherManual = Boolean(urlWeather && isValidWeatherPref(urlWeather));
   let savedWeatherPref = isValidWeatherPref(urlWeather) ? urlWeather : 'clear';
   // 实时天气默认开启：URL 显式 ?weather=xxx 强制手动（验收/复现用）；?live=0/1 或 localStorage 可关闭/开启
@@ -214,6 +215,7 @@ async function start() {
   let activeControls = null;
   let activeCampus = null;
   let activeEBikes = null;
+  let activeExtremeDemo = null;
   let activeFps = null;
   let activeRaid = null;
   let activeUi = null;
@@ -467,12 +469,46 @@ async function start() {
       controls,
       data,
     });
+    let extremeDemoInstance = null;
+    let extremeDemoLoading = null;
+    function ensureExtremeDemo(onStateChange) {
+      if (extremeDemoInstance) return Promise.resolve(extremeDemoInstance);
+      if (!extremeDemoLoading) {
+        extremeDemoLoading = import('./extreme-demo.js')
+          .then(({ createExtremeDemo }) => {
+            if (loadSeq !== pendingLoadSeq) return null;
+            extremeDemoInstance = createExtremeDemo({
+              sceneApi,
+              campus,
+              controls,
+              soundscape,
+              data,
+              bounds: view.bounds,
+              onStateChange: (st) => onStateChange?.(st),
+              onToast: (msg, ms) => activeUi?.showToast?.(msg, ms),
+            });
+            extremeDemoInstance.setQuality?.(sceneApi.getQuality());
+            sceneApi.onQualityChange?.((tier) => extremeDemoInstance?.setQuality?.(tier));
+            activeExtremeDemo = extremeDemoInstance;
+            return extremeDemoInstance;
+          })
+          .catch((err) => {
+            extremeDemoLoading = null;
+            console.warn('[extreme-demo] 演练引擎加载失败', err);
+            return null;
+          });
+      }
+      return extremeDemoLoading;
+    }
+
     const ui = setupUI({
       sceneApi,
       campus,
       controls,
       ebikes,
       collegeFx,
+      ensureExtremeDemo,
+      getExtremeDemo: () => extremeDemoInstance,
       fps,
       raid,
       data,
@@ -580,10 +616,16 @@ async function start() {
     if (loadSeq === pendingLoadSeq) scheduleHiddenCameraPrewarm(loadSeq);
     // 遮罩撤除后再空闲预热学院小游戏弹窗模块（college_games.js 已移出首屏静态依赖）
     window.setTimeout(() => ui.preloadDeferred?.(), 1200);
+    if (urlDemo && loadSeq === pendingLoadSeq) {
+      window.setTimeout(() => {
+        if (loadSeq === pendingLoadSeq) ui.startExtremeDemoById?.(urlDemo, { flyCamera: true });
+      }, 220);
+    }
 
     activeCampus = campus;
     activeEBikes = ebikes;
     activeCollegeFx = collegeFx;
+    activeExtremeDemo = extremeDemoInstance;
     activeControls = controls;
     activeFps = fps;
     activeRaid = raid;
@@ -600,6 +642,8 @@ async function start() {
       sceneApi.retainShaderPrograms?.();
       ebikes?.dispose?.();
       collegeFx?.dispose?.();
+      extremeDemoInstance?.dispose?.();
+      extremeDemoInstance = null;
       fps?.setActive(false);
       fps?.dispose?.();
       raid?.setActive(false);
@@ -612,6 +656,7 @@ async function start() {
       activeCampus = null;
       activeEBikes = null;
       activeCollegeFx = null;
+      activeExtremeDemo = null;
       activeControls = null;
       activeFps = null;
       activeRaid = null;
@@ -835,6 +880,7 @@ async function start() {
       sceneApi.updateShadowFocus(activeControls.getPlayerPos(), isFp, activeControls.orbit?.target);
       sceneApi.updateAtmosphere?.(elapsed, isFp);
       activeCampus.update(elapsed, sceneApi.camera, dt, activeControls.getPlayerPos(), isFp);
+      activeExtremeDemo?.update?.(dt, elapsed, isFp ? activeControls.getPlayerPos() : activeControls.orbit?.target, sceneApi.camera.position);
       activeCollegeFx?.update?.(dt, elapsed, isFp ? activeControls.getPlayerPos() : null);
       activeFps?.update(dt, elapsed, activeControls.isMoving());
       activeRaid?.update(dt, elapsed, activeControls.isMoving());

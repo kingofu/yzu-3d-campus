@@ -26,31 +26,37 @@ function drawPill(ctx, x, y, w, h, r) {
 }
 
 // 创建清爽精致的胶囊铭牌（自适应长建筑名留白，避免首尾汉字贴边裁切）
+// 选中态：深色胶囊底上将文字重绘为高对比高亮色（#ffd56b），不再叠加 3D 描边/蒙版
 function createPillLabel(text, accentColor, position, priority = 2) {
   const canvas = document.createElement('canvas');
   canvas.width = 512;
   canvas.height = 96;
   const ctx = canvas.getContext('2d');
-
-  ctx.fillStyle = 'rgba(12, 22, 30, 0.92)';
-  drawPill(ctx, 10, 12, 492, 72, 36);
-  ctx.fill();
-  ctx.strokeStyle = 'rgba(255, 255, 255, 0.42)';
-  ctx.lineWidth = 3;
-  ctx.stroke();
-
-  // 左侧分类小圆点
-  ctx.fillStyle = accentColor;
-  ctx.beginPath();
-  ctx.arc(48, 48, 11, 0, Math.PI * 2);
-  ctx.fill();
-
   const fontSize = text.length >= 10 ? 29 : text.length >= 8 ? 31 : 34;
-  ctx.font = `600 ${fontSize}px "Microsoft YaHei", "PingFang SC", sans-serif`;
-  ctx.fillStyle = '#ffffff';
-  ctx.textAlign = 'center';
-  ctx.textBaseline = 'middle';
-  ctx.fillText(text, 270, 49, 396);
+  const font = `600 ${fontSize}px "Microsoft YaHei", "PingFang SC", sans-serif`;
+
+  function paint(active) {
+    ctx.clearRect(0, 0, canvas.width, canvas.height);
+    ctx.fillStyle = 'rgba(12, 22, 30, 0.92)';
+    drawPill(ctx, 10, 12, 492, 72, 36);
+    ctx.fill();
+    ctx.strokeStyle = 'rgba(255, 255, 255, 0.42)';
+    ctx.lineWidth = 3;
+    ctx.stroke();
+
+    // 左侧分类小圆点
+    ctx.fillStyle = accentColor;
+    ctx.beginPath();
+    ctx.arc(48, 48, 11, 0, Math.PI * 2);
+    ctx.fill();
+
+    ctx.font = font;
+    ctx.fillStyle = active ? '#ffd56b' : '#ffffff';
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillText(text, 270, 49, 396);
+  }
+  paint(false);
 
   const texture = new THREE.CanvasTexture(canvas);
   texture.colorSpace = THREE.SRGBColorSpace;
@@ -71,6 +77,13 @@ function createPillLabel(text, accentColor, position, priority = 2) {
   sprite.userData.priority = priority;
   sprite.userData.baseWidth = baseWidth;
   sprite.userData.baseHeight = baseHeight;
+  sprite.userData.labelActive = false;
+  sprite.userData.setLabelActive = (active) => {
+    if (sprite.userData.labelActive === active) return;
+    sprite.userData.labelActive = active;
+    paint(active);
+    texture.needsUpdate = true;
+  };
   return sprite;
 }
 
@@ -96,7 +109,6 @@ export async function createCampus(scene, data, bounds, onProgress = null, optio
     nightPointLights,
     dormLitMeshes,
     buildingRecords,
-    setHighlight,
     setHover,
   } = await buildBuildings(campus, data, heroBuilders);
   onProgress?.('正在布置园林与水景…');
@@ -140,6 +152,7 @@ export async function createCampus(scene, data, bounds, onProgress = null, optio
   campus.add(labelGroup);
 
   const labels = [];
+  const labelByName = new Map();
   const addedNames = new Set();
   for (const mesh of pickables) {
     const meta = mesh.userData.pickMeta;
@@ -155,6 +168,17 @@ export async function createCampus(scene, data, bounds, onProgress = null, optio
     );
     labelGroup.add(label);
     labels.push(label);
+    labelByName.set(meta.name, label);
+  }
+
+  // 选中联动：仅将选中对象的铭牌文字切换为高亮色
+  let highlightedLabelName = null;
+  function setLabelHighlight(name) {
+    const next = name || null;
+    if (highlightedLabelName === next) return;
+    if (highlightedLabelName) labelByName.get(highlightedLabelName)?.userData.setLabelActive?.(false);
+    highlightedLabelName = next;
+    if (highlightedLabelName) labelByName.get(highlightedLabelName)?.userData.setLabelActive?.(true);
   }
 
   let labelsEnabled = true;
@@ -167,6 +191,7 @@ export async function createCampus(scene, data, bounds, onProgress = null, optio
   let lastLightPreset = null;
   let lastLightPresetKey = 'afternoon';
   let nightLightState = { auto: false, schedule: null, key: 'init' };
+  let powerFlickerMul = 1.0;
 
   function applyLightingPreset(preset, presetKey = 'afternoon') {
     lastLightPreset = preset;
@@ -175,14 +200,19 @@ export async function createCampus(scene, data, bounds, onProgress = null, optio
     const factor = active
       ? nightLightState.schedule
       : { ratio: 1, dormRatio: 1, facadeRatio: 1, windowRatio: 1, pointRatio: 1 };
+    const lampBoost = preset?.lampGlow != null ? Math.max(0, preset.lampGlow) : 0;
+    const isLitMode = presetKey === 'dusk' || presetKey === 'apocalypse' || presetKey === 'dawn' || lampBoost > 0.35;
     for (const mat of facadeMaterials) {
       const litFactor = mat.userData?.isDormLit ? factor.dormRatio : factor.facadeRatio;
-      mat.emissiveIntensity = preset.windowEmissive * (presetKey === 'dusk' ? litFactor : 1);
+      mat.emissiveIntensity = preset.windowEmissive * (presetKey === 'dusk' ? litFactor : 1) * powerFlickerMul;
     }
-    const nightEmissive = (presetKey === 'dusk' ? 3.0 : (presetKey === 'apocalypse' || presetKey === 'dawn') ? 2.4 : 0.02) * (active ? factor.windowRatio : 1);
-    const haloOpacity = (presetKey === 'dusk' ? 0.26 : (presetKey === 'apocalypse' || presetKey === 'dawn') ? 0.30 : 0) * (active ? factor.windowRatio : 1);
-    const pointIntensity = (presetKey === 'dusk' ? 1.45 : (presetKey === 'apocalypse' || presetKey === 'dawn') ? 1.25 : 0) * (active ? factor.pointRatio : 1);
-    GLOBAL_SIGN_NIGHT_UNIFORM.value = presetKey === 'dusk' ? 0.56 : (presetKey === 'dawn' || presetKey === 'apocalypse') ? 0.66 : 0.0;
+    const baseNightEm = presetKey === 'dusk' ? 3.0 : (presetKey === 'apocalypse' || presetKey === 'dawn') ? 2.4 : (lampBoost > 0.35 ? 2.6 * lampBoost : 0.02);
+    const nightEmissive = baseNightEm * (active ? factor.windowRatio : 1) * powerFlickerMul;
+    const baseHalo = presetKey === 'dusk' ? 0.26 : (presetKey === 'apocalypse' || presetKey === 'dawn') ? 0.30 : (lampBoost > 0.35 ? 0.28 * Math.min(1.4, lampBoost) : 0);
+    const haloOpacity = baseHalo * (active ? factor.windowRatio : 1) * powerFlickerMul;
+    const basePoint = presetKey === 'dusk' ? 1.45 : (presetKey === 'apocalypse' || presetKey === 'dawn') ? 1.25 : (lampBoost > 0.35 ? 1.25 * Math.min(1.3, lampBoost) : 0);
+    const pointIntensity = basePoint * (active ? factor.pointRatio : 1) * powerFlickerMul;
+    GLOBAL_SIGN_NIGHT_UNIFORM.value = (isLitMode ? (presetKey === 'dusk' ? 0.56 : 0.62) : 0.0) * powerFlickerMul;
     for (const mat of nightLightMats || []) mat.emissiveIntensity = nightEmissive;
     for (const mat of nightLightHalos || []) mat.opacity = haloOpacity;
     for (const pl of nightPointLights || []) pl.intensity = pointIntensity;
@@ -349,9 +379,11 @@ export async function createCampus(scene, data, bounds, onProgress = null, optio
     directory,
     buildingRecords,
     life,
-    setHighlight,
     setHover,
-    setLandmarkHighlight: (meta) => updateLandmarkRing(selectRing, meta),
+    setLandmarkHighlight: (meta) => {
+      updateLandmarkRing(selectRing, meta);
+      setLabelHighlight(meta?.name || null);
+    },
     setLandmarkHover: (meta) => updateLandmarkRing(hoverRing, meta),
     setLabelsVisible,
     setQuality: (tier) => {
@@ -366,6 +398,16 @@ export async function createCampus(scene, data, bounds, onProgress = null, optio
     setWeather: (weatherKey) => {
       env.setWeather?.(weatherKey);
       life.setWeather?.(weatherKey);
+    },
+    setExtremeOverrides: (ov) => {
+      env.setExtremeOverrides?.(ov);
+    },
+    setPowerFlicker: (mult = 1.0) => {
+      const next = Math.max(0, Math.min(1.5, Number(mult) ?? 1.0));
+      if (Math.abs(next - powerFlickerMul) < 0.02) return;
+      powerFlickerMul = next;
+      env.setPowerFlicker?.(next);
+      if (lastLightPreset) applyLightingPreset(lastLightPreset, lastLightPresetKey);
     },
     applyLightingPreset,
     setNightLighting,

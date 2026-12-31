@@ -111,11 +111,12 @@
     <ul id="地物列表" class="地物列表"></ul>
   </aside>
 
-  <!-- 右上统一极简四键工具条 -->
+  <!-- 右上统一极简工具条 -->
   <nav class="工具栏 纸质面板" aria-label="快捷工具">
     <button id="打开手账" class="工具段" type="button">手账</button>
     <button id="拍摄明信片" class="工具段" type="button" title="生成当前校区风光明信片">拍照</button>
     <button id="纯粹观景" class="工具段" type="button" title="隐藏全部界面纯粹欣赏校园风光 [H]">观景</button>
+    <button id="打开极端演示" class="工具段" type="button" title="极端天气与罕见灾害校园演练演示">极端演示</button>
     <button id="更多菜单钮" class="工具段 更多触发钮" type="button" aria-expanded="false" aria-controls="更多菜单">更多 ▾</button>
   </nav>
 
@@ -144,6 +145,22 @@
 
   <div id="全局提示" class="全局提示 纸质面板" hidden></div>
   <div id="学院增益栏" class="学院增益栏 纸质面板" aria-live="polite" hidden></div>
+  <section id="极端演练状态条" class="极端演练状态条 纸质面板" aria-label="极端气候演练实时状态" hidden>
+    <div class="演练状态顶行">
+      <span id="极端演练徽标" class="极端徽标 徽标-red">红色预警</span>
+      <strong id="极端演练标题">台风 · 暴雨雷电</strong>
+      <span id="极端演练阶段" class="演练阶段文"></span>
+      <div class="演练快捷钮组">
+        <button id="演练上一项" class="演练小钮" type="button" title="上一个演练场景">‹</button>
+        <button id="演练下一项" class="演练小钮" type="button" title="下一个演练场景">›</button>
+        <button id="演练状态轮播" class="演练小钮" type="button" title="开启或暂停自动轮播">轮播</button>
+        <button id="演练状态音效" class="演练小钮" type="button" title="开关演练合成音效">音效</button>
+        <button id="演练状态退出" class="演练小钮 退出" type="button" title="退出并恢复常规天气">退出</button>
+      </div>
+    </div>
+    <div id="极端演练指标" class="演练指标行"></div>
+    <div class="演练进度轨"><i id="极端演练进度条"></i></div>
+  </section>
   <div id="巡查星级栏" class="巡查星级栏 纸质面板" aria-live="polite" hidden>
     <span class="巡查标签">保卫处巡查</span>
     <span id="巡查星级" class="巡查星级">★☆☆</span>
@@ -231,6 +248,21 @@
     </div>
   </aside>
 
+  <!-- 右侧极端气候与灾害演练演示面板 -->
+  <aside id="极端演示面板" class="浮层面板 极端演示面板 纸质面板" aria-label="极端气候与灾害演练演示" hidden>
+    <div class="面板标题">
+      <strong>极端气候与灾害演练 <span class="计数角标">10 项</span></strong>
+      <button id="关闭极端演示" class="关闭小钮" type="button" aria-label="关闭极端演练面板">×</button>
+    </div>
+    <div id="极端演示内容" class="极端演示内容"></div>
+    <div class="极端演示底栏">
+      <button id="极端自动轮播钮" class="演练底钮" type="button" title="按顺序自动循环演示全部 10 项极端场景">自动轮播</button>
+      <button id="极端视角钮" class="演练底钮" type="button" title="飞往当前演练的最佳观景视角">演练视角</button>
+      <button id="极端音效钮" class="演练底钮" type="button" title="开启或关闭灾害现场合成音效">灾害音效</button>
+      <button id="极端退出钮" class="演练底钮 强调" type="button" title="退出演练并还原常规天气">退出演练</button>
+    </div>
+  </aside>
+
   <!-- 学院主题轻互动弹窗 -->
   <div id="学院小游戏遮罩" class="小游戏遮罩" hidden>
     <div id="学院小游戏弹窗" class="小游戏弹窗 纸质面板" role="dialog" aria-modal="true" aria-labelledby="学院游戏标题">
@@ -267,7 +299,6 @@
 
   <!-- 底部紧凑控制坞 -->
   <section class="底部控制坞 纸质面板" aria-label="漫游模式与光影控制">
-    <select id="视角切换" class="机位下拉" aria-label="视角切换"></select>
     <div class="分段按钮组" role="group" aria-label="漫游模式">
       <button id="鸟瞰模式" type="button" class="激活">鸟瞰漫游</button>
       <button id="漫步模式" type="button">人视漫步</button>

@@ -5,7 +5,6 @@ import {
   LIGHTING_PRESETS,
   SEASON_PRESETS,
   WEATHER_PRESETS,
-  VIEWPOINTS,
   getSystemLightKey,
   getSystemSeasonKey,
   resolveLightPref,
@@ -23,6 +22,7 @@ import {
   getCollegeWorldRewardSpec,
 } from './college_games_data.js';
 import { exploreScore, getBoard, isRankAvailable, submitIfHigher } from './rank.js';
+import { EXTREME_GROUPS, EXTREME_SCENARIOS } from './extreme-demo-data.js';
 import { commitBestScore, getBestScore, getTier, settleScore, tierFromScore } from './fps-progress.js';
 
 const PASSPORT_STORAGE_KEY = 'yzu_roam_passport_v1';
@@ -137,6 +137,8 @@ export function setupUI({
   controls,
   ebikes = null,
   collegeFx = null,
+  ensureExtremeDemo = null,
+  getExtremeDemo = null,
   fps,
   raid = null,
   soundscape = null,
@@ -175,6 +177,25 @@ export function setupUI({
   const cruiseBtn = document.getElementById('巡航模式');
   const moreMenuBtn = document.getElementById('更多菜单钮');
   const moreMenuEl = document.getElementById('更多菜单');
+  const extremeBtn = document.getElementById('打开极端演示');
+  const extremePanel = document.getElementById('极端演示面板');
+  const extremeCloseBtn = document.getElementById('关闭极端演示');
+  const extremeContentEl = document.getElementById('极端演示内容');
+  const extremeAutoBtn = document.getElementById('极端自动轮播钮');
+  const extremeCamBtn = document.getElementById('极端视角钮');
+  const extremeAudioBtn = document.getElementById('极端音效钮');
+  const extremeExitBtn = document.getElementById('极端退出钮');
+  const extremeHudBar = document.getElementById('极端演练状态条');
+  const extremeHudBadge = document.getElementById('极端演练徽标');
+  const extremeHudTitle = document.getElementById('极端演练标题');
+  const extremeHudPhase = document.getElementById('极端演练阶段');
+  const extremeHudMetrics = document.getElementById('极端演练指标');
+  const extremeHudProg = document.getElementById('极端演练进度条');
+  const extremePrevBtn = document.getElementById('演练上一项');
+  const extremeNextBtn = document.getElementById('演练下一项');
+  const extremeHudAutoBtn = document.getElementById('演练状态轮播');
+  const extremeHudAudioBtn = document.getElementById('演练状态音效');
+  const extremeHudExitBtn = document.getElementById('演练状态退出');
 
   // 左侧导航抽屉
   const navDrawer = document.getElementById('导航抽屉');
@@ -214,8 +235,7 @@ export function setupUI({
   const ebikeRaceBtn = document.getElementById('电瓶车竞速钮');
   const ebikeDismountBtn = document.getElementById('电瓶车下车钮');
 
-  // 底部机位与光照、模式切换
-  const viewSelect = document.getElementById('视角切换');
+  // 底部光照与模式切换
   const modeOrbitBtn = document.getElementById('鸟瞰模式');
   const modeWalkBtn = document.getElementById('漫步模式');
   const modeFpsBtn = document.getElementById('末日模式');
@@ -1442,13 +1462,11 @@ export function setupUI({
       detailCard.hidden = true;
       interactFeedback.hidden = true;
       interactActions.hidden = true;
-      campus.setHighlight(null);
       campus.setLandmarkHighlight?.(null);
       campus.life?.setFocusedEntity(null);
       controls.setFocusLocked(false);
       return;
     }
-    campus.setHighlight(meta.kind === 'building' ? meta.id : null);
     campus.setLandmarkHighlight?.(meta);
     campus.life?.setFocusedEntity((meta.kind === 'cat' || meta.kind === 'pedestrian' || meta.kind === 'animal') ? meta.id : null);
     if (journalPanel) journalPanel.hidden = true;
@@ -1572,29 +1590,6 @@ export function setupUI({
     setNavCollapsed(!navDrawer.classList.contains('已收起'));
   });
   on(floatingOpenNavBtn, 'click', () => setNavCollapsed(false));
-
-  // --- 精选机位下拉 ---
-  const activeViewpoints = (data.元信息?.预设机位 && data.元信息.预设机位.length > 0)
-    ? data.元信息.预设机位
-    : VIEWPOINTS;
-  viewSelect.replaceChildren();
-  for (const vp of activeViewpoints) {
-    const opt = document.createElement('option');
-    opt.value = vp.id;
-    opt.textContent = vp.name;
-    viewSelect.appendChild(opt);
-  }
-  on(viewSelect, 'change', () => {
-    const vp = activeViewpoints.find((v) => v.id === viewSelect.value);
-    if (!vp) return;
-    dismountActiveBike(true);
-    if (isCombat()) applyAppMode('orbit');
-    else {
-      syncModeButtons('orbit');
-      syncTouchVisibility('orbit');
-    }
-    controls.flyTo(vp.position, vp.target, 950);
-  });
 
   // --- 鸟瞰 / 漫步 / 午夜(FPS) / 凌晨(搜打撤) 模式与光照时段/四季切换 ---
   const rawLightPref = initialLightPref ?? initialLightKey ?? 'auto';
@@ -1834,6 +1829,7 @@ export function setupUI({
   function applyAppMode(nextMode) {
     const prevMode = controls.getMode();
     if (nextMode === 'fps' || nextMode === 'raid') {
+      getExtremeDemo?.()?.stop?.({ silent: true });
       document.body.classList.add('战斗模式');
       if (!isCombat(prevMode)) {
         modeBeforeFps = prevMode === 'walk' ? 'walk' : 'orbit';
@@ -2065,6 +2061,7 @@ export function setupUI({
     on(lightSelect, 'change', () => {
       const val = lightSelect.value;
       if (val !== 'auto' && (!LIGHTING_PRESETS[val] || val === 'apocalypse' || val === 'dawn')) return;
+      getExtremeDemo?.()?.stop?.({ silent: true });
       currentLightPref = val;
       currentLightKey = resolveLightPref(val);
       onLightPrefChange?.(val);
@@ -2086,6 +2083,7 @@ export function setupUI({
     on(seasonSelect, 'change', () => {
       const val = seasonSelect.value;
       if (val !== 'auto' && !SEASON_PRESETS[val]) return;
+      getExtremeDemo?.()?.stop?.({ silent: true });
       currentSeasonPref = val;
       currentSeasonKey = resolveSeasonPref(val);
       onSeasonPrefChange?.(val);
@@ -2104,6 +2102,7 @@ export function setupUI({
     on(weatherSelect, 'change', () => {
       const val = weatherSelect.value;
       if (val === 'live') {
+        getExtremeDemo?.()?.stop?.({ silent: true });
         currentWeatherPref = 'live';
         onWeatherPrefChange?.('live');
         const liveLabel = weatherSelect.querySelector('option[value="live"]')?.textContent || '自动·实时';
@@ -2111,6 +2110,7 @@ export function setupUI({
         return;
       }
       if (!WEATHER_PRESETS[val]) return;
+      getExtremeDemo?.()?.stop?.({ silent: true });
       currentWeatherPref = val;
       currentWeatherKey = val;
       onWeatherPrefChange?.(val);
@@ -2158,9 +2158,136 @@ export function setupUI({
     mapBtn?.classList.remove('激活');
     if (postcardPanel) postcardPanel.hidden = true;
     photoBtn?.classList.remove('激活');
+    if (extremePanel) extremePanel.hidden = true;
+    extremeBtn?.classList.remove('激活');
     postcardComposeSeq += 1;
     collegeGameModal?.close();
   }
+
+  // --- 极端气候与罕见灾害演练面板 + 实时遥测状态条 ---
+  function renderExtremeDemoState(st = null) {
+    const active = Boolean(st?.active && st?.scenario);
+    const activeId = active ? st.scenarioId : null;
+    extremeBtn?.classList.toggle('演练中', active);
+    lightGroup?.classList.toggle('演练覆写中', active);
+    if (extremeContentEl) {
+      extremeContentEl.querySelectorAll('.极端卡片').forEach((card) => {
+        card.classList.toggle('激活', card.dataset.demoId === activeId);
+      });
+    }
+    extremeAutoBtn?.classList.toggle('激活', Boolean(st?.autoPlay));
+    extremeHudAutoBtn?.classList.toggle('激活', Boolean(st?.autoPlay));
+    extremeAudioBtn?.classList.toggle('激活', Boolean(st?.audioEnabled));
+    extremeHudAudioBtn?.classList.toggle('激活', Boolean(st?.audioEnabled));
+    if (extremeAudioBtn) extremeAudioBtn.textContent = st?.audioEnabled ? '音效 开' : '灾害音效';
+    if (extremeHudAudioBtn) extremeHudAudioBtn.textContent = st?.audioEnabled ? '音效开' : '音效';
+    if (extremeHudBar) {
+      extremeHudBar.hidden = !active;
+      if (active) {
+        const sc = st.scenario;
+        if (extremeHudBadge) {
+          extremeHudBadge.textContent = sc.badge;
+          extremeHudBadge.className = `极端徽标 徽标-${sc.badgeTone || 'red'}`;
+        }
+        if (extremeHudTitle) extremeHudTitle.textContent = sc.name;
+        if (extremeHudPhase) extremeHudPhase.textContent = st.phase?.label ? `${st.phase.label} · ${st.phase.detail}` : sc.campusImpact;
+        if (extremeHudMetrics) {
+          extremeHudMetrics.innerHTML = (sc.metrics || [])
+            .map((m) => `<span class="演练指标签">${m.label}<b>${m.value}</b></span>`)
+            .join('');
+        }
+        if (extremeHudProg) extremeHudProg.style.width = `${Math.round((st.progress || 0) * 100)}%`;
+      }
+    }
+  }
+
+  function buildExtremePanelList() {
+    if (!extremeContentEl) return;
+    extremeContentEl.innerHTML = EXTREME_GROUPS.map((grp) => {
+      const items = EXTREME_SCENARIOS.filter((s) => s.group === grp.id);
+      return `
+        <section class="极端分组">
+          <h4 class="极端分组标题"><span>${grp.label}</span><span>${items.length} 项</span></h4>
+          <div class="极端卡片网格">
+            ${items.map((sc) => `
+              <button class="极端卡片" type="button" data-demo-id="${sc.id}" title="${sc.campusImpact}">
+                <div class="极端卡头">
+                  <span class="极端卡名">${sc.shortName}</span>
+                  <span class="极端徽标 徽标-${sc.badgeTone}">${sc.badge}</span>
+                </div>
+                <span class="极端卡副">${sc.subtitle}</span>
+              </button>`).join('')}
+          </div>
+        </section>`;
+    }).join('');
+  }
+  buildExtremePanelList();
+
+  async function startExtremeDemoById(id, opts = {}) {
+    if (!ensureExtremeDemo) return null;
+    if (isCombat()) applyAppMode('orbit');
+    const demo = await ensureExtremeDemo(renderExtremeDemoState);
+    if (!demo) {
+      showToast('演练引擎加载失败，请重试', 2200);
+      return null;
+    }
+    demo.startScenario(id, opts);
+    renderExtremeDemoState(demo.getState());
+    return demo;
+  }
+
+  on(extremeBtn, 'click', () => {
+    const willOpen = extremePanel ? extremePanel.hidden : false;
+    closeAllPanels();
+    if (willOpen && extremePanel) {
+      selectMeta(null);
+      extremePanel.hidden = false;
+      extremeBtn?.classList.add('激活');
+      renderExtremeDemoState(getExtremeDemo?.()?.getState?.() || null);
+    }
+  });
+  on(extremeCloseBtn, 'click', () => {
+    if (extremePanel) extremePanel.hidden = true;
+    extremeBtn?.classList.remove('激活');
+  });
+  on(extremeContentEl, 'click', (e) => {
+    const card = e.target.closest('.极端卡片[data-demo-id]');
+    if (!card) return;
+    startExtremeDemoById(card.dataset.demoId, { flyCamera: false });
+  });
+  on(extremeAutoBtn, 'click', async () => {
+    const cur = getExtremeDemo?.();
+    if (cur?.isActive?.()) {
+      cur.setAutoPlay(!cur.isAutoPlay());
+      return;
+    }
+    await startExtremeDemoById(EXTREME_SCENARIOS[0].id, { autoPlay: true, flyCamera: true });
+  });
+  on(extremeHudAutoBtn, 'click', () => {
+    const cur = getExtremeDemo?.();
+    if (cur?.isActive?.()) cur.setAutoPlay(!cur.isAutoPlay());
+  });
+  on(extremeCamBtn, 'click', () => {
+    const cur = getExtremeDemo?.();
+    if (cur?.isActive?.()) cur.flyToScenicView();
+    else showToast('请先选择一项极端天气或灾害演练场景', 2000);
+  });
+  const toggleExtremeAudio = async () => {
+    const cur = getExtremeDemo?.() || await ensureExtremeDemo?.(renderExtremeDemoState);
+    if (!cur) return;
+    const onNow = cur.setAudioEnabled(!cur.isAudioEnabled());
+    showToast(onNow ? '灾害演练合成音效已开启' : '灾害演练合成音效已静音', 1600);
+  };
+  on(extremeAudioBtn, 'click', toggleExtremeAudio);
+  on(extremeHudAudioBtn, 'click', toggleExtremeAudio);
+  on(extremePrevBtn, 'click', () => getExtremeDemo?.()?.prevScenario?.());
+  on(extremeNextBtn, 'click', () => getExtremeDemo?.()?.nextScenario?.());
+  const exitExtremeDemo = () => {
+    getExtremeDemo?.()?.stop?.();
+    renderExtremeDemoState(null);
+  };
+  on(extremeExitBtn, 'click', exitExtremeDemo);
+  on(extremeHudExitBtn, 'click', exitExtremeDemo);
 
   on(moreMenuBtn, 'click', () => {
     const willOpen = moreMenuEl ? moreMenuEl.hidden : false;
@@ -2780,7 +2907,6 @@ export function setupUI({
   on(homeBtn, 'click', () => {
     controls.setAutoOrbit?.(false);
     cruiseBtn?.classList.remove('激活');
-    if (activeViewpoints[0]) viewSelect.value = activeViewpoints[0].id;
     if (isCombat()) applyAppMode('orbit');
     else {
       syncModeButtons('orbit');
@@ -3904,6 +4030,13 @@ export function setupUI({
       }
     }
 
+    // 极端气候演练实时进度条刷新
+    const extDemo = getExtremeDemo?.();
+    if (extDemo?.isActive?.() && extremeHudProg) {
+      const st = extDemo.getState();
+      extremeHudProg.style.width = `${Math.round((st.progress || 0) * 100)}%`;
+    }
+
     // 人视漫步近身 [E] / [F] 交互检测
     if (controls.getMode() === 'walk' && pPos && !ebState?.riding) {
       activeNearTarget = findNearestInteractable(pPos);
@@ -3929,6 +4062,7 @@ export function setupUI({
     recordFpsResult,
     showToast,
     syncSystemTime,
+    startExtremeDemoById,
     preloadDeferred: () => {
       ensureCollegeGameModal();
     },
