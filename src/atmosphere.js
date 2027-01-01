@@ -2,7 +2,7 @@
 // 1. 湖塘锦鲤群（InstancedMesh 沿椭圆/8字路径优雅游动，冬季自动放缓）
 // 2. 飘扬校旗与科研楼楼顶旋转三杯风速仪（严格贴合建筑顶面与广场空地）
 // 3. 暮色/夜色地标实景暖金洗墙光晕（零额外光源开销，纯 Additive 柔和贴片）
-// 4. 瘦西湖校区东侧远景剪影（五亭桥 + 白塔，雾效自然融合呈现“推窗见瘦西湖”）
+// 4. 瘦西湖校区东侧远景湖面水带（雾效自然融合呈现“推窗见瘦西湖”）
 import * as THREE from 'three';
 import { ringBounds, ringCenter } from './data.js';
 import { computeOrientedBox, findWallEdgeFacing } from './hero-helpers.js';
@@ -427,12 +427,12 @@ export function createCampusAtmosphere(parentGroup, data, bounds, envUniforms) {
     uplightGroup.add(glow);
   }
 
-  // --- 5. 瘦西湖校区东侧远景：五亭桥 + 白塔剪影（雾效融合，东门东眺可见） ---
+  // --- 5. 瘦西湖校区东侧远景：湖面水带（雾效融合，东门东眺可见） ---
   let shouxiHorizon = null;
   const horizonMats = {};
   if (campusId === 'shouxi') {
     shouxiHorizon = new THREE.Group();
-    shouxiHorizon.name = '瘦西湖远景天际线';
+    shouxiHorizon.name = '瘦西湖远景湖面';
 
     const distWaterMat = new THREE.MeshStandardMaterial({
       color: '#7fa8be',
@@ -441,81 +441,13 @@ export function createCampusAtmosphere(parentGroup, data, bounds, envUniforms) {
       transparent: true,
       opacity: 0.88,
     });
-    const bridgeStoneMat = new THREE.MeshStandardMaterial({ color: '#d4d0c6', roughness: 0.9 });
-    const pavGoldMat = new THREE.MeshStandardMaterial({ color: '#d6ae58', roughness: 0.58, metalness: 0.22 });
-    const pavWallMat = new THREE.MeshStandardMaterial({ color: '#9c4e40', roughness: 0.84 });
-    const knollMat = new THREE.MeshStandardMaterial({ color: '#7a9874', roughness: 0.94 });
-    const stupaMat = new THREE.MeshStandardMaterial({ color: '#eef0ec', roughness: 0.78 });
-    Object.assign(horizonMats, { distWaterMat, bridgeStoneMat, pavGoldMat, pavWallMat, knollMat, stupaMat });
+    Object.assign(horizonMats, { distWaterMat });
 
     // 远景瘦西湖水面带（估算：位于东门外 240m 处）
     const dLake = new THREE.Mesh(new THREE.PlaneGeometry(115, 360), distWaterMat);
     dLake.rotation.x = -Math.PI / 2;
     dLake.position.set(545, 0.08, -12);
     shouxiHorizon.add(dLake);
-
-    // 五亭桥剪影（估算：桥长 58m，五座重檐/歇山攒尖金瓦小亭）
-    const bridge = new THREE.Group();
-    bridge.position.set(545, 0, 26);
-    bridge.rotation.y = 0.12;
-    const deck = new THREE.Mesh(new THREE.BoxGeometry(58, 2.2, 8.5), bridgeStoneMat);
-    deck.position.y = 5.2;
-    bridge.add(deck);
-    for (let i = -2; i <= 2; i += 1) {
-      const pier = new THREE.Mesh(new THREE.BoxGeometry(5.6, 5.2, 7.6), bridgeStoneMat);
-      pier.position.set(i * 12.2, 2.6, 0);
-      bridge.add(pier);
-      const isCenter = i === 0;
-      const py = isCenter ? 6.3 : 6.2;
-      const pw = isCenter ? 8.8 : 5.8;
-      const ph = isCenter ? 4.4 : 3.2;
-      const body = new THREE.Mesh(new THREE.BoxGeometry(pw, ph, pw * 0.85), pavWallMat);
-      body.position.set(i * 12.2, py + ph * 0.5, 0);
-      bridge.add(body);
-      const roof1 = new THREE.Mesh(new THREE.ConeGeometry(pw * 0.86, isCenter ? 3.8 : 3.0, 4), pavGoldMat);
-      roof1.rotation.y = Math.PI / 4;
-      roof1.position.set(i * 12.2, py + ph + (isCenter ? 1.8 : 1.4), 0);
-      bridge.add(roof1);
-      if (isCenter) {
-        const roof2 = new THREE.Mesh(new THREE.ConeGeometry(pw * 0.56, 3.2, 4), pavGoldMat);
-        roof2.rotation.y = Math.PI / 4;
-        roof2.position.set(0, py + ph + 4.4, 0);
-        bridge.add(roof2);
-      }
-    }
-    shouxiHorizon.add(bridge);
-
-    // 瘦西湖白塔剪影（估算：高约 38m，坐落翠绿土山之上）
-    const pagoda = new THREE.Group();
-    pagoda.position.set(610, 0, -68);
-    const knoll = new THREE.Mesh(new THREE.SphereGeometry(28, 16, 10), knollMat);
-    knoll.scale.set(1.3, 0.34, 1.15);
-    knoll.position.y = 1.0;
-    pagoda.add(knoll);
-
-    const plinth = new THREE.Mesh(new THREE.CylinderGeometry(7.2, 8.8, 5.2, 8), bridgeStoneMat);
-    plinth.position.y = 11.4;
-    pagoda.add(plinth);
-    const stupaPts = [
-      new THREE.Vector2(0.0, 0.0),
-      new THREE.Vector2(5.4, 0.0),
-      new THREE.Vector2(4.2, 3.0),
-      new THREE.Vector2(6.2, 7.6),
-      new THREE.Vector2(6.6, 11.5),
-      new THREE.Vector2(4.8, 15.2),
-      new THREE.Vector2(2.6, 16.8),
-      new THREE.Vector2(3.2, 18.2),
-      new THREE.Vector2(2.1, 21.8),
-      new THREE.Vector2(1.1, 26.8),
-      new THREE.Vector2(0.0, 29.5),
-    ];
-    const stupa = new THREE.Mesh(new THREE.LatheGeometry(stupaPts, 18), stupaMat);
-    stupa.position.y = 13.8;
-    pagoda.add(stupa);
-    const spireBall = new THREE.Mesh(new THREE.SphereGeometry(0.95, 10, 8), pavGoldMat);
-    spireBall.position.y = 43.2;
-    pagoda.add(spireBall);
-    shouxiHorizon.add(pagoda);
     root.add(shouxiHorizon);
   }
 
@@ -533,8 +465,6 @@ export function createCampusAtmosphere(parentGroup, data, bounds, envUniforms) {
     flagUniformAmp.value = Math.min(1.15, baseAmp * windBoostMul);
 
     if (shouxiHorizon) {
-      horizonMats.knollMat.color.set(seasonKey === 'winter' ? '#b8c8d4' : seasonKey === 'autumn' ? '#9e8f64' : '#7a9874');
-      horizonMats.stupaMat.color.set(isNight ? '#8294a8' : isDusk ? '#f5dfc8' : '#eef0ec');
       horizonMats.distWaterMat.color.set(isNight ? '#314c60' : isDusk ? '#8ba2bd' : '#7fa8be');
     }
   }

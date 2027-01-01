@@ -559,11 +559,14 @@ export function createRealisticFoliageMaterial(envUniforms, {
     envMapIntensity: 0.48,
   });
   mat.userData.shared = true;
-  mat.customProgramCacheKey = () => 'yzu_real_foliage_v3';
+  mat.customProgramCacheKey = () => 'yzu_real_foliage_v4';
   mat.onBeforeCompile = (shader) => {
     const eu = envUniforms || {};
     const pick = (k, fallback) => eu[k] || fallback;
     shader.uniforms.uWindTime = pick('uTime', { value: 0 });
+    shader.uniforms.uQuakeShake = pick('uQuakeShake', { value: 0 });
+    shader.uniforms.uTornadoPos = pick('uTornadoPos', { value: new THREE.Vector4(0, 0, 120, 0) });
+    shader.uniforms.uMudFlow = pick('uMudFlow', { value: new THREE.Vector4(1, 0, 0, 0) });
     shader.uniforms.uSunDir = pick('uSunDir', { value: new THREE.Vector3(0.4, 0.8, 0.3).normalize() });
     shader.uniforms.uBacklightColor = pick('uBacklightColor', { value: new THREE.Color('#24300d') });
     shader.uniforms.uSnowBlend = pick('uSnowBlend', { value: 0 });
@@ -581,6 +584,9 @@ export function createRealisticFoliageMaterial(envUniforms, {
         '#include <common>',
         `#include <common>
         uniform float uWindTime;
+        uniform float uQuakeShake;
+        uniform vec4 uTornadoPos;
+        uniform vec4 uMudFlow;
         uniform float uWindAmp;
         uniform float uWindMinY;
         uniform float uWindBoost;
@@ -615,6 +621,34 @@ export function createRealisticFoliageMaterial(envUniforms, {
         float w2 = cos(wT * 2.75 + ph * 1.8 + position.y * 0.6) * 0.38;
         transformed.x += (w1 + w2) * uWindAmp * uWindBoost * sway;
         transformed.z += (w1 * 0.62 - w2 * 0.48) * uWindAmp * uWindBoost * sway;`
+      )
+      .replace(
+        '#include <project_vertex>',
+        `vec4 mvPosition = vec4( transformed, 1.0 );
+        #ifdef USE_INSTANCING
+          mvPosition = instanceMatrix * mvPosition;
+        #endif
+        vec4 bendWp = modelMatrix * mvPosition;
+        float hBend = pow(clamp(position.y / 7.5, 0.0, 1.8), 1.35);
+        vec2 dBend = vec2(0.0);
+        if (uQuakeShake > 0.001) {
+          dBend += vec2(sin(uWindTime * 28.0 + ph * 3.1), cos(uWindTime * 33.0 + ph * 2.7)) * uQuakeShake * hBend * 0.85;
+        }
+        if (uTornadoPos.w > 0.001) {
+          vec2 toF = uTornadoPos.xy - lfWorld.xz;
+          float td = length(toF);
+          float tm = (1.0 - smoothstep(4.0, max(28.0, uTornadoPos.z * 1.25), td)) * uTornadoPos.w;
+          vec2 radD = toF / max(td, 1.0);
+          vec2 tanD = vec2(-radD.y, radD.x);
+          dBend += (radD * 0.52 + tanD * 0.85) * tm * hBend * 4.8 + vec2(sin(uWindTime * 19.0 + ph), cos(uWindTime * 22.0 + ph)) * tm * hBend * 0.9;
+        }
+        if (uMudFlow.w > 0.001) {
+          dBend += uMudFlow.xy * uMudFlow.w * hBend * 3.4;
+        }
+        bendWp.xz += dBend;
+        bendWp.y -= length(dBend) * 0.22;
+        mvPosition = viewMatrix * bendWp;
+        gl_Position = projectionMatrix * mvPosition;`
       )
       .replace(
         '#include <worldpos_vertex>',
@@ -781,20 +815,59 @@ export function getBarkMaterial(kind = 'platanus', envUniforms = null, opts = nu
   if (useVertexColors) mat.vertexColors = true;
   mat.userData.shared = true;
   if (envUniforms) {
-    mat.customProgramCacheKey = () => 'yzu_real_bark_v1';
+    mat.customProgramCacheKey = () => 'yzu_real_bark_v2';
     mat.onBeforeCompile = (shader) => {
       const eu = envUniforms || {};
       shader.uniforms.uRain = eu.uRain || { value: 0 };
       shader.uniforms.uSnowBlend = eu.uSnowBlend || { value: 0 };
+      shader.uniforms.uWindTime = eu.uTime || { value: 0 };
+      shader.uniforms.uQuakeShake = eu.uQuakeShake || { value: 0 };
+      shader.uniforms.uTornadoPos = eu.uTornadoPos || { value: new THREE.Vector4(0, 0, 120, 0) };
+      shader.uniforms.uMudFlow = eu.uMudFlow || { value: new THREE.Vector4(1, 0, 0, 0) };
       shader.vertexShader = shader.vertexShader
         .replace('#include <common>', `#include <common>
+        uniform float uWindTime;
+        uniform float uQuakeShake;
+        uniform vec4 uTornadoPos;
+        uniform vec4 uMudFlow;
         varying vec3 vBarkWorldNormal;`)
         .replace('#include <beginnormal_vertex>', `#include <beginnormal_vertex>
         vec3 bkN = objectNormal;
         #ifdef USE_INSTANCING
           bkN = mat3(instanceMatrix) * bkN;
         #endif
-        vBarkWorldNormal = normalize(mat3(modelMatrix) * bkN);`);
+        vBarkWorldNormal = normalize(mat3(modelMatrix) * bkN);`)
+        .replace('#include <project_vertex>', `vec4 mvPosition = vec4( transformed, 1.0 );
+        #ifdef USE_INSTANCING
+          mvPosition = instanceMatrix * mvPosition;
+        #endif
+        vec4 bendWp = modelMatrix * mvPosition;
+        vec4 lfAnchor = vec4(0.0, 0.0, 0.0, 1.0);
+        #ifdef USE_INSTANCING
+          lfAnchor = instanceMatrix * lfAnchor;
+        #endif
+        vec3 lfWorld = (modelMatrix * lfAnchor).xyz;
+        float ph = lfWorld.x * 0.11 + lfWorld.z * 0.09 + position.x * 0.35 + position.z * 0.35;
+        float hBend = pow(clamp(position.y / 7.5, 0.0, 1.8), 1.35);
+        vec2 dBend = vec2(0.0);
+        if (uQuakeShake > 0.001) {
+          dBend += vec2(sin(uWindTime * 28.0 + ph * 3.1), cos(uWindTime * 33.0 + ph * 2.7)) * uQuakeShake * hBend * 0.85;
+        }
+        if (uTornadoPos.w > 0.001) {
+          vec2 toF = uTornadoPos.xy - lfWorld.xz;
+          float td = length(toF);
+          float tm = (1.0 - smoothstep(4.0, max(28.0, uTornadoPos.z * 1.25), td)) * uTornadoPos.w;
+          vec2 radD = toF / max(td, 1.0);
+          vec2 tanD = vec2(-radD.y, radD.x);
+          dBend += (radD * 0.52 + tanD * 0.85) * tm * hBend * 4.8 + vec2(sin(uWindTime * 19.0 + ph), cos(uWindTime * 22.0 + ph)) * tm * hBend * 0.9;
+        }
+        if (uMudFlow.w > 0.001) {
+          dBend += uMudFlow.xy * uMudFlow.w * hBend * 3.4;
+        }
+        bendWp.xz += dBend;
+        bendWp.y -= length(dBend) * 0.22;
+        mvPosition = viewMatrix * bendWp;
+        gl_Position = projectionMatrix * mvPosition;`);
       shader.fragmentShader = shader.fragmentShader
         .replace('#include <common>', `#include <common>
         uniform float uRain;

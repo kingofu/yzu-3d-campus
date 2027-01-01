@@ -2,6 +2,7 @@
 // 所有重复壁柱、阳台、空调板、挑檐梁肋、太阳能热水器与围栏均经 pushBox + addMerged 合批，严控 DrawCall
 // 凡未在实景中直接量测的局部尺寸均以“估算”标明
 import * as THREE from 'three';
+import { addExtraSegment } from './extra-solids.js';
 import {
   addCompactPortico,
   addMerged,
@@ -631,6 +632,7 @@ export function buildJybKindergarten023(bGroup, ring, obb, mats, darkPortalMat) 
     const dz = z2 - z1;
     const len = Math.hypot(dx, dz);
     if (len < 0.2) return;
+    addExtraSegment(x1, z1, x2, z2, 0.3, 1.1);
     const mx = (x1 + x2) * 0.5;
     const mz = (z1 + z2) * 0.5;
     const isZ = Math.abs(dz) > Math.abs(dx);

@@ -116,8 +116,10 @@ export function addCampusMicroLandscape(parentGroup, data, junctions, isStreetPr
   const roads = data.道路 || [];
   const targets = collectWayfindingTargets(data);
   const placed = [];
-  // 较大的微景观（宣传栏、廊架）登记行人碰撞；导视牌、花箱、石球阻车墩与绿篱不登记
+  // 较大的微景观（宣传栏、廊架）登记行人碰撞；导视牌/花箱/绿篱自 2027-01-01 起按当前画质可见实例补登记（各 1–3 圆）
   const largeSolidCircles = [];
+  const wayfindCircles = [];
+  let qualityRatio = 1.0;
   const nearPlaced = (x, z, d = 14) => placed.some((p) => Math.hypot(p[0] - x, p[1] - z) < d);
   const nearTree = (x, z, d = 4.5) => treePositions.some((p) => Math.hypot(p[0] - x, p[1] - z) < d);
 
@@ -234,6 +236,8 @@ export function addCampusMicroLandscape(parentGroup, data, junctions, isStreetPr
       microGroup.add(wf);
     }
     placed.push([sx, sz]);
+    // 导视牌：底座 1.75×0.48m + 立柱，估算 1 圆（半径 0.48m）
+    wayfindCircles.push([sx, sz, 0.48]);
     wayfindCount += 1;
   }
 
@@ -827,7 +831,35 @@ export function addCampusMicroLandscape(parentGroup, data, junctions, isStreetPr
 
   return {
     getSolidCircles() {
-      return largeSolidCircles.slice();
+      const circles = largeSolidCircles.slice();
+      // 导视牌：每座固定 1 圆（不随画质缩减）
+      for (const c of wayfindCircles) circles.push([c[0], c[1], c[2]]);
+      // 校门额外石球（r=0.27）：随画质可见实例前缀
+      if (extraBollards.length > 0) {
+        const n = Math.max(1, Math.min(extraBollards.length, Math.round(extraBollards.length * qualityRatio)));
+        for (let i = 0; i < n; i += 1) circles.push([extraBollards[i].x, extraBollards[i].z, 0.27]);
+      }
+      // 花箱：可见实例数随画质缩减（同 scalable 的 count 取整）；每只沿局部 X 长边（1.42m）布 2 圆
+      if (planters.length > 0) {
+        const n = Math.max(1, Math.min(planters.length, Math.round(planters.length * qualityRatio)));
+        for (let i = 0; i < n; i += 1) {
+          const p = planters[i];
+          const c = Math.cos(p.yaw || 0);
+          const s = Math.sin(p.yaw || 0);
+          circles.push([p.x + c * 0.38, p.z - s * 0.38, 0.42], [p.x - c * 0.38, p.z + s * 0.38, 0.42]);
+        }
+      }
+      // 绿篱花境：可见实例数随画质缩减；每床沿局部 Z 长边（4.46m）布 3 圆
+      if (hedgeBeds.length > 0) {
+        const n = Math.max(1, Math.min(hedgeBeds.length, Math.round(hedgeBeds.length * qualityRatio)));
+        for (let i = 0; i < n; i += 1) {
+          const hb = hedgeBeds[i];
+          const c = Math.cos(hb.yaw);
+          const s = Math.sin(hb.yaw);
+          for (const off of [-1.55, 0, 1.55]) circles.push([hb.x + s * off, hb.z + c * off, 0.58]);
+        }
+      }
+      return circles;
     },
     setLightingPreset(presetKey) {
       presetNow = presetKey;
@@ -866,7 +898,8 @@ export function addCampusMicroLandscape(parentGroup, data, junctions, isStreetPr
       for (const fl of flowerInsts) fl.visible = sk !== 'winter';
     },
     setQuality(tier) {
-      const ratio = tier === 'low' ? 0.40 : tier === 'medium' ? 0.72 : 1.0;
+      qualityRatio = tier === 'low' ? 0.40 : tier === 'medium' ? 0.72 : 1.0;
+      const ratio = qualityRatio;
       for (const item of scalable) {
         if (item.parentMesh && item.parentIndices) {
           const limit = item.parentMesh.count;

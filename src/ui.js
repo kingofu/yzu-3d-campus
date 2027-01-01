@@ -327,7 +327,6 @@ export function setupUI({
   const journalBtn = document.getElementById('打开手账');
   const journalPanel = document.getElementById('手账面板');
   const journalTitleEl = document.getElementById('手账标题');
-  const journalStatEl = document.getElementById('手账统计');
   const closeJournalBtn = document.getElementById('收起手账');
   const journalTabsEl = document.getElementById('手账页签');
   const journalContentEl = document.getElementById('手账内容');
@@ -623,7 +622,6 @@ export function setupUI({
   const journalLandmarks = campus.directory.filter(
     (item) => item.kind === 'ancient_tree' || item.journal
   );
-  const journalCats = campus.directory.filter((item) => item.kind === 'cat' || item.kind === 'animal');
   const campusCollegeGames = getCollegeGamesForCampus(campusId);
   const eggDefs = data.玩法特色?.彩蛋点 || [];
   let activeJournalTab = 'quests';
@@ -787,13 +785,6 @@ export function setupUI({
 
   function renderJournal() {
     const quests = campus.life ? campus.life.getQuests() : [];
-    const doneQuests = quests.filter((q) => q.status === 'completed').length;
-    const campusEggsDone = eggDefs.filter((e) => triggeredEggs.has(e.id)).length;
-    const campusCollegesDone = campusCollegeGames.filter((g) => (passport.collegeGames?.[g.id]?.clears || 0) > 0).length;
-    const totalDone = doneQuests + unlockedCats.size + unlockedLandmarks.size + campusEggsDone + campusCollegesDone;
-    const totalAll = quests.length + journalCats.length + journalLandmarks.length + eggDefs.length + campusCollegeGames.length;
-    if (journalBtn) journalBtn.textContent = `探索手账 ${totalDone}/${totalAll}`;
-    if (journalStatEl) journalStatEl.textContent = `${totalDone}/${totalAll}`;
     if (!journalContentEl || journalPanel?.hidden) return;
 
     journalContentEl.replaceChildren();
@@ -801,7 +792,7 @@ export function setupUI({
       if (quests.length === 0) {
         const empty = document.createElement('div');
         empty.className = '手账条目';
-        empty.innerHTML = '<div class="手账条目描述">当前校区暂无驻守委托，逛逛地标与特色彩蛋点吧。</div>';
+        empty.innerHTML = '<div class="手账条目描述">当前校区暂无委托。</div>';
         journalContentEl.appendChild(empty);
       }
       for (const q of quests) {
@@ -815,186 +806,18 @@ export function setupUI({
             <strong>${q.title}</strong>
             <span class="手账状态标签 ${statusCls}">${statusText}${prog}</span>
           </div>
-          <div class="手账条目描述">发布人：${q.npcName}（${q.spotName}）｜奖励：猫粮 +${q.rewardFood} 份<br>${q.desc}</div>
+          <div class="手账条目描述">${q.npcName} ｜ 奖励 猫粮+${q.rewardFood}<br>${q.desc}</div>
         `;
         const locBtn = document.createElement('button');
         locBtn.type = 'button';
         locBtn.className = '手账定位钮';
-        locBtn.textContent = q.status === 'active' ? `前往目标：${q.targetAnchor}` : `前往委托人：${q.npcName.split(' ')[0]}`;
+        locBtn.textContent = q.status === 'active' ? `前往 ${q.targetAnchor}` : `前往 ${q.npcName.split(' ')[0]}`;
         locBtn.addEventListener('click', () => {
           const target = q.status === 'active' ? findMetaByName(q.targetAnchor) : findMetaByName(q.npcId);
           focusMetaInOrbit(target);
         });
         card.appendChild(locBtn);
         journalContentEl.appendChild(card);
-      }
-    } else if (activeJournalTab === 'cats') {
-      if (journalCats.length === 0) {
-        const empty = document.createElement('div');
-        empty.className = '手账条目';
-        empty.innerHTML = '<div class="手账条目描述">当前校区小动物正外出散步，请逛逛特色地标。</div>';
-        journalContentEl.appendChild(empty);
-      }
-      for (const pet of journalCats) {
-        const unlocked = unlockedCats.has(pet.id);
-        const card = document.createElement('div');
-        card.className = `手账条目${unlocked ? ' 已解锁' : ''}`;
-        const diaryList = getPetDiaryEntries(pet);
-        const unlockedDiary = diaryList.filter((d) => d.unlocked);
-        const diaryHtml = diaryList.map((d) => (
-          d.unlocked
-            ? `<div class="宠物手记条 已解锁"><strong>[${d.title}]</strong> ${d.text}</div>`
-            : `<div class="宠物手记条"><strong>[${d.title}]</strong> 未解锁（${d.hint}）</div>`
-        )).join('');
-        if (pet.kind === 'animal') {
-          card.innerHTML = `
-            <div class="手账条目标题行">
-              <strong>${pet.name} <small class="性格微标">${pet.personalityLabel || '巡街派'}</small></strong>
-              <span class="手账状态标签 ${unlocked ? '完成' : ''}">${unlocked ? `羁绊 Lv.${pet.affinityLevel || 0} · ${pet.affinityLabel || ''}` : '未互动'}</span>
-            </div>
-            <div class="手账条目描述">常驻地：${pet.spotName}｜投喂 ${pet.affinity || 0} · 抚摸 ${pet.petCount || 0} · 摆拍 ${pet.poseCount || 0}｜手记 ${unlockedDiary.length}/${diaryList.length}</div>
-            <div class="宠物手记列表">${diaryHtml}</div>
-          `;
-        } else {
-          const hearts = '♥'.repeat(pet.affinityLevel || 0) + '♡'.repeat(5 - (pet.affinityLevel || 0));
-          card.innerHTML = `
-            <div class="手账条目标题行">
-              <strong>${pet.name} <small class="性格微标">${pet.personalityLabel || '自在派'}</small></strong>
-              <span class="手账状态标签 ${unlocked ? '完成' : ''}">${unlocked ? `Lv.${pet.affinityLevel} ${hearts}` : '未投喂/抚摸'}</span>
-            </div>
-            <div class="手账条目描述">花色：${pet.coatName}｜出没：${pet.spotName}｜喂 ${pet.affinity || 0} · 摸 ${pet.petCount || 0} · 拍 ${pet.poseCount || 0}｜手记 ${unlockedDiary.length}/${diaryList.length}</div>
-            <div class="宠物手记列表">${diaryHtml}</div>
-          `;
-        }
-        const locBtn = document.createElement('button');
-        locBtn.type = 'button';
-        locBtn.className = '手账定位钮';
-        locBtn.textContent = '校宠定位';
-        locBtn.addEventListener('click', () => focusMetaInOrbit(pet));
-        card.appendChild(locBtn);
-        journalContentEl.appendChild(card);
-      }
-    } else if (activeJournalTab === 'colleges') {
-      const colHeader = document.createElement('div');
-      colHeader.className = '手账分组头';
-      colHeader.textContent = `${campusName}院系轻互动 (${campusCollegesDone}/${campusCollegeGames.length})`;
-      journalContentEl.appendChild(colHeader);
-      if (campusCollegeGames.length === 0) {
-        const empty = document.createElement('div');
-        empty.className = '手账条目';
-        empty.innerHTML = '<div class="手账条目描述">当前校区暂无学院主题小游戏配置。</div>';
-        journalContentEl.appendChild(empty);
-      }
-      for (const cg of campusCollegeGames) {
-        const rec = passport.collegeGames?.[cg.id];
-        const clears = rec?.clears || 0;
-        const unlocked = clears > 0;
-        const card = document.createElement('div');
-        card.className = `手账条目${unlocked ? ' 已解锁' : ''}`;
-        const stkText = cg.reward?.sticker ? ` ｜ 贴纸：${cg.reward.sticker.badge}` : '';
-        const flagTag = cg.flagship ? '<span class="旗舰徽标">★ 旗舰</span>' : '';
-        const statusText = unlocked
-          ? (rec?.bestGrade ? `${rec.bestGrade}级 · ${rec.bestScore || 0}分 (×${clears})` : `已打卡 ×${clears}`)
-          : '未体验';
-        card.innerHTML = `
-          <div class="手账条目标题行">
-            <strong>${cg.collegeName} · ${cg.title}${flagTag}</strong>
-            <span class="手账状态标签 ${unlocked ? '完成' : ''}">${statusText}</span>
-          </div>
-          <div class="手账条目描述">${cg.subtitle}${stkText}</div>
-        `;
-        const btnBar = document.createElement('div');
-        btnBar.className = '手账双钮行';
-        const playBtn = document.createElement('button');
-        playBtn.type = 'button';
-        playBtn.className = '手账定位钮';
-        playBtn.textContent = unlocked ? '再玩一次' : '立即体验';
-        playBtn.addEventListener('click', () => {
-          const anchor = cg.matchBuildings.map((m) => findMetaByName(m)).find(Boolean) || null;
-          closeAllPanels();
-          openCollegeGame(cg, anchor);
-        });
-        btnBar.appendChild(playBtn);
-        const targetMeta = cg.matchBuildings.map((m) => findMetaByName(m)).find(Boolean) || null;
-        if (targetMeta) {
-          const locBtn = document.createElement('button');
-          locBtn.type = 'button';
-          locBtn.className = '手账定位钮';
-          locBtn.textContent = '飞往学院';
-          locBtn.addEventListener('click', () => focusMetaInOrbit(targetMeta));
-          btnBar.appendChild(locBtn);
-        }
-        card.appendChild(btnBar);
-        journalContentEl.appendChild(card);
-      }
-    } else if (activeJournalTab === 'passport') {
-      const cList = indexData?.campuses || [];
-      const visitedCount = cList.filter((c) => (passport.campuses[c.id]?.visited?.length || 0) > 0).length;
-      const totalPetsFed = cList.reduce((acc, c) => acc + (passport.campuses[c.id]?.fed?.length || 0), 0);
-      let totalBondActs = 0;
-      for (const cMap of Object.values(passport.catAffinity || {})) {
-        for (const rec of Object.values(cMap || {})) {
-          totalBondActs += (Number(rec?.petCount) || 0) + (Number(rec?.poseCount) || 0);
-        }
-      }
-      for (const aMap of Object.values(passport.animalAffinity || {})) {
-        for (const rec of Object.values(aMap || {})) {
-          if (rec && typeof rec === 'object') {
-            totalBondActs += (Number(rec.petCount) || 0) + (Number(rec.poseCount) || 0);
-          }
-        }
-      }
-      const canteenCount = (passport.canteenCampuses || []).length;
-      const flavorCount = Object.keys(passport.yogurtFlavors || {}).length;
-      const dishCount = (passport.dishes || []).length;
-      const totalCollegesDone = COLLEGE_GAMES.filter((g) => (passport.collegeGames?.[g.id]?.clears || 0) > 0).length;
-      const stickerTotal = (passport.stickers?.length || 0) + (passport.customStickers?.length || 0);
-      const badges = [
-        { label: `六校漫游家 (${visitedCount}/${cList.length})`, got: visitedCount >= cList.length && cList.length > 0 },
-        { label: `六校干饭人 (${canteenCount}/${cList.length})`, got: canteenCount >= cList.length && cList.length > 0 },
-        { label: `学院体验家 (${totalCollegesDone}/${COLLEGE_GAMES.length})`, got: totalCollegesDone >= 6 },
-        { label: `全校御宠师 (${totalPetsFed} 只)`, got: totalPetsFed >= 12 },
-        { label: `校宠贴贴王 (${totalBondActs}/8)`, got: totalBondActs >= 8 },
-        { label: `酸奶五味鉴 (${flavorCount}/${ALL_YOGURT_FLAVORS.length})`, got: flavorCount >= ALL_YOGURT_FLAVORS.length },
-        { label: `扬大食神 (${dishCount}/3)`, got: dishCount >= 3 },
-        { label: `贴纸画手 (${stickerTotal}/6)`, got: stickerTotal >= 6 },
-        { label: '南北守望者', got: passport.crossMail === 'done' },
-      ];
-      const summary = document.createElement('div');
-      summary.className = '手账条目 已解锁';
-      summary.innerHTML = `
-        <div class="手账条目标题行"><strong>「散装扬大」六校区漫游护照</strong><span class="手账状态标签 完成">已点亮 ${visitedCount}/${cList.length} 校</span></div>
-        <div class="手账条目描述">学院打卡：${totalCollegesDone}/${COLLEGE_GAMES.length} ｜ 贴纸：${stickerTotal} 枚 ｜ 酸奶：${passport.yogurtDrinks || 0} 瓶 ｜ 萌宠贴贴/合影：${totalBondActs}/${passport.petPhotos || 0} ｜ 签文：${(passport.fortunes || []).length}/${FORTUNE_QUOTES.length}</div>
-        <div class="手账条目描述">末日生存：第 ${getTier()} 档 · 最高战功 ${getBestScore()}</div>
-        <div class="护照徽章带">${badges.map((b) => `<span class="护照徽章${b.got ? ' 已得' : ''}">${b.label}</span>`).join('')}</div>
-      `;
-      journalContentEl.appendChild(summary);
-      for (const c of cList) {
-        const rec = passport.campuses[c.id] || { visited: [], fed: [], quests: [] };
-        const cGames = getCollegeGamesForCampus(c.id);
-        const cGamesDone = cGames.filter((g) => (passport.collegeGames?.[g.id]?.clears || 0) > 0).length;
-        const cGameStr = cGames.length > 0 ? ` · 学院 ${cGamesDone}/${cGames.length}` : '';
-        const row = document.createElement('div');
-        row.className = `手账条目${(rec.visited?.length || 0) > 0 ? ' 已解锁' : ''}`;
-        row.innerHTML = `
-          <div class="手账条目标题行">
-            <strong>${c.name}${c.id === campusId ? '（当前）' : ''}</strong>
-            <span class="手账状态标签 ${(rec.visited?.length || 0) > 0 ? '完成' : ''}">${c.status === 'ready' ? (c.themeTag || c.subtitle) : '待建设'}</span>
-          </div>
-          <div class="手账条目描述">风物 ${rec.visited?.length || 0} 处 · 校宠 ${rec.fed?.length || 0} 只 · 委托 ${rec.quests?.length || 0} 项${cGameStr}</div>
-        `;
-        if (c.status === 'ready' && c.id !== campusId && switchCampus) {
-          const goCampusBtn = document.createElement('button');
-          goCampusBtn.type = 'button';
-          goCampusBtn.className = '手账定位钮';
-          goCampusBtn.textContent = `切换至${c.name}`;
-          goCampusBtn.addEventListener('click', () => {
-            closeAllPanels();
-            Promise.resolve(switchCampus(c.id)).catch(() => {});
-          });
-          row.appendChild(goCampusBtn);
-        }
-        journalContentEl.appendChild(row);
       }
     } else if (activeJournalTab === 'rank') {
       if (!isRankAvailable()) {
@@ -1004,88 +827,6 @@ export function setupUI({
         journalContentEl.appendChild(tip);
       } else {
         renderRankBoards(journalContentEl);
-      }
-    } else {
-      if (eggDefs.length > 0) {
-        const eggHeader = document.createElement('div');
-        eggHeader.className = '手账分组头';
-        eggHeader.textContent = `校区专属彩蛋 (${campusEggsDone}/${eggDefs.length})`;
-        journalContentEl.appendChild(eggHeader);
-        for (const egg of eggDefs) {
-          const unlocked = triggeredEggs.has(egg.id);
-          const card = document.createElement('div');
-          card.className = `手账条目${unlocked ? ' 已解锁' : ''}`;
-          const line = Array.isArray(egg.文案) ? egg.文案[0] : (egg.文案 || egg.名称);
-          const clue = egg.触发时段 === 'dusk' ? '线索：切换至「霞光」暮色前往触发' : `线索：前往「${egg.绑定地物 || egg.名称}」附近探索`;
-          card.innerHTML = `
-            <div class="手账条目标题行">
-              <strong>${egg.徽章 ? `徽章·${egg.徽章}` : egg.名称}</strong>
-              <span class="手账状态标签 ${unlocked ? '完成' : ''}">${unlocked ? '已解锁' : '未发现'}</span>
-            </div>
-            <div class="手账条目描述">${unlocked ? line : `${egg.名称}｜${clue}`}</div>
-          `;
-          const target = egg.绑定地物 ? findMetaByName(egg.绑定地物) : null;
-          if (target || egg.位置) {
-            const locBtn = document.createElement('button');
-            locBtn.type = 'button';
-            locBtn.className = '手账定位钮';
-            locBtn.textContent = unlocked ? '重温地点' : '前往线索地';
-            locBtn.addEventListener('click', () => {
-              if (target) {
-                focusMetaInOrbit(target);
-              } else if (egg.位置) {
-                if (isCombat()) applyAppMode('orbit');
-                else {
-                  syncModeButtons('orbit');
-                  syncTouchVisibility('orbit');
-                }
-                controls.flyTo([egg.位置[0] + 24, 34, egg.位置[1] + 28], [egg.位置[0], 2, egg.位置[1]], 850);
-              }
-            });
-            card.appendChild(locBtn);
-          }
-          journalContentEl.appendChild(card);
-        }
-      }
-      const flavorHeader = document.createElement('div');
-      flavorHeader.className = '手账分组头';
-      const flavorCnt = Object.keys(passport.yogurtFlavors || {}).length;
-      flavorHeader.textContent = `扬大酸奶风味与铜鼎签文 (${flavorCnt}/${ALL_YOGURT_FLAVORS.length})`;
-      journalContentEl.appendChild(flavorHeader);
-      const flavorCard = document.createElement('div');
-      flavorCard.className = '手账条目';
-      const fMap = passport.yogurtFlavors || {};
-      const fortuneSet = new Set(passport.fortunes || []);
-      flavorCard.innerHTML = `
-        <div class="手账条目描述">
-          <div class="护照徽章带">${ALL_YOGURT_FLAVORS.map((f) => `<span class="护照徽章${fMap[f] ? ' 已得' : ''}">${f.replace('扬大', '')}${fMap[f] ? `×${fMap[f]}` : ''}</span>`).join('')}</div>
-        </div>
-        ${fortuneSet.size > 0 ? `<div class="手账条目描述" style="margin-top:6px;">铜鼎已抽签文 (${fortuneSet.size}/${FORTUNE_QUOTES.length})：${[...fortuneSet].map((q) => q.slice(0, 8)).join(' · ')}</div>` : ''}
-      `;
-      journalContentEl.appendChild(flavorCard);
-
-      const lmHeader = document.createElement('div');
-      lmHeader.className = '手账分组头';
-      lmHeader.textContent = `风物与古树收录 (${unlockedLandmarks.size}/${journalLandmarks.length})`;
-      journalContentEl.appendChild(lmHeader);
-      for (const item of journalLandmarks) {
-        const unlocked = unlockedLandmarks.has(item.id);
-        const card = document.createElement('div');
-        card.className = `手账条目${unlocked ? ' 已解锁' : ''}`;
-        card.innerHTML = `
-          <div class="手账条目标题行">
-            <strong>${item.name}</strong>
-            <span class="手账状态标签 ${unlocked ? '完成' : ''}">${unlocked ? '已收录' : '未探访'}</span>
-          </div>
-          <div class="手账条目描述">${item.description}</div>
-        `;
-        const locBtn = document.createElement('button');
-        locBtn.type = 'button';
-        locBtn.className = '手账定位钮';
-        locBtn.textContent = '前往查看';
-        locBtn.addEventListener('click', () => focusMetaInOrbit(item));
-        card.appendChild(locBtn);
-        journalContentEl.appendChild(card);
       }
     }
   }
@@ -1535,7 +1276,22 @@ export function setupUI({
 
   // --- 左侧导航列表渲染与筛选 ---
   catBar.replaceChildren();
-  const categories = ['全部', ...Object.keys(CATEGORY_META)];
+  // 名录不收录古树（3D 古树与手账风物收录照常保留）
+  const DIRECTORY_HIDDEN_CATEGORIES = new Set(['名木古树']);
+  const directoryItems = campus.directory.filter(
+    (item) => item.kind !== 'ancient_tree' && !DIRECTORY_HIDDEN_CATEGORIES.has(item.category)
+  );
+  // 只显示本校区计数 > 0 的分类标签（空分类自动隐藏），「全部」始终保留
+  const directoryCategoryCounts = new Map();
+  for (const item of directoryItems) {
+    directoryCategoryCounts.set(item.category, (directoryCategoryCounts.get(item.category) || 0) + 1);
+  }
+  const categories = [
+    '全部',
+    ...Object.keys(CATEGORY_META).filter(
+      (cat) => !DIRECTORY_HIDDEN_CATEGORIES.has(cat) && (directoryCategoryCounts.get(cat) || 0) > 0
+    ),
+  ];
   let activeCategory = '全部';
 
   for (const cat of categories) {
@@ -1555,14 +1311,14 @@ export function setupUI({
 
   function renderDirectory() {
     const kw = (searchInput.value || '').trim().toLowerCase();
-    const filtered = campus.directory.filter((item) => {
+    const filtered = directoryItems.filter((item) => {
       if (activeCategory !== '全部' && item.category !== activeCategory) return false;
       if (kw && !item.name.toLowerCase().includes(kw) && !(item.description || '').toLowerCase().includes(kw)) {
         return false;
       }
       return true;
     });
-    if (dirCountEl) dirCountEl.textContent = `${filtered.length} / ${campus.directory.length}`;
+    if (dirCountEl) dirCountEl.textContent = `${filtered.length} / ${directoryItems.length}`;
     dirList.replaceChildren();
     for (const item of filtered) {
       const li = document.createElement('li');
@@ -2223,17 +1979,186 @@ export function setupUI({
   }
   buildExtremePanelList();
 
-  async function startExtremeDemoById(id, opts = {}) {
-    if (!ensureExtremeDemo) return null;
-    if (isCombat()) applyAppMode('orbit');
-    const demo = await ensureExtremeDemo(renderExtremeDemoState);
-    if (!demo) {
-      showToast('演练引擎加载失败，请重试', 2200);
-      return null;
+  // --- 极端演练加载遮罩：复用首屏小猫奔跑加载动画，遮罩可见期间准备灾害材质 ---
+  const extremeLoaderEl = document.getElementById('加载遮罩');
+  const extremeLoaderTitleEl = document.getElementById('加载主文案');
+  const extremeLoaderTipEl = document.getElementById('加载提示文');
+  let extremeLoaderHideTimer = 0;
+  let extremeLoaderShowSeq = 0;
+  const EXTREME_LOADER_MIN_MS = 420;
+
+  function showExtremeLoader(label) {
+    if (!extremeLoaderEl) return;
+    extremeLoaderShowSeq += 1;
+    if (extremeLoaderHideTimer) {
+      window.clearTimeout(extremeLoaderHideTimer);
+      extremeLoaderHideTimer = 0;
     }
-    demo.startScenario(id, opts);
-    renderExtremeDemoState(demo.getState());
-    return demo;
+    if (extremeLoaderTitleEl) extremeLoaderTitleEl.textContent = `正在准备${label}…`;
+    if (extremeLoaderTipEl) extremeLoaderTipEl.textContent = '正在预编译灾害特效与场景素材，请稍候';
+    extremeLoaderEl.hidden = false;
+    extremeLoaderEl.classList.remove('已隐藏');
+  }
+
+  function hideExtremeLoader(shownAt = performance.now()) {
+    if (!extremeLoaderEl) return;
+    const seq = extremeLoaderShowSeq;
+    const wait = Math.max(0, EXTREME_LOADER_MIN_MS - (performance.now() - shownAt));
+    if (extremeLoaderHideTimer) window.clearTimeout(extremeLoaderHideTimer);
+    extremeLoaderHideTimer = window.setTimeout(() => {
+      extremeLoaderHideTimer = 0;
+      if (seq !== extremeLoaderShowSeq) return;
+      extremeLoaderEl.classList.add('已隐藏');
+      extremeLoaderHideTimer = window.setTimeout(() => {
+        extremeLoaderHideTimer = 0;
+        if (seq === extremeLoaderShowSeq) extremeLoaderEl.hidden = true;
+      }, 300);
+    }, wait);
+  }
+
+  // 等遮罩先画出两帧（小猫动画起步），再开始同步编译材质
+  function waitExtremeLoaderPaint() {
+    return new Promise((resolve) => {
+      let settled = false;
+      const done = () => {
+        if (settled) return;
+        settled = true;
+        resolve();
+      };
+      requestAnimationFrame(() => requestAnimationFrame(done));
+      window.setTimeout(done, 140);
+    });
+  }
+
+  // 场景首帧在遮罩下渲染后，材质的 uniform/VAO/几何缓冲首次初始化会让前几帧偏慢；
+  // 至少停留 minHoldMs，再等连续 3 帧恢复流畅（最长 maxHoldMs）才揭开遮罩
+  function waitExtremeSceneSettled({ minHoldMs = 520, maxHoldMs = 900, calmFrameMs = 95 } = {}) {
+    return new Promise((resolve) => {
+      const startedAt = performance.now();
+      let last = startedAt;
+      let calm = 0;
+      let settled = false;
+      const done = () => {
+        if (settled) return;
+        settled = true;
+        resolve();
+      };
+      const tick = (now) => {
+        if (settled) return;
+        const dt = now - last;
+        last = now;
+        const elapsed = performance.now() - startedAt;
+        if (elapsed >= maxHoldMs) {
+          done();
+          return;
+        }
+        if (elapsed >= minHoldMs && dt <= calmFrameMs) calm += 1;
+        else calm = 0;
+        if (calm >= 3) {
+          done();
+          return;
+        }
+        requestAnimationFrame(tick);
+      };
+      requestAnimationFrame(tick);
+      window.setTimeout(done, maxHoldMs + 120);
+    });
+  }
+
+  async function prepareExtremeDisastersWithLoader() {
+    if (!ensureExtremeDemo) return false;
+    const demo = await ensureExtremeDemo(renderExtremeDemoState);
+    if (!demo) return false;
+    if (demo.areDisastersPrepared?.()) return true;
+    const shownAt = performance.now();
+    showExtremeLoader('极端灾害演练素材');
+    try {
+      await waitExtremeLoaderPaint();
+      await demo.prepareDisasterAssets?.();
+      return true;
+    } finally {
+      hideExtremeLoader(shownAt);
+    }
+  }
+
+  let extremeStarting = false;
+  async function startExtremeDemoById(id, opts = {}) {
+    if (!ensureExtremeDemo || extremeStarting) return null;
+    const spec = EXTREME_SCENARIOS.find((s) => s.id === id);
+    const isDisaster = spec?.group === 'disaster';
+    const wantsPrep = isDisaster || Boolean(opts.prepareDisasters);
+    const existing = getExtremeDemo?.();
+    const needsPrep = wantsPrep && (isDisaster
+      ? !(existing?.isScenarioPrepared?.(id) ?? false)
+      : !(existing?.areDisastersPrepared?.() ?? false));
+    const loaderLabel = isDisaster ? `${spec?.shortName || '演练'}场景` : '极端灾害演练素材';
+    extremeStarting = true;
+    let loaderShownAt = 0;
+    let loaderPaintReady = false;
+    const beginLoader = async () => {
+      if (!loaderShownAt) {
+        loaderShownAt = performance.now();
+        showExtremeLoader(loaderLabel);
+      }
+      if (!loaderPaintReady) {
+        loaderPaintReady = true;
+        await waitExtremeLoaderPaint();
+      }
+    };
+    try {
+      if (needsPrep) await beginLoader();
+      if (isCombat()) applyAppMode('orbit');
+      const demo = await ensureExtremeDemo(renderExtremeDemoState);
+      if (!demo) {
+        showToast('演练引擎加载失败，请重试', 2200);
+        return null;
+      }
+      const stillNeedsPrep = wantsPrep && (isDisaster
+        ? !demo.isScenarioPrepared?.(id)
+        : !demo.areDisastersPrepared?.());
+      if (stillNeedsPrep) {
+        await beginLoader();
+        if (isDisaster) await demo.prepareScenario?.(id);
+        else await demo.prepareDisasterAssets?.();
+      }
+      const deferFly = Boolean(loaderShownAt && opts.flyCamera);
+      const started = demo.startScenario(id, deferFly ? { ...opts, flyCamera: false } : opts);
+      renderExtremeDemoState(demo.getState());
+      if (loaderShownAt) {
+        // 场景在遮罩下继续跑完首次渲染初始化，再开始飞往演练视角并淡出遮罩
+        await waitExtremeSceneSettled();
+        if (started) demo.markScenarioWarmed?.(id);
+        if (deferFly) demo.flyToScenicView?.();
+        await waitExtremeLoaderPaint();
+      }
+      return demo;
+    } finally {
+      extremeStarting = false;
+      if (loaderShownAt) hideExtremeLoader(loaderShownAt);
+    }
+  }
+
+  let extremePrewarmStarted = false;
+  function scheduleExtremePrewarm() {
+    if (extremePrewarmStarted || !ensureExtremeDemo) return;
+    extremePrewarmStarted = true;
+    const run = () => {
+      if (!extremePanel || extremePanel.hidden) {
+        extremePrewarmStarted = false;
+        return;
+      }
+      Promise.resolve(ensureExtremeDemo(renderExtremeDemoState))
+        .then((demo) => demo?.prewarm?.())
+        .catch(() => {
+          extremePrewarmStarted = false;
+        });
+    };
+    // 面板展开后尽快利用空闲帧加载演练模块并并行预编译全部模式材质
+    if (typeof window.requestIdleCallback === 'function') {
+      window.requestIdleCallback(run, { timeout: 250 });
+    } else {
+      window.setTimeout(run, 120);
+    }
   }
 
   on(extremeBtn, 'click', () => {
@@ -2244,6 +2169,7 @@ export function setupUI({
       extremePanel.hidden = false;
       extremeBtn?.classList.add('激活');
       renderExtremeDemoState(getExtremeDemo?.()?.getState?.() || null);
+      scheduleExtremePrewarm();
     }
   });
   on(extremeCloseBtn, 'click', () => {
@@ -2253,7 +2179,7 @@ export function setupUI({
   on(extremeContentEl, 'click', (e) => {
     const card = e.target.closest('.极端卡片[data-demo-id]');
     if (!card) return;
-    startExtremeDemoById(card.dataset.demoId, { flyCamera: false });
+    startExtremeDemoById(card.dataset.demoId, { flyCamera: true, audio: true });
   });
   on(extremeAutoBtn, 'click', async () => {
     const cur = getExtremeDemo?.();
@@ -2261,11 +2187,17 @@ export function setupUI({
       cur.setAutoPlay(!cur.isAutoPlay());
       return;
     }
-    await startExtremeDemoById(EXTREME_SCENARIOS[0].id, { autoPlay: true, flyCamera: true });
+    await startExtremeDemoById(EXTREME_SCENARIOS[0].id, { autoPlay: true, flyCamera: true, prepareDisasters: true });
   });
-  on(extremeHudAutoBtn, 'click', () => {
+  on(extremeHudAutoBtn, 'click', async () => {
     const cur = getExtremeDemo?.();
-    if (cur?.isActive?.()) cur.setAutoPlay(!cur.isAutoPlay());
+    if (!cur?.isActive?.()) return;
+    if (cur.isAutoPlay()) {
+      cur.setAutoPlay(false);
+      return;
+    }
+    await prepareExtremeDisastersWithLoader();
+    cur.setAutoPlay(true);
   });
   on(extremeCamBtn, 'click', () => {
     const cur = getExtremeDemo?.();
@@ -2280,8 +2212,16 @@ export function setupUI({
   };
   on(extremeAudioBtn, 'click', toggleExtremeAudio);
   on(extremeHudAudioBtn, 'click', toggleExtremeAudio);
-  on(extremePrevBtn, 'click', () => getExtremeDemo?.()?.prevScenario?.());
-  on(extremeNextBtn, 'click', () => getExtremeDemo?.()?.nextScenario?.());
+  const stepExtremeScenario = (delta) => {
+    const st = getExtremeDemo?.()?.getState?.();
+    if (!st?.active || !st.scenarioId) return;
+    const idx = EXTREME_SCENARIOS.findIndex((s) => s.id === st.scenarioId);
+    if (idx < 0) return;
+    const next = EXTREME_SCENARIOS[(idx + delta + EXTREME_SCENARIOS.length) % EXTREME_SCENARIOS.length];
+    startExtremeDemoById(next.id, { flyCamera: true, autoPlay: Boolean(st.autoPlay) });
+  };
+  on(extremePrevBtn, 'click', () => stepExtremeScenario(-1));
+  on(extremeNextBtn, 'click', () => stepExtremeScenario(1));
   const exitExtremeDemo = () => {
     getExtremeDemo?.()?.stop?.();
     renderExtremeDemoState(null);
@@ -3431,7 +3371,7 @@ export function setupUI({
       }
     }
     for (const ped of campus.life.pedestrians.values()) {
-      if (ped.isBoss) continue;
+      if (ped.isBoss || !ped.alive || !ped.model.root.visible) continue;
       const pos = ped.model.root.position;
       const d = Math.hypot(pos.x - pPos.x, pos.z - pPos.z);
       if (d <= 5.0 && d < bestD) {

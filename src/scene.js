@@ -1164,9 +1164,6 @@ export function createScene(container, campusCenter = { x: -48, z: 15 }, span = 
     setAtmosphereOverride,
     setFlashBoost,
     setCameraShake,
-    setHeatHaze(amount = 0, time = 0) {
-      postProcessor.setHeatHaze?.(amount, time);
-    },
     getSeason: () => currentSeasonKey,
     getWeather: () => currentWeatherKey,
     onLightingChange(cb) {

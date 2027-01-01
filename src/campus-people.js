@@ -1,5 +1,5 @@
-// 校园人物系统（非游戏模式全量替换）：
-// - 12 个 Quaternius CC0 低模校园角色（CharacterArmature 6 套 + HumanArmature 6 套），查看 assets/models/CREDITS.md；
+// 校园人物系统（电瓶车骑手与路人兜底轻量模型）：
+// - 4 个 Quaternius CC0 轻量低模角色（HumanArmature：man2 / man / man_long_sleeves / woman2，共用 quaternius_human_anims.glb），查看 assets/models/CREDITS.md；
 // - 每个角色由 4–6 个 SkinnedMesh 槽位（skin/hair/top/bottom/shoes/accent）组成，共享同一骨架；
 //   顶点色只保留槽位内相对明暗，运行时按实例随机赋予东亚肤色、黑/深棕发色、校园服装配色；
 // - 随机配置：模板轮换、身高系数（由 life.js 传入）、配色（确定性随机种子，跨刷新稳定）、双肩包；
@@ -16,17 +16,10 @@ const SLOTS = ['skin', 'hair', 'top', 'bottom', 'shoes', 'accent'];
 
 // (文件, 骨架动画组, 性别, 是否教师/教职工模板)
 const TEMPLATE_DEFS = [
-  { file: 'quaternius_animated_woman_casual.glb', animSet: 'woman', sex: 'f', isTeacher: false },
-  { file: 'quaternius_animated_woman_formal.glb', animSet: 'woman', sex: 'f', isTeacher: true },
-  { file: 'quaternius_business_man.glb', animSet: 'char', sex: 'm', isTeacher: true },
-  { file: 'quaternius_casual_char.glb', animSet: 'char', sex: 'm', isTeacher: false },
-  { file: 'quaternius_hoodie.glb', animSet: 'char', sex: 'm', isTeacher: false },
-  { file: 'quaternius_suit.glb', animSet: 'woman', sex: 'm', isTeacher: true },
-  { file: 'quaternius_man.glb', animSet: 'human', sex: 'm', isTeacher: false },
   { file: 'quaternius_man2.glb', animSet: 'human', sex: 'm', isTeacher: false },
+  { file: 'quaternius_man.glb', animSet: 'human', sex: 'm', isTeacher: false },
   { file: 'quaternius_man_long_sleeves.glb', animSet: 'human', sex: 'm', isTeacher: false },
   { file: 'quaternius_woman2.glb', animSet: 'human', sex: 'f', isTeacher: false },
-  { file: 'quaternius_woman_casual2.glb', animSet: 'human', sex: 'f', isTeacher: false },
 ];
 
 // 东亚肤色 / 黑与深棕发色（不出现金发）
@@ -135,25 +128,19 @@ function slotFromMesh(o) {
 
 let templatePromise = null;
 
-// 加载 3 套共用动画库与 11 个角色模板（模块级缓存，多校区切换复用）
-// 注意：animated_woman_casual / animated_woman_formal / suit 的骨骼绑定姿势（rest rotation）与其余 CharacterArmature 男性组不同，
-// 必须使用各自的 woman 动画库，否则 Idle/Walk 会把双臂反扭到背后（正面看像缺胳膊）。
+// 加载 1 套共用 HumanArmature 动画库与 4 个轻量角色模板（模块级缓存，多校区切换复用）
 export function loadPeopleTemplates() {
   if (!templatePromise) {
     templatePromise = (async () => {
       const loader = createCampusGltfLoader();
-      const [charAnimGltf, humanAnimGltf, womanAnimGltf, ...charGltfs] = await Promise.all([
-        loader.loadAsync(`${PEOPLE_BASE}/quaternius_people_anims.glb`),
+      const [humanAnimGltf, ...charGltfs] = await Promise.all([
         loader.loadAsync(`${PEOPLE_BASE}/quaternius_human_anims.glb`),
-        loader.loadAsync(`${PEOPLE_BASE}/quaternius_woman_anims.glb`),
         ...TEMPLATE_DEFS.map((def) => loader.loadAsync(`${PEOPLE_BASE}/${def.file}`)),
       ]);
       const findClip = (gltf, name, idx) => gltf.animations.find((clip) => clip.name === name) || gltf.animations[idx];
-      const charClips = { idle: findClip(charAnimGltf, 'Idle', 0), walk: findClip(charAnimGltf, 'Walk', 1) };
-      const womanClips = { idle: findClip(womanAnimGltf, 'Idle', 0), walk: findClip(womanAnimGltf, 'Walk', 1) };
       const humanClips = { idle: findClip(humanAnimGltf, 'Idle', 0), walk: findClip(humanAnimGltf, 'Walk', 1), sit: findClip(humanAnimGltf, 'Sitting', 2) };
-      if (!charClips.idle || !charClips.walk || !womanClips.idle || !womanClips.walk || !humanClips.idle || !humanClips.walk || !humanClips.sit) {
-        throw new Error('Quaternius 人物动画库缺少 Idle/Walk/Sitting');
+      if (!humanClips.idle || !humanClips.walk || !humanClips.sit) {
+        throw new Error('Quaternius HumanArmature 动画库缺少 Idle/Walk/Sitting');
       }
       const templates = charGltfs.map((gltf, idx) => {
         const def = TEMPLATE_DEFS[idx];
@@ -173,7 +160,7 @@ export function loadPeopleTemplates() {
           normScale: h > 0.5 ? TARGET_HEIGHT / h : 1.0,
         };
       });
-      return { templates, animSets: { char: charClips, woman: womanClips, human: humanClips } };
+      return { templates, animSets: { human: humanClips } };
     })().catch((err) => {
       templatePromise = null;
       throw err;

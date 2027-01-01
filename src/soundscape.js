@@ -3,7 +3,7 @@
 // - 暮色（霞光）：温润晚风 + 细微远景夏蝉/夜虫轻鸣
 // - 凌晨潜行（雨夜）：柔和稳态细雨沙声与低频雨幕
 // - 空间感知联动：人视漫步靠近湖泊水岸自动淡入水波涟漪声，靠近球场/操场淡入轻柔远景运动脉动，靠近林荫草地增强鸟鸣
-// 默认关闭，点击界面“环境音效”按钮后柔和淡入，随光照时段与空间位置自动平滑过渡。
+// 默认开启（若受浏览器自动播放策略限制，首次点击或按键后自动恢复发声），点击界面“环境音效”按钮可关闭，随光照时段与空间位置自动平滑过渡。
 
 function distPointToRing(x, z, ring) {
   let minD = Infinity;
@@ -35,6 +35,8 @@ export function createCampusSoundscape() {
   let cicadaGain = null;
   let cicadaFilter = null;
   let enabled = false;
+  let unlockBound = false;
+  let unlockHandler = null;
   let presetKey = 'afternoon';
   let seasonKey = 'summer';
   let weatherKey = 'clear';
@@ -468,6 +470,34 @@ export function createCampusSoundscape() {
     if (enabled && changed) applyMix();
   }
 
+  function detachAutoplayUnlock() {
+    if (!unlockHandler) return;
+    window.removeEventListener('pointerdown', unlockHandler, true);
+    window.removeEventListener('keydown', unlockHandler, true);
+    window.removeEventListener('touchstart', unlockHandler, true);
+    unlockHandler = null;
+    unlockBound = false;
+  }
+
+  function bindAutoplayUnlock() {
+    if (unlockBound) return;
+    unlockBound = true;
+    const tryResume = () => {
+      if (!enabled || !ctx) return;
+      if (ctx.state === 'suspended') {
+        ctx.resume().then(() => {
+          if (ctx && ctx.state === 'running') detachAutoplayUnlock();
+        }).catch(() => {});
+      } else if (ctx.state === 'running') {
+        detachAutoplayUnlock();
+      }
+    };
+    unlockHandler = tryResume;
+    window.addEventListener('pointerdown', tryResume, true);
+    window.addEventListener('keydown', tryResume, true);
+    window.addEventListener('touchstart', tryResume, true);
+  }
+
   function setEnabled(flag) {
     enabled = Boolean(flag);
     if (enabled) {
@@ -476,12 +506,18 @@ export function createCampusSoundscape() {
         enabled = false;
         return false;
       }
-      if (ctx.state === 'suspended') ctx.resume().catch(() => {});
+      if (ctx.state === 'suspended') {
+        bindAutoplayUnlock();
+        ctx.resume().then(() => {
+          if (ctx && ctx.state === 'running') detachAutoplayUnlock();
+        }).catch(() => {});
+      }
       applyMix();
       scheduleBirds();
       scheduleFrogs();
       scheduleCourt();
     } else {
+      detachAutoplayUnlock();
       clearPendingTimeouts();
       applyMix();
       if (ctx && ctx.state === 'running') {
@@ -514,6 +550,7 @@ export function createCampusSoundscape() {
 
   function dispose() {
     enabled = false;
+    detachAutoplayUnlock();
     clearPendingTimeouts();
     if (ctx) {
       ctx.close().catch(() => {});

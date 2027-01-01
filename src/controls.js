@@ -137,6 +137,39 @@ export function createControls(camera, renderer, initialView, bounds, signal = n
     groundHeightFn = fn;
   }
 
+  // 手账/目录定位 NPC 时的镜头遮挡规避：树位提供者（[x,z,树冠半径]）与视线净空检测（建筑/围墙）
+  let treeProvider = null;
+  let viewLineClear = null;
+  function setSightContext(ctx = {}) {
+    if (typeof ctx.getTrees === 'function') treeProvider = ctx.getTrees;
+    if (typeof ctx.isLineClear === 'function') viewLineClear = ctx.isLineClear;
+  }
+
+  function isFocusLineClear(tx, tz, cx, cz) {
+    if (viewLineClear && !viewLineClear(tx, tz, cx, cz, 0.35)) return false;
+    if (!treeProvider) return true;
+    const trees = treeProvider() || [];
+    if (trees.length === 0) return true;
+    const dx = cx - tx;
+    const dz = cz - tz;
+    const len2 = dx * dx + dz * dz || 1;
+    for (let i = 0; i < trees.length; i += 1) {
+      const tr = trees[i];
+      const px = tr[0];
+      const pz = tr[1];
+      const r = tr[2] || 3.0;
+      // 镜头落点避开树冠（估算：树冠半径 + 1.7m 余量）
+      if (Math.hypot(cx - px, cz - pz) < r + 1.7) return false;
+      // 人物到镜头的视线中段避开树冠（忽略紧贴人物端的 1.2m）
+      const t = ((px - tx) * dx + (pz - tz) * dz) / len2;
+      if (t <= 0.11 || t >= 1.0) continue;
+      const qx = tx + dx * t;
+      const qz = tz + dz * t;
+      if (Math.hypot(px - qx, pz - qz) < r * 0.92) return false;
+    }
+    return true;
+  }
+
   function setTouchMove(x = 0, z = 0, sprint = false) {
     touchMove.x = Number(x) || 0;
     touchMove.z = Number(z) || 0;
@@ -281,14 +314,42 @@ export function createControls(camera, renderer, initialView, bounds, signal = n
       return;
     }
     if (meta.kind === 'cat' || meta.kind === 'pedestrian') {
-      const dist = meta.kind === 'cat' ? 3.8 : 10.5;
-      const height = meta.kind === 'cat' ? 1.85 : 5.2;
-      const target = [meta.center.x, meta.kind === 'cat' ? (meta.center.y ?? 0.28) : 1.1, meta.center.z];
-      const yaw = meta.kind === 'cat' ? (meta.frontYaw ?? 0.55) + 0.35 : 0.65;
-      const pos = meta.kind === 'cat'
-        ? [meta.center.x + Math.sin(yaw) * dist, height, meta.center.z + Math.cos(yaw) * dist]
-        : [meta.center.x + dist * 0.62, height, meta.center.z + dist * 0.78];
-      flyTo(pos, target, 800, true);
+      if (meta.kind === 'cat') {
+        const dist = 3.8;
+        const height = 1.85;
+        const target = [meta.center.x, meta.center.y ?? 0.28, meta.center.z];
+        const yaw = (meta.frontYaw ?? 0.55) + 0.35;
+        const pos = [meta.center.x + Math.sin(yaw) * dist, height, meta.center.z + Math.cos(yaw) * dist];
+        flyTo(pos, target, 800, true);
+        return;
+      }
+      // 人物特写：从原东南侧机位起按偏航角依次试探，选第一个不被建筑/围墙与树冠遮挡的机位
+      const target = [meta.center.x, 1.1, meta.center.z];
+      const dist = 10.5;
+      const yawBase = 0.65;
+      const yawOffsets = [0, 0.5, -0.5, 1.0, -1.0, 1.5, -1.5, 2.05, -2.05, 2.55, -2.55, 3.1, -3.1];
+      const distScales = [1, 1.18, 0.9];
+      let spot = null;
+      for (const ds of distScales) {
+        for (const off of yawOffsets) {
+          const yaw = yawBase + off;
+          const d = dist * ds;
+          const cx = meta.center.x + Math.sin(yaw) * d;
+          const cz = meta.center.z + Math.cos(yaw) * d;
+          if (isFocusLineClear(meta.center.x, meta.center.z, cx, cz)) {
+            spot = [cx, cz, d];
+            break;
+          }
+        }
+        if (spot) break;
+      }
+      if (spot) {
+        const [cx, cz, d] = spot;
+        flyTo([cx, 1.1 + (5.2 - 1.1) * (d / dist), cz], target, 800, true);
+      } else {
+        // 四周都被遮挡（极罕见）：抬高镜头越过障碍俯视人物
+        flyTo([meta.center.x + dist * 0.62, 8.6, meta.center.z + dist * 0.78], target, 800, true);
+      }
       return;
     }
     if (meta.focusDist) {
@@ -700,6 +761,7 @@ export function createControls(camera, renderer, initialView, bounds, signal = n
     onModeChange,
     setWalkValidator,
     setGroundHeightProvider,
+    setSightContext,
     setTouchMove,
     setWalkPaused,
     requestPointerLock,

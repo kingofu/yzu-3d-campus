@@ -3,6 +3,7 @@ import * as THREE from 'three';
 import { getRoofTexture, getSignTexture } from './textures.js';
 import { ringBounds } from './data.js';
 import { mergeGeometries } from '../vendor/utils/BufferGeometryUtils.js';
+import { addExtraCircle, addExtraRect } from './extra-solids.js';
 
 const sharedSolidMatCache = new Map();
 const sharedSnowRoofMatCache = new Map();
@@ -266,6 +267,24 @@ export function addCompactPortico(bGroup, wall, {
       pushBox(stepGeos, width * 0.82, sh * (steps - i), sd, 0, sh * (steps - i) * 0.5, depth * 0.3 + i * sd);
     }
     addMerged(pGroup, stepGeos, stepMat || pierMat || canopyMat, { castShadow: false });
+  }
+  // 行走碰撞补充（src/extra-solids.js）：门廊台阶实体矩形 + 两根门廊立柱圆（估算）
+  // 台阶区：宽 width*0.82、深 steps*0.42，起始 z=depth*0.3（与上方 pushBox 排布一致）
+  {
+    const pRot = wall.rotY || 0;
+    const pCos = Math.cos(pRot);
+    const pSin = Math.sin(pRot);
+    const toWX = (lx, lz) => wall.mx + lx * pCos + lz * pSin;
+    const toWZ = (lx, lz) => wall.mz - lx * pSin + lz * pCos;
+    if (steps > 0) {
+      const stepD = steps * 0.42;
+      const stepLz = depth * 0.3 + (steps - 1) * 0.21;
+      addExtraRect(toWX(0, stepLz), toWZ(0, stepLz), width * 0.82, stepD, pRot);
+    }
+    if (!noColumns) {
+      const pierX = width * 0.43;
+      for (const sx of [-pierX, pierX]) addExtraCircle(toWX(sx, depth - 0.35), toWZ(sx, depth - 0.35), 0.34);
+    }
   }
 
   const doorH = Math.min(2.95, canopyY - 0.6);

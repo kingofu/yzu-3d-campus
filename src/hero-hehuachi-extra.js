@@ -7,6 +7,7 @@
 // 6) 运输中心驾校 / 仓库 / 修理厂（1F 奶白粉墙砖红陶瓦双坡顶，驾校东北端局部深灰瓦补片与卷帘门）
 // 7) 019体育器材室（2F 浅灰白平顶瓷砖楼 + 器材双开铁门，依据 2.5D 底图估算）
 import * as THREE from 'three';
+import { addExtraRect } from './extra-solids.js';
 import {
   getHehuachiPebbledashTexture,
   getReflectiveWindowTexture,
@@ -1074,6 +1075,7 @@ export function buildHehuachiSportsEquip019(bGroup, ring, obb, mats, darkPortalM
   lowWall.position.set(westFace.sign * (westFace.halfDepth - 0.16), 0.775, southFace.sign * (southFace.halfDepth + 2.6));
   lowWall.castShadow = true;
   grp.add(lowWall);
+  addExtraRect(lowWall.position.x, lowWall.position.z, 0.32, 5.2, 0);
 
   const plate = createSignMesh('019|器材室', 'yzu_plate_hhc', 1.68, 1.04, { transparent: false });
   placeMeshOnFace(plate, northFace, northFace.span * 0.42, 1.95, 0.15);

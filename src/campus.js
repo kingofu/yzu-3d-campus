@@ -1,7 +1,7 @@
 // 校园装配模块：组合建筑、环境与精巧不遮挡的中文地标悬浮铭牌。
 import * as THREE from 'three';
 import { CATEGORY_META } from './config.js';
-import { buildBuildings, loadCampusHeroBuilders } from './buildings.js';
+import { bindCollapsibleAttachments, buildBuildings, loadCampusHeroBuilders } from './buildings.js';
 import { pruneB9RooftopEnvClashes } from './arch-lego-place.js';
 import { preloadCampusBlenderPack } from './blender-models.js';
 import { buildEnvironment } from './environment.js';
@@ -10,6 +10,7 @@ import { mergeStaticMeshes } from './static-merge.js';
 import { createCampusAssets } from './campus-assets.js';
 import { yieldFrame } from './frame-yield.js';
 import { GLOBAL_SIGN_NIGHT_UNIFORM } from './hero-helpers.js';
+import { clearExtraSolids, takeExtraSolids } from './extra-solids.js';
 
 function drawPill(ctx, x, y, w, h, r) {
   ctx.beginPath();
@@ -100,6 +101,8 @@ export async function createCampus(scene, data, bounds, onProgress = null, optio
   ]);
   onProgress?.('正在搭建校园建筑…');
   await nextFrame();
+  // 清空上一个校区建模期登记的补充碰撞（门廊台阶 / 围墙 / 护栏 / 看台 / 围网 / 景墙）
+  clearExtraSolids();
   const {
     buildingsGroup,
     pickables,
@@ -109,6 +112,7 @@ export async function createCampus(scene, data, bounds, onProgress = null, optio
     nightPointLights,
     dormLitMeshes,
     buildingRecords,
+    collapsibleBuildings,
     setHover,
   } = await buildBuildings(campus, data, heroBuilders);
   onProgress?.('正在布置园林与水景…');
@@ -120,6 +124,7 @@ export async function createCampus(scene, data, bounds, onProgress = null, optio
   await nextFrame();
   // 静态装饰件空间分块合批（全画质生效）：建筑群与环境景观各按材质+120m 分块合并，压低主画面/阴影/倒影三遍场景的 Draw Call
   const mergeStats = await mergeStaticMeshes(buildingsGroup);
+  bindCollapsibleAttachments(buildingsGroup, collapsibleBuildings);
   const envMergeStats = await mergeStaticMeshes(env.envGroup);
   // 为平面水面反射开启 Layer 1：仅反射建筑、桥梁、乔木、围墙与地形，自动跳过路人/街景道具/小灌木/草簇
   const enableReflectLayer = (root) => {
@@ -134,7 +139,7 @@ export async function createCampus(scene, data, bounds, onProgress = null, optio
   await nextFrame();
   onProgress?.('正在唤醒萌猫与路人…');
   await nextFrame();
-  const life = await createCampusLife(campus, data, pickables, bounds, env.bridges, options);
+  const life = await createCampusLife(campus, data, pickables, bounds, env.bridges, { ...options, extraSolids: takeExtraSolids() });
   await nextFrame();
   // 第一批低模资产：近景电瓶车 + 街景道具（CC0，顶点色合批）+ 远景电瓶车 + 程序化淡水鱼（贴水面）
   onProgress?.('正在摆放低模街景与游鱼…');
@@ -378,6 +383,9 @@ export async function createCampus(scene, data, bounds, onProgress = null, optio
     pickables,
     directory,
     buildingRecords,
+    collapsibleBuildings,
+    setDisasterEnv: (opts) => env.setDisasterEnv?.(opts),
+    getTreePositions: () => env.getTreePositions?.() || [],
     life,
     setHover,
     setLandmarkHighlight: (meta) => {

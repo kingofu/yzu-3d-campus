@@ -1,4 +1,4 @@
-// 扬州大学 3D 院系主题轻互动核心引擎：5 套传统模板 + Phase 1/2 旗舰与专业交互玩法与统一评级。
+// 扬州大学 3D 院系主题轻互动核心引擎：旗舰宽版 Canvas 玩法（flagship）+ 格网连通/滴定调参/涂鸦与标本模板 + 统一评级。
 import { computeRating, playSuccessChord, playTone } from './games/core.js';
 import { renderFriedRice } from './games/fried_rice.js';
 import { renderRhythmPiano } from './games/rhythm_piano.js';
@@ -12,6 +12,16 @@ import { renderMicroscopeLab } from './games/microscope_lab.js';
 import { renderTrussBridge } from './games/truss_bridge.js';
 import { renderCourtTrial } from './games/court_trial.js';
 import { renderBizSandbox } from './games/biz_sandbox.js';
+import { renderFeihualing } from './games/feihualing.js';
+import { renderTreeHole } from './games/treehole.js';
+import { renderMaximMatch } from './games/maxim_match.js';
+import { renderHerbTea } from './games/herb_tea.js';
+import { renderYogurtLab } from './games/yogurt_lab.js';
+import { renderVetCheckup } from './games/vet_checkup.js';
+import { renderHistoryTimeline } from './games/history_timeline.js';
+import { renderCampusSchedule } from './games/campus_schedule.js';
+import { renderPhysioChain } from './games/physio_chain.js';
+import { renderFilterColumn } from './games/filter_column.js';
 
 // ---------- 纯函数：格网连线 / 光路折射求解器（供渲染与自检复用） ----------
 // 方向约定：0=北(-row), 1=东(+col), 2=南(+row), 3=西(-col)
@@ -115,15 +125,6 @@ export function evaluateGridPuzzle(cfg, rots) {
   const goalPorts = goalCell ? getTilePorts(goalCell.type, rots[goalIdx] ?? goalCell.rot ?? 0) : [false, false, false, false];
   const solved = energized.has(goalIdx) && goalPorts[goal.dir];
   return { solved, energized, beamSegments: [] };
-}
-
-function shuffledCopy(arr) {
-  const copy = [...arr];
-  for (let i = copy.length - 1; i > 0; i -= 1) {
-    const j = Math.floor(Math.random() * (i + 1));
-    [copy[i], copy[j]] = [copy[j], copy[i]];
-  }
-  return copy;
 }
 
 // ---------- 模板一：韵律与节拍（Piano + Beat） ----------
@@ -431,7 +432,7 @@ function renderRhythm(stageEl, game, { signal, finish }) {
   stageEl.append(progressEl, track, hintEl, hitBtn);
 }
 
-// ---------- 模板二：配方与合成（Titration + Mix） ----------
+// ---------- 模板二：滴定调参（Titration） ----------
 function renderFormula(stageEl, game, { signal, finish }) {
   const cfg = game.config || {};
   if (game.variant === 'titration') {
@@ -532,112 +533,10 @@ function renderFormula(stageEl, game, { signal, finish }) {
     return;
   }
 
-  // mix 模式：原料槽位调配
-  const maxSelect = cfg.maxSelect || 3;
-  const selected = [];
-  let solved = false;
-  const ingMap = Object.fromEntries((cfg.ingredients || []).map((i) => [i.id, i]));
 
-  const slotBox = document.createElement('div');
-  slotBox.className = '配方槽盒';
-  const poolEl = document.createElement('div');
-  poolEl.className = '配方原料池';
-  const hintEl = document.createElement('div');
-  hintEl.className = '小游戏提示字';
-  hintEl.textContent = cfg.hintText || '点选下方材料放入调配槽';
-  const craftBtn = document.createElement('button');
-  craftBtn.type = 'button';
-  craftBtn.className = '互动主钮 小游戏大钮';
-  craftBtn.textContent = cfg.actionLabel || '开始调配';
-
-  let slotAbort = null;
-  signal.addEventListener('abort', () => slotAbort?.abort(), { once: true });
-  const refreshSlots = () => {
-    slotAbort?.abort();
-    slotAbort = new AbortController();
-    const slotSig = slotAbort.signal;
-    slotBox.replaceChildren();
-    for (let i = 0; i < maxSelect; i += 1) {
-      const id = selected[i];
-      const cell = document.createElement('button');
-      cell.type = 'button';
-      cell.className = `配方槽格${id ? ' 已填' : ''}`;
-      cell.textContent = id ? `${ingMap[id]?.label || id} ×` : `槽位 ${i + 1}`;
-      if (id) {
-        cell.addEventListener('click', () => {
-          if (solved) return;
-          selected.splice(i, 1);
-          refreshSlots();
-          refreshPool();
-        }, { signal: slotSig });
-      }
-      slotBox.appendChild(cell);
-    }
-  };
-
-  const refreshPool = () => {
-    for (const btn of poolEl.children) {
-      btn.classList.toggle('激活', selected.includes(btn.dataset.id));
-    }
-  };
-
-  for (const ing of cfg.ingredients || []) {
-    const b = document.createElement('button');
-    b.type = 'button';
-    b.className = '小游戏芯片钮';
-    b.dataset.id = ing.id;
-    b.textContent = ing.label;
-    b.addEventListener('click', () => {
-      if (solved) return;
-      const idx = selected.indexOf(ing.id);
-      if (idx >= 0) {
-        selected.splice(idx, 1);
-      } else if (selected.length < maxSelect) {
-        selected.push(ing.id);
-        playTone(540 + selected.length * 60, 0.12, 'triangle', 0.07);
-      } else {
-        hintEl.textContent = `调配槽最多投入 ${maxSelect} 项材料，可点击上方已投槽位撤回。`;
-      }
-      refreshSlots();
-      refreshPool();
-    }, { signal });
-    poolEl.appendChild(b);
-  }
-
-  craftBtn.addEventListener('click', () => {
-    if (solved) return;
-    const selSet = new Set(selected);
-    const req = cfg.required || [];
-    const missing = req.filter((id) => !selSet.has(id));
-    const hasWrong = !cfg.flavorMap && selected.some((id) => !req.includes(id));
-
-    if (missing.length > 0) {
-      playTone(210, 0.18, 'sine', 0.07);
-      hintEl.textContent = `还缺少核心原料：「${missing.map((id) => ingMap[id]?.label || id).join('、')}」`;
-      return;
-    }
-    if (hasWrong) {
-      playTone(210, 0.18, 'sine', 0.07);
-      hintEl.textContent = '混入了不太搭的暗黑风味配料！点击上方槽位取出后重试。';
-      return;
-    }
-    let extraFlavor = cfg.defaultFlavor || null;
-    if (cfg.flavorMap) {
-      const pickedFlavor = selected.find((id) => cfg.flavorMap[id]);
-      if (pickedFlavor) extraFlavor = cfg.flavorMap[pickedFlavor];
-    }
-    solved = true;
-    craftBtn.disabled = true;
-    playSuccessChord();
-    const flavorSuffix = extraFlavor ? `（出品：${extraFlavor}）` : '';
-    finish({ note: `${cfg.successNote}${flavorSuffix}`, extraFlavor });
-  }, { signal });
-
-  refreshSlots();
-  stageEl.append(slotBox, poolEl, hintEl, craftBtn);
 }
 
-// ---------- 模板三：节点拼装与连线（Grid + Order） ----------
+// ---------- 模板三：格网旋转连通（Grid） ----------
 function dirCenterPoint(d) {
   if (d === 0) return [30, 0];
   if (d === 1) return [60, 30];
@@ -862,104 +761,10 @@ function renderPuzzle(stageEl, game, { signal, finish, resetRun }) {
     return;
   }
 
-  // order 模式：步骤槽位依次装配
-  const slots = cfg.slots || [];
-  const solution = cfg.solution || [];
-  const placed = new Array(slots.length).fill(null);
-  let pool = shuffledCopy(cfg.pieces || []);
-  if (pool.every((p, idx) => p.id === solution[idx]) && pool.length >= 2) {
-    [pool[0], pool[pool.length - 1]] = [pool[pool.length - 1], pool[0]];
-  }
-  const pieceMap = Object.fromEntries((cfg.pieces || []).map((p) => [p.id, p]));
-  let solved = false;
 
-  const slotListEl = document.createElement('div');
-  slotListEl.className = '拼装槽列';
-  const poolEl = document.createElement('div');
-  poolEl.className = '拼装备选列';
-  const statusEl = document.createElement('div');
-  statusEl.className = '小游戏提示字';
-  statusEl.textContent = '按正确顺序点击下方卡片填入槽位（点击已填槽位可撤回）';
-  const verifyBtn = document.createElement('button');
-  verifyBtn.type = 'button';
-  verifyBtn.className = '互动主钮 小游戏大钮';
-  verifyBtn.textContent = '校验拼装顺序';
-
-  let checkedWrongSet = new Set();
-
-  let orderAbort = null;
-  signal.addEventListener('abort', () => orderAbort?.abort(), { once: true });
-  const renderOrder = () => {
-    orderAbort?.abort();
-    orderAbort = new AbortController();
-    const orderSig = orderAbort.signal;
-    slotListEl.replaceChildren();
-    slots.forEach((slotLabel, idx) => {
-      const row = document.createElement('button');
-      row.type = 'button';
-      const pid = placed[idx];
-      const isWrong = checkedWrongSet.has(idx);
-      const isRight = pid && checkedWrongSet.size === 0 && solved;
-      row.className = `拼装槽钮${pid ? ' 已填' : ''}${isWrong ? ' 错位' : ''}${isRight ? ' 正确' : ''}`;
-      row.innerHTML = `<span class="槽序号">${slotLabel}</span><strong>${pid ? pieceMap[pid]?.label : '（待选入）'}</strong>`;
-      if (pid && !solved) {
-        row.addEventListener('click', () => {
-          placed[idx] = null;
-          checkedWrongSet.clear();
-          renderOrder();
-        }, { signal: orderSig });
-      }
-      slotListEl.appendChild(row);
-    });
-
-    poolEl.replaceChildren();
-    for (const p of pool) {
-      if (placed.includes(p.id)) continue;
-      const btn = document.createElement('button');
-      btn.type = 'button';
-      btn.className = '小游戏芯片钮 宽卡片';
-      btn.textContent = p.label;
-      btn.addEventListener('click', () => {
-        if (solved) return;
-        const emptyIdx = placed.indexOf(null);
-        if (emptyIdx < 0) return;
-        placed[emptyIdx] = p.id;
-        checkedWrongSet.clear();
-        playTone(520 + emptyIdx * 55, 0.1, 'triangle', 0.06);
-        renderOrder();
-      }, { signal: orderSig });
-      poolEl.appendChild(btn);
-    }
-  };
-
-  verifyBtn.addEventListener('click', () => {
-    if (solved) return;
-    if (placed.includes(null)) {
-      statusEl.textContent = '请先将所有阶段槽位填满后再校验！';
-      return;
-    }
-    checkedWrongSet.clear();
-    placed.forEach((pid, idx) => {
-      if (pid !== solution[idx]) checkedWrongSet.add(idx);
-    });
-    if (checkedWrongSet.size === 0) {
-      solved = true;
-      verifyBtn.disabled = true;
-      playSuccessChord();
-      renderOrder();
-      finish({ note: cfg.successNote });
-    } else {
-      playTone(210, 0.16, 'sine', 0.07);
-      statusEl.textContent = `有 ${checkedWrongSet.size} 处顺序需调整（已标红），点击标红槽位即可取出重排。`;
-      renderOrder();
-    }
-  }, { signal });
-
-  renderOrder();
-  stageEl.append(slotListEl, poolEl, statusEl, verifyBtn);
 }
 
-// ---------- 模板四：创作与观察（Draw / Specimen / Microscope / Vet） ----------
+// ---------- 模板四：创作与观察（Draw / Specimen / Microscope） ----------
 function exportResizedSticker(srcCanvas) {
   const out = document.createElement('canvas');
   out.width = 128;
@@ -1386,155 +1191,14 @@ function renderCraft(stageEl, game, { signal, finish, onCustomSticker }) {
     return;
   }
 
-  // vet 模式：动物医院 3 步体检
-  let tempOk = false;
-  let heartOk = false;
-  let rxOk = false;
-  const stepBox = document.createElement('div');
-  stepBox.className = '拼装槽列';
 
-  const s1Btn = document.createElement('button');
-  s1Btn.type = 'button';
-  s1Btn.className = '小游戏芯片钮 宽卡片';
-  s1Btn.textContent = '1. 红外额温测量（检测体表温度）';
-
-  const s2Btn = document.createElement('button');
-  s2Btn.type = 'button';
-  s2Btn.className = '小游戏芯片钮 宽卡片';
-  s2Btn.textContent = '2. 听诊心音节律（倾听呼噜心跳）';
-
-  const s3Row = document.createElement('div');
-  s3Row.className = '小游戏底动作行';
-  const rxGood = document.createElement('button');
-  rxGood.type = 'button';
-  rxGood.className = '互动主钮';
-  rxGood.textContent = '3. 开具「冻干小鱼干 + 暖晒日光」处方';
-  const rxBad = document.createElement('button');
-  rxBad.type = 'button';
-  rxBad.className = '小游戏次钮';
-  rxBad.textContent = '加喂冰镇辣椒酱';
-
-  const msgEl = document.createElement('div');
-  msgEl.className = '小游戏提示字';
-  msgEl.textContent = '请依次完成测温、听诊与开方三项校宠体检流程';
-
-  s1Btn.addEventListener('click', () => {
-    tempOk = true;
-    s1Btn.textContent = '✓ 体温读数：38.6°C（猫猫健康常温）';
-    s1Btn.classList.add('激活');
-    playTone(680, 0.14, 'sine', 0.08);
-  }, { signal });
-
-  s2Btn.addEventListener('click', () => {
-    heartOk = true;
-    s2Btn.textContent = '✓ 心音读数：148 bpm · 伴有温暖呼噜声';
-    s2Btn.classList.add('激活');
-    playTone(130, 0.12, 'sine', 0.15, 0);
-    playTone(105, 0.14, 'sine', 0.15, 0.16);
-    playTone(130, 0.12, 'sine', 0.15, 0.44);
-    playTone(105, 0.14, 'sine', 0.15, 0.6);
-  }, { signal });
-
-  rxBad.addEventListener('click', () => {
-    playTone(190, 0.16, 'sine', 0.08);
-    msgEl.textContent = '小猫拼命摇头躲开啦！辛辣生冷食物伤肠胃，请开具温和营养处方。';
-  }, { signal });
-
-  rxGood.addEventListener('click', () => {
-    if (rxOk) return;
-    if (!tempOk || !heartOk) {
-      msgEl.textContent = '先完成前两项测温与听诊，再开具处方更严谨！';
-      return;
-    }
-    rxOk = true;
-    rxGood.disabled = true;
-    playSuccessChord();
-    finish({ note: cfg.successNote });
-  }, { signal });
-
-  s3Row.append(rxBad, rxGood);
-  stepBox.append(s1Btn, s2Btn, s3Row);
-  stageEl.append(stepBox, msgEl);
 }
 
-// ---------- 模板五：卡牌与轻决策（Quiz Cards） ----------
-function renderQuiz(stageEl, game, { signal, finish }) {
-  const rounds = game.config?.rounds || [];
-  let idx = 0;
-  let solved = false;
-  let hadMistake = false;
-
-  const box = document.createElement('div');
-  box.className = '问答卡盒';
-  const progressEl = document.createElement('div');
-  progressEl.className = '小游戏引导行';
-  const promptEl = document.createElement('div');
-  promptEl.className = '问答题目';
-  const optsEl = document.createElement('div');
-  optsEl.className = '问答选项列';
-  const explainEl = document.createElement('div');
-  explainEl.className = '小游戏提示字';
-  const nextBtn = document.createElement('button');
-  nextBtn.type = 'button';
-  nextBtn.className = '互动主钮';
-  nextBtn.hidden = true;
-
-  let roundAbort = null;
-  signal.addEventListener('abort', () => roundAbort?.abort(), { once: true });
-  const drawRound = () => {
-    roundAbort?.abort();
-    roundAbort = new AbortController();
-    const roundSig = roundAbort.signal;
-    const r = rounds[idx];
-    if (!r) return;
-    progressEl.textContent = `第 ${idx + 1} / ${rounds.length} 题 · ${game.collegeName}`;
-    promptEl.textContent = r.prompt;
-    explainEl.textContent = '请从下列卡片中选择最契合的一项';
-    nextBtn.hidden = true;
-    optsEl.replaceChildren();
-
-    r.options.forEach((optText, optIdx) => {
-      const b = document.createElement('button');
-      b.type = 'button';
-      b.className = '小游戏芯片钮 宽卡片';
-      b.textContent = `${String.fromCharCode(65 + optIdx)}. ${optText}`;
-      b.addEventListener('click', () => {
-        if (solved || !nextBtn.hidden) return;
-        if (optIdx === r.answer) {
-          b.classList.add('激活');
-          playTone(659.25, 0.18, 'triangle', 0.08);
-          explainEl.textContent = `✓ ${r.explain || '回答准确！'}`;
-          nextBtn.textContent = idx + 1 >= rounds.length ? '完成打卡并领奖' : '下一题 →';
-          nextBtn.hidden = false;
-          if (idx + 1 >= rounds.length) {
-            solved = true;
-            nextBtn.hidden = true;
-            playSuccessChord();
-            finish({
-              note: `${r.explain || ''} 全部 ${rounds.length} 题通关！`,
-              score: hadMistake ? 85 : 100,
-            });
-          }
-        } else {
-          hadMistake = true;
-          b.disabled = true;
-          b.classList.add('错选');
-          playTone(210, 0.14, 'sine', 0.06);
-          explainEl.textContent = '差一点点，结合线索再换一张卡试试！';
-        }
-      }, { signal: roundSig });
-      optsEl.appendChild(b);
-    });
-  };
-
-  nextBtn.addEventListener('click', () => {
-    idx += 1;
-    drawRound();
-  }, { signal });
-
-  box.append(progressEl, promptEl, optsEl, explainEl, nextBtn);
-  stageEl.appendChild(box);
-  drawRound();
+function renderUnsupported(stageEl) {
+  const el = document.createElement('div');
+  el.className = '小游戏提示字';
+  el.textContent = '该学院互动暂未开放，敬请期待。';
+  stageEl.appendChild(el);
 }
 
 // ---------- 弹窗主控器 ----------
@@ -1662,12 +1326,22 @@ export function createCollegeGameModal({
       else if (game.variant === 'truss_bridge') renderTrussBridge(stageEl, game, ctx);
       else if (game.variant === 'court_trial') renderCourtTrial(stageEl, game, ctx);
       else if (game.variant === 'biz_sandbox') renderBizSandbox(stageEl, game, ctx);
-      else renderQuiz(stageEl, game, ctx);
+      else if (game.variant === 'feihualing') renderFeihualing(stageEl, game, ctx);
+      else if (game.variant === 'treehole') renderTreeHole(stageEl, game, ctx);
+      else if (game.variant === 'maxim_match') renderMaximMatch(stageEl, game, ctx);
+      else if (game.variant === 'herb_tea') renderHerbTea(stageEl, game, ctx);
+      else if (game.variant === 'yogurt_lab') renderYogurtLab(stageEl, game, ctx);
+      else if (game.variant === 'vet_checkup') renderVetCheckup(stageEl, game, ctx);
+      else if (game.variant === 'history_timeline') renderHistoryTimeline(stageEl, game, ctx);
+      else if (game.variant === 'campus_schedule') renderCampusSchedule(stageEl, game, ctx);
+      else if (game.variant === 'physio_chain') renderPhysioChain(stageEl, game, ctx);
+      else if (game.variant === 'filter_column') renderFilterColumn(stageEl, game, ctx);
+      else renderUnsupported(stageEl);
     } else if (game.template === 'rhythm') renderRhythm(stageEl, game, ctx);
     else if (game.template === 'formula') renderFormula(stageEl, game, ctx);
     else if (game.template === 'puzzle') renderPuzzle(stageEl, game, ctx);
     else if (game.template === 'craft') renderCraft(stageEl, game, ctx);
-    else renderQuiz(stageEl, game, ctx);
+    else renderUnsupported(stageEl);
 
     modalEl.hidden = false;
     onOpenChange?.(true);

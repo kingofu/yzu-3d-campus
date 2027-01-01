@@ -1,17 +1,15 @@
 // 极端气候与灾害演练程序化 Web Audio 音效合成器（零外部音频文件依赖）
-// 负责台风/暴雪/沙尘/龙卷风啸声、特大暴雨、地震预警音与低频地鸣、冰雹敲击、碎瓦滚石撞击、盛夏蝉鸣及极光空灵垫音。
+// 负责台风/暴雪/沙尘/龙卷风啸声、特大暴雨、地震预警音与低频地鸣、冰雹敲击、碎瓦滚石撞击、极光空灵垫音及塌陷/电弧/爆管/防盗报警单次事件音效。
 
 const SCENARIO_PROFILES = {
-  typhoon: { wind: 0.44, windFreq: 310, windQ: 1.4, lfoHz: 0.36, lfoDepth: 190, rain: 0.46, rainFreq: 1050, rumble: 0.14, rumbleFreq: 75, cicada: 0, aurora: 0 },
-  blizzard: { wind: 0.46, windFreq: 520, windQ: 2.2, lfoHz: 0.28, lfoDepth: 260, rain: 0.04, rainFreq: 2400, rumble: 0.08, rumbleFreq: 68, cicada: 0, aurora: 0 },
-  dense_fog: { wind: 0.11, windFreq: 210, windQ: 0.9, lfoHz: 0.12, lfoDepth: 45, rain: 0, rainFreq: 1400, rumble: 0.04, rumbleFreq: 55, cicada: 0, aurora: 0 },
-  sandstorm: { wind: 0.42, windFreq: 680, windQ: 1.8, lfoHz: 0.42, lfoDepth: 320, rain: 0.12, rainFreq: 3200, rumble: 0.10, rumbleFreq: 80, cicada: 0, aurora: 0 },
-  heatwave: { wind: 0.07, windFreq: 360, windQ: 0.8, lfoHz: 0.15, lfoDepth: 50, rain: 0, rainFreq: 1400, rumble: 0, rumbleFreq: 65, cicada: 0.22, aurora: 0 },
-  hailstorm: { wind: 0.36, windFreq: 400, windQ: 1.5, lfoHz: 0.38, lfoDepth: 210, rain: 0.38, rainFreq: 1550, rumble: 0.12, rumbleFreq: 82, cicada: 0, aurora: 0 },
-  earthquake: { wind: 0.12, windFreq: 240, windQ: 1.0, lfoHz: 0.22, lfoDepth: 80, rain: 0, rainFreq: 1200, rumble: 0.56, rumbleFreq: 62, cicada: 0, aurora: 0 },
-  mudslide: { wind: 0.26, windFreq: 320, windQ: 1.2, lfoHz: 0.30, lfoDepth: 120, rain: 0.36, rainFreq: 1100, rumble: 0.48, rumbleFreq: 88, cicada: 0, aurora: 0 },
-  tornado: { wind: 0.50, windFreq: 440, windQ: 2.8, lfoHz: 0.58, lfoDepth: 290, rain: 0.10, rainFreq: 1800, rumble: 0.44, rumbleFreq: 72, cicada: 0, aurora: 0 },
-  aurora: { wind: 0.08, windFreq: 260, windQ: 1.0, lfoHz: 0.10, lfoDepth: 40, rain: 0, rainFreq: 1400, rumble: 0, rumbleFreq: 55, cicada: 0, aurora: 0.16 },
+  typhoon: { wind: 0.44, windFreq: 310, windQ: 1.4, lfoHz: 0.36, lfoDepth: 190, rain: 0.46, rainFreq: 1050, rumble: 0.14, rumbleFreq: 75, aurora: 0 },
+  blizzard: { wind: 0.46, windFreq: 520, windQ: 2.2, lfoHz: 0.28, lfoDepth: 260, rain: 0.04, rainFreq: 2400, rumble: 0.08, rumbleFreq: 68, aurora: 0 },
+  sandstorm: { wind: 0.42, windFreq: 680, windQ: 1.8, lfoHz: 0.42, lfoDepth: 320, rain: 0.12, rainFreq: 3200, rumble: 0.10, rumbleFreq: 80, aurora: 0 },
+  hailstorm: { wind: 0.36, windFreq: 400, windQ: 1.5, lfoHz: 0.38, lfoDepth: 210, rain: 0.38, rainFreq: 1550, rumble: 0.12, rumbleFreq: 82, aurora: 0 },
+  earthquake: { wind: 0.12, windFreq: 240, windQ: 1.0, lfoHz: 0.22, lfoDepth: 80, rain: 0, rainFreq: 1200, rumble: 0.56, rumbleFreq: 62, aurora: 0 },
+  mudslide: { wind: 0.26, windFreq: 320, windQ: 1.2, lfoHz: 0.30, lfoDepth: 120, rain: 0.36, rainFreq: 1100, rumble: 0.48, rumbleFreq: 88, aurora: 0 },
+  tornado: { wind: 0.50, windFreq: 440, windQ: 2.8, lfoHz: 0.58, lfoDepth: 290, rain: 0.10, rainFreq: 1800, rumble: 0.44, rumbleFreq: 72, aurora: 0 },
+  aurora: { wind: 0.08, windFreq: 260, windQ: 1.0, lfoHz: 0.10, lfoDepth: 40, rain: 0, rainFreq: 1400, rumble: 0, rumbleFreq: 55, aurora: 0.16 },
 };
 
 export function createExtremeDemoAudio() {
@@ -27,7 +25,6 @@ export function createExtremeDemoAudio() {
   let rumbleGain = null;
   let rumbleFilter = null;
   let rumbleOsc = null;
-  let cicadaGain = null;
   let auroraGain = null;
 
   let enabled = false;
@@ -143,32 +140,7 @@ export function createExtremeDemoAudio() {
     oscGain.connect(rumbleFilter);
     rumbleOsc.start();
 
-    // 4a. 盛夏酷暑高亢蝉鸣层
-    const cicadaSrc = ctx.createBufferSource();
-    cicadaSrc.buffer = noiseBuf;
-    cicadaSrc.loop = true;
-    const cicadaBand = ctx.createBiquadFilter();
-    cicadaBand.type = 'bandpass';
-    cicadaBand.frequency.value = 4650;
-    cicadaBand.Q.value = 6.5;
-    const cicadaAmp = ctx.createGain();
-    cicadaAmp.gain.value = 0.65;
-    const cicadaLfo = ctx.createOscillator();
-    cicadaLfo.frequency.value = 14.5;
-    const cicadaLfoGain = ctx.createGain();
-    cicadaLfoGain.gain.value = 0.35;
-    cicadaLfo.connect(cicadaLfoGain);
-    cicadaLfoGain.connect(cicadaAmp.gain);
-    cicadaGain = ctx.createGain();
-    cicadaGain.gain.value = 0.0001;
-    cicadaSrc.connect(cicadaBand);
-    cicadaBand.connect(cicadaAmp);
-    cicadaAmp.connect(cicadaGain);
-    cicadaGain.connect(masterGain);
-    cicadaSrc.start();
-    cicadaLfo.start();
-
-    // 4b. 极光夜空空灵五度和声氛围垫音
+    // 4. 极光夜空空灵五度和声氛围垫音
     const auroraFilter = ctx.createBiquadFilter();
     auroraFilter.type = 'lowpass';
     auroraFilter.frequency.value = 620;
@@ -211,7 +183,6 @@ export function createExtremeDemoAudio() {
       windGain.gain.setTargetAtTime(0.0001, now, 0.25);
       rainGain.gain.setTargetAtTime(0.0001, now, 0.25);
       rumbleGain.gain.setTargetAtTime(0.0001, now, 0.25);
-      cicadaGain.gain.setTargetAtTime(0.0001, now, 0.25);
       auroraGain.gain.setTargetAtTime(0.0001, now, 0.25);
       return;
     }
@@ -228,7 +199,6 @@ export function createExtremeDemoAudio() {
     rumbleGain.gain.setTargetAtTime(Math.max(0.0001, p.rumble * scale), now, 0.22);
     rumbleFilter.frequency.setTargetAtTime(p.rumbleFreq * (0.85 + 0.2 * scale), now, 0.25);
 
-    cicadaGain.gain.setTargetAtTime(Math.max(0.0001, p.cicada * scale), now, 0.35);
     auroraGain.gain.setTargetAtTime(Math.max(0.0001, p.aurora * scale), now, 0.45);
   }
 
@@ -369,6 +339,146 @@ export function createExtremeDemoAudio() {
     src.start(now, Math.random() * 2.0, 0.2);
   }
 
+  // 建筑塌陷 / 掀顶重击：35–75Hz 次低频冲击 + 1.4s 混凝土碎裂宽带隆隆声
+  function triggerCollapseBoom(strength = 1.0) {
+    if (!enabled || !ctx || ctx.state !== 'running' || !noiseBuf) return;
+    const now = ctx.currentTime;
+    const s = Math.max(0.3, Math.min(1.5, strength));
+
+    const osc = ctx.createOscillator();
+    osc.type = 'sine';
+    osc.frequency.setValueAtTime(75, now);
+    osc.frequency.exponentialRampToValueAtTime(35, now + 0.55);
+    const og = ctx.createGain();
+    og.gain.setValueAtTime(0.001, now);
+    og.gain.linearRampToValueAtTime(0.62 * s, now + 0.03);
+    og.gain.exponentialRampToValueAtTime(0.001, now + 0.9);
+    osc.connect(og);
+    og.connect(masterGain);
+    osc.start(now);
+    osc.stop(now + 0.92);
+
+    const src = ctx.createBufferSource();
+    src.buffer = noiseBuf;
+    const bp = ctx.createBiquadFilter();
+    bp.type = 'bandpass';
+    bp.frequency.setValueAtTime(1200, now);
+    bp.frequency.exponentialRampToValueAtTime(190, now + 1.4);
+    bp.Q.value = 0.7;
+    const ng = ctx.createGain();
+    ng.gain.setValueAtTime(0.001, now);
+    ng.gain.linearRampToValueAtTime(0.42 * s, now + 0.04);
+    ng.gain.exponentialRampToValueAtTime(0.001, now + 1.4);
+    src.connect(bp);
+    bp.connect(ng);
+    ng.connect(masterGain);
+    src.start(now, Math.random() * 1.6, 1.5);
+  }
+
+  // 变压器电弧闪爆：60 / 120Hz 锯齿嗡鸣 + 高频滋滋电火花爆裂 0.38s
+  function triggerArcFlash(strength = 1.0) {
+    if (!enabled || !ctx || ctx.state !== 'running' || !noiseBuf) return;
+    const now = ctx.currentTime;
+    const s = Math.max(0.3, Math.min(1.5, strength));
+
+    for (const [freq, amp] of [[60, 0.16], [120, 0.10]]) {
+      const osc = ctx.createOscillator();
+      osc.type = 'sawtooth';
+      osc.frequency.setValueAtTime(freq, now);
+      const g = ctx.createGain();
+      g.gain.setValueAtTime(0.001, now);
+      g.gain.linearRampToValueAtTime(amp * s, now + 0.012);
+      g.gain.setValueAtTime(amp * s, now + 0.2);
+      g.gain.exponentialRampToValueAtTime(0.001, now + 0.38);
+      osc.connect(g);
+      g.connect(masterGain);
+      osc.start(now);
+      osc.stop(now + 0.4);
+    }
+
+    // 高频滋滋火花：高通信噪 + 快速增益抖动
+    const src = ctx.createBufferSource();
+    src.buffer = noiseBuf;
+    const hp = ctx.createBiquadFilter();
+    hp.type = 'highpass';
+    hp.frequency.value = 3600;
+    const sg = ctx.createGain();
+    sg.gain.setValueAtTime(0.001, now);
+    for (let i = 0; i < 6; i += 1) {
+      const t = now + i * 0.06;
+      sg.gain.setValueAtTime((0.12 + Math.random() * 0.14) * s, t);
+      sg.gain.exponentialRampToValueAtTime(0.008, t + 0.045);
+    }
+    sg.gain.exponentialRampToValueAtTime(0.001, now + 0.38);
+    src.connect(hp);
+    hp.connect(sg);
+    sg.connect(masterGain);
+    src.start(now, Math.random() * 2.0, 0.42);
+  }
+
+  // 地下水管爆裂喷射：高频带通白噪 + 压力冲击 0.9s
+  function triggerPipeBurst(strength = 1.0) {
+    if (!enabled || !ctx || ctx.state !== 'running' || !noiseBuf) return;
+    const now = ctx.currentTime;
+    const s = Math.max(0.3, Math.min(1.5, strength));
+
+    const thump = ctx.createOscillator();
+    thump.type = 'sine';
+    thump.frequency.setValueAtTime(120, now);
+    thump.frequency.exponentialRampToValueAtTime(42, now + 0.18);
+    const tg = ctx.createGain();
+    tg.gain.setValueAtTime(0.34 * s, now);
+    tg.gain.exponentialRampToValueAtTime(0.001, now + 0.22);
+    thump.connect(tg);
+    tg.connect(masterGain);
+    thump.start(now);
+    thump.stop(now + 0.24);
+
+    const src = ctx.createBufferSource();
+    src.buffer = noiseBuf;
+    const bp = ctx.createBiquadFilter();
+    bp.type = 'bandpass';
+    bp.frequency.setValueAtTime(3200, now);
+    bp.frequency.exponentialRampToValueAtTime(2200, now + 0.9);
+    bp.Q.value = 0.9;
+    const ng = ctx.createGain();
+    ng.gain.setValueAtTime(0.001, now);
+    ng.gain.linearRampToValueAtTime(0.36 * s, now + 0.025);
+    ng.gain.exponentialRampToValueAtTime(0.001, now + 0.9);
+    src.connect(bp);
+    bp.connect(ng);
+    ng.connect(masterGain);
+    src.start(now, Math.random() * 2.0, 0.95);
+  }
+
+  // 电瓶车倾倒防盗报警：3 声短促高音（1850Hz / 2200Hz 方波/三角波，轻音量不刺耳）
+  function triggerCarAlarm(strength = 1.0) {
+    if (!enabled || !ctx || ctx.state !== 'running') return;
+    const now = ctx.currentTime;
+    const s = Math.max(0.3, Math.min(1.2, strength));
+    const pattern = [[1850, 'square'], [2200, 'triangle'], [1850, 'square']];
+    for (let i = 0; i < pattern.length; i += 1) {
+      const [freq, type] = pattern[i];
+      const t0 = now + i * 0.2;
+      const osc = ctx.createOscillator();
+      osc.type = type;
+      osc.frequency.setValueAtTime(freq, t0);
+      const lp = ctx.createBiquadFilter();
+      lp.type = 'lowpass';
+      lp.frequency.value = 3200;
+      const g = ctx.createGain();
+      g.gain.setValueAtTime(0.001, t0);
+      g.gain.linearRampToValueAtTime(0.055 * s, t0 + 0.012);
+      g.gain.setValueAtTime(0.055 * s, t0 + 0.085);
+      g.gain.exponentialRampToValueAtTime(0.001, t0 + 0.115);
+      osc.connect(lp);
+      lp.connect(g);
+      g.connect(masterGain);
+      osc.start(t0);
+      osc.stop(t0 + 0.13);
+    }
+  }
+
   function stop() {
     clearTimers();
     scenarioId = null;
@@ -388,7 +498,6 @@ export function createExtremeDemoAudio() {
     windGain = null;
     rainGain = null;
     rumbleGain = null;
-    cicadaGain = null;
     auroraGain = null;
   }
 
@@ -401,6 +510,10 @@ export function createExtremeDemoAudio() {
     triggerHailPelt,
     triggerEarthquakeAlarm,
     triggerDebrisImpact,
+    triggerCollapseBoom,
+    triggerArcFlash,
+    triggerPipeBurst,
+    triggerCarAlarm,
     stop,
     dispose,
   };

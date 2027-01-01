@@ -1,9 +1,13 @@
 // 极端气候与罕见灾害演练 3D 演示引擎（按需懒加载，不占用首屏构建与着色器编译耗时）
-// 覆盖 6 项极端天气（台风雷暴 / 特大暴雪 / 特强浓雾 / 沙尘暴 / 酷暑热浪 / 冰雹雷暴）
+// 覆盖 4 项极端天气（台风雷暴 / 特大暴雪 / 沙尘暴 / 冰雹雷暴）
 // 与 4 项罕见灾害与天象演练（强震演练 / 泥石流演练 / 龙卷风过境 / 地磁暴极光）。
 import * as THREE from 'three';
 import { EXTREME_SCENARIOS, getExtremeScenario, getScenarioPhase } from './extreme-demo-data.js';
+import { yieldFrame } from './frame-yield.js';
 import { createExtremeDemoAudio } from './extreme-demo-audio.js';
+import { createBuildingDisasterController } from './extreme-demo-buildings.js';
+import { createGroundDisasterFx } from './extreme-demo-fx-ground.js';
+import { createStormDisasterFx } from './extreme-demo-fx-storm.js';
 
 function makeRng(seed = 20261231) {
   let s = (seed >>> 0) || 1;
@@ -197,38 +201,6 @@ function createSoftPuffTexture() {
   return tex;
 }
 
-function createSunGlareTexture() {
-  const c = document.createElement('canvas');
-  c.width = 256;
-  c.height = 256;
-  const ctx = c.getContext('2d');
-  const rg = ctx.createRadialGradient(128, 128, 5, 128, 128, 124);
-  rg.addColorStop(0, 'rgba(255,255,250,1)');
-  rg.addColorStop(0.16, 'rgba(255,248,210,0.96)');
-  rg.addColorStop(0.38, 'rgba(255,226,145,0.52)');
-  rg.addColorStop(0.68, 'rgba(255,198,108,0.16)');
-  rg.addColorStop(1, 'rgba(255,188,92,0)');
-  ctx.fillStyle = rg;
-  ctx.fillRect(0, 0, 256, 256);
-  // 六芒太阳星芒射线
-  ctx.save();
-  ctx.translate(128, 128);
-  for (let i = 0; i < 6; i += 1) {
-    ctx.rotate(Math.PI / 6);
-    const lg = ctx.createLinearGradient(-120, 0, 120, 0);
-    lg.addColorStop(0, 'rgba(255,240,190,0)');
-    lg.addColorStop(0.5, 'rgba(255,252,226,0.42)');
-    lg.addColorStop(1, 'rgba(255,240,190,0)');
-    ctx.fillStyle = lg;
-    ctx.fillRect(-120, -2.5, 240, 5);
-  }
-  ctx.restore();
-  const tex = new THREE.CanvasTexture(c);
-  tex.colorSpace = THREE.SRGBColorSpace;
-  return tex;
-}
-
-// 高对比度锯齿地表震裂贴花（浅灰碎裂混凝土翻边 + 深黑裂沟，鸟瞰也清晰可辨）
 function createFissureTexture() {
   const c = document.createElement('canvas');
   c.width = 512;
@@ -249,9 +221,9 @@ function createFissureTexture() {
   ctx.lineCap = 'round';
   ctx.lineJoin = 'round';
 
-  // 外缘浅灰崩裂碎渣边（在深色沥青和绿草上均有强对比）
-  ctx.strokeStyle = 'rgba(206, 198, 182, 0.58)';
-  ctx.lineWidth = 28;
+  // 外缘暗灰破碎沥青碎渣边（真实凹陷撕裂质感，杜绝刺眼粉笔白边）
+  ctx.strokeStyle = 'rgba(72, 66, 60, 0.62)';
+  ctx.lineWidth = 24;
   ctx.beginPath();
   pts.forEach(([px, py], i) => (i === 0 ? ctx.moveTo(px, py) : ctx.lineTo(px, py)));
   ctx.stroke();
@@ -473,6 +445,7 @@ function createCameraStormStreaks(rng) {
 export function createExtremeDemo({
   sceneApi,
   campus,
+  ebikes = null,
   controls,
   soundscape,
   data,
@@ -490,6 +463,16 @@ export function createExtremeDemo({
   demoRoot.userData.noMerge = true;
   sceneApi.scene.add(demoRoot);
 
+  const bldFx = createBuildingDisasterController({ demoRoot, campus, drill, rng });
+  const buildingRings = (data?.建筑 || []).map((b) => b.轮廓).filter((r) => Array.isArray(r) && r.length >= 3);
+  const groundFx = createGroundDisasterFx({ demoRoot, drill, targets: bldFx.getTargets(), buildingRings, rng });
+  const stormFx = createStormDisasterFx({ demoRoot, drill, rng });
+  // 龙卷风坚固建筑避难点：优先取楼檐点前 4 点，不足退回开阔避难区
+  const eavesPts = Array.isArray(drill.eavesPoints) ? drill.eavesPoints : [];
+  const tornadoShelters = eavesPts.length >= 4
+    ? eavesPts.slice(0, 4).map((p) => [p[0], p[2]])
+    : drill.refuges;
+
   let qualityTier = sceneApi.getQuality?.() || 'high';
   let active = false;
   let scenario = null;
@@ -503,6 +486,10 @@ export function createExtremeDemo({
   let nextHailSoundAt = 0.25;
   let nextDebrisSoundAt = 0.8;
   let alarmPlayedCycle = -1;
+  let eqCrouchActive = false;
+  let eqAlarmBikeCycle = -1;
+  let nextTorArcAt = 5.2;
+  let nextMudArcAt = 6.2;
   const dummy = new THREE.Object3D();
 
   // ===== 0. 相机环绕 GPU 风暴条带（台风斜雨 / 冰雹白丝 / 暴风雪 / 飞沙流） =====
@@ -746,8 +733,8 @@ export function createExtremeDemo({
       }
       void main() {
         float edgeMask = smoothstep(-0.012, 0.045, vFrontDist);
-        float campusFade = 1.0 - smoothstep(uSpan * 0.36, uSpan * 0.47, length(vWorld.xz - uCenter));
-        float alpha = edgeMask * campusFade * 0.96;
+        float campusFade = 1.0 - smoothstep(uSpan * 0.48, uSpan * 0.60, length(vWorld.xz - uCenter));
+        float alpha = edgeMask * campusFade * 0.99;
         if (alpha < 0.02) discard;
         // 域扭曲多层 FBM 泥浆流动纹理，彻底消除规则条带
         vec2 fuv = vWorld.xz * 0.055 - vec2(uTime * 0.36, uTime * 0.33);
@@ -802,26 +789,7 @@ export function createExtremeDemo({
     });
   }
 
-  // ===== 5. 酷暑高空刺眼烈日眩光 =====
-  const sunGlareTex = createSunGlareTexture();
-  const sunGlareMat = new THREE.SpriteMaterial({
-    map: sunGlareTex,
-    color: '#fff8de',
-    transparent: true,
-    opacity: 0.92,
-    blending: THREE.AdditiveBlending,
-    depthWrite: false,
-    depthTest: true,
-  });
-  const sunGlareSprite = new THREE.Sprite(sunGlareMat);
-  // 偏移至演练机位右上方开阔空域，避免落于顶部遥测条正后方被遮挡
-  sunGlareSprite.position.set(drill.cx + 150, 128, drill.cz + 260);
-  sunGlareSprite.scale.set(165, 165, 1);
-  sunGlareSprite.visible = false;
-  sunGlareSprite.renderOrder = 228;
-  demoRoot.add(sunGlareSprite);
-
-  // ===== 6. 通用 GPU 狂风粒子（沙尘 / 台风飞叶水雾 / 暴雪碎雪 / 酷暑热尘） =====
+  // ===== 6. 通用 GPU 狂风粒子（沙尘 / 台风飞叶水雾 / 暴雪碎雪） =====
   const MAX_STORM_PTS = 2000;
   const stormBox = new THREE.Vector3(82, 34, 82);
   const stPos = new Float32Array(MAX_STORM_PTS * 3);
@@ -1159,8 +1127,9 @@ export function createExtremeDemo({
         float r = length(vLocal.xz) / 118.0;
         float ang = atan(vLocal.z, vLocal.x) - uTime * 0.65 + r * 5.0;
         float swirl = sin(ang * 4.0) * 0.5 + 0.5;
-        vec3 col = mix(vec3(0.11, 0.15, 0.15), vec3(0.24, 0.28, 0.28), swirl * (1.0 - r * 0.4));
-        float alpha = (1.0 - smoothstep(0.68, 1.0, r)) * 0.88;
+        float vSoft = smoothstep(-13.0, -2.0, vLocal.y) * smoothstep(13.0, 2.0, vLocal.y);
+        vec3 col = mix(vec3(0.11, 0.16, 0.15), vec3(0.24, 0.29, 0.28), swirl * (1.0 - r * 0.4));
+        float alpha = smoothstep(0.94, 0.14, r) * (0.42 + 0.58 * vSoft) * 0.74;
         if (alpha < 0.01) discard;
         gl_FragColor = vec4(col, alpha);
         #include <logdepthbuf_fragment>
@@ -1202,10 +1171,10 @@ export function createExtremeDemo({
         float y = clamp(vUv.y, 0.0, 1.0);
         float swirl = sin(vUv.x * 25.13 - uTime * 7.2 - y * 10.0) * 0.5 + 0.5;
         float band = cos(vUv.x * 12.56 + uTime * 4.5 + y * 14.0) * 0.5 + 0.5;
-        vec3 col = mix(vec3(0.28, 0.23, 0.17), vec3(0.46, 0.39, 0.30), swirl * 0.65 + band * 0.35);
-        // clamp 防 vUv.y > 1.0 时 pow(负数) 产生 NaN 黑边，并提前平滑淡出顶部边缘
-        float vFade = smoothstep(0.0, 0.14, y) * smoothstep(0.94, 0.56, y) * pow(max(0.0, 1.0 - y), 1.6);
-        float alpha = vFade * (0.44 + 0.36 * swirl);
+        vec3 col = mix(vec3(0.18, 0.14, 0.10), vec3(0.36, 0.29, 0.21), swirl * 0.65 + band * 0.35);
+        // clamp 防 vUv.y > 1.0 时 pow(负数) 产生 NaN 黑边，并保持接地深厚尘裙质感
+        float vFade = smoothstep(0.0, 0.10, y) * smoothstep(0.94, 0.52, y) * pow(max(0.0, 1.0 - y), 1.35);
+        float alpha = vFade * (0.62 + 0.34 * swirl);
         if (alpha < 0.012) discard;
         gl_FragColor = vec4(col, alpha);
         #include <logdepthbuf_fragment>
@@ -1243,9 +1212,9 @@ export function createExtremeDemo({
 
   const auroraCurtains = [];
   const curtainConfigs = [
-    { w: 740, h: 155, y: 148, zOff: -drill.span * 0.34, arc: 0.95, rotY: 0.08, seed: 1.0, colA: '#14e88e', colB: '#16b4dc', colC: '#8e38f0' },
-    { w: 660, h: 145, y: 168, zOff: -drill.span * 0.20, arc: 1.15, rotY: -0.22, seed: 2.4, colA: '#22ec9e', colB: '#18a8d8', colC: '#d63ca6' },
-    { w: 620, h: 135, y: 138, zOff: -drill.span * 0.48, arc: 0.85, rotY: 0.34, seed: 4.1, colA: '#2ef086', colB: '#2e9ee8', colC: '#7c32e8' },
+    { w: 740, h: 165, y: 150, zOff: -drill.span * 0.34, arc: 0.95, rotY: 0.08, seed: 1.0, colA: '#14e88e', colB: '#18b4dc', colC: '#c438f2' },
+    { w: 660, h: 155, y: 170, zOff: -drill.span * 0.20, arc: 1.15, rotY: -0.22, seed: 2.4, colA: '#22ec9e', colB: '#26a0e0', colC: '#f23c98' },
+    { w: 620, h: 145, y: 140, zOff: -drill.span * 0.48, arc: 0.85, rotY: 0.34, seed: 4.1, colA: '#2ef086', colB: '#3498ec', colC: '#b038ff' },
   ];
 
   for (const cfg of curtainConfigs) {
@@ -1304,15 +1273,15 @@ export function createExtremeDemo({
           float edgeX = smoothstep(0.0, 0.14, vUv.x) * (1.0 - smoothstep(0.86, 1.0, vUv.x));
           // 锐利极光底部发光缘 + 向上柔和拉丝消散
           float sharpBottom = smoothstep(0.0, 0.06, vy) * (1.0 + 0.55 * exp(-pow((vy - 0.08) * 12.0, 2.0)));
-          float edgeY = sharpBottom * pow(max(0.0, 1.0 - vy), 1.38);
+          float edgeY = sharpBottom * pow(max(0.0, 1.0 - vy), 1.02);
           // 细密高频竖向磁力线射线
           float r1 = sin(vUv.x * 96.0 + uTime * 1.3 + uSeed * 3.0) * 0.5 + 0.5;
           float r2 = sin(vUv.x * 210.0 - uTime * 2.2 + uSeed * 5.2) * 0.5 + 0.5;
           float r3 = cos(vUv.x * 46.0 + uTime * 0.68 + vUv.y * 1.8) * 0.5 + 0.5;
-          float rays = pow(r1 * 0.45 + r2 * 0.35 + r3 * 0.32, 2.15);
+          float rays = pow(r1 * 0.45 + r2 * 0.35 + r3 * 0.32, 2.05);
           float shimmer = 0.72 + 0.28 * sin(vUv.x * 32.0 - uTime * 1.7 + uSeed);
-          vec3 col = mix(uColLow, uColMid, smoothstep(0.14, 0.50, vUv.y));
-          col = mix(col, uColHigh, smoothstep(0.42, 0.88, vUv.y));
+          vec3 col = mix(uColLow, uColMid, smoothstep(0.14, 0.42, vUv.y));
+          col = mix(col, uColHigh, smoothstep(0.32, 0.72, vUv.y));
           float intensity = edgeX * edgeY * (0.16 + 1.25 * rays) * shimmer * uOpacity;
           if (intensity < 0.008) discard;
           gl_FragColor = vec4(col * 0.96, clamp(intensity, 0.0, 0.88));
@@ -1392,7 +1361,6 @@ export function createExtremeDemo({
     iceGroup.visible = false;
     mudMesh.visible = false;
     mudRockInst.visible = false;
-    sunGlareSprite.visible = false;
     stormPoints.visible = false;
     hailInst.visible = false;
     puffGroup.visible = false;
@@ -1402,7 +1370,12 @@ export function createExtremeDemo({
     flashStrength = 0;
     sceneApi.setFlashBoost?.(0);
     sceneApi.setCameraShake?.(0, 0, 0, 0);
-    sceneApi.setHeatHaze?.(0, 0);
+    bldFx.reset();
+    groundFx.reset();
+    stormFx.reset();
+    campus.setDisasterEnv?.(null);
+    ebikes?.setDisasterState?.(null);
+    eqCrouchActive = false;
     campus.setPowerFlicker?.(1.0);
     campus.life?.setDrillHazard?.(null);
     if (campus.buildingsGroup) campus.buildingsGroup.position.set(0, 0, 0);
@@ -1419,6 +1392,9 @@ export function createExtremeDemo({
     torDebInst.count = q === 'low' ? 80 : q === 'medium' ? 165 : TORNADO_DEB_MAX;
     const puffCap = q === 'low' ? 18 : q === 'medium' ? 38 : PUFF_MAX;
     for (let i = 0; i < puffs.length; i += 1) puffs[i].sp.visible = i < puffCap;
+    bldFx.setQuality(q);
+    groundFx.setQuality(q);
+    stormFx.setQuality(q);
   }
   applyQualityCounts();
 
@@ -1447,23 +1423,31 @@ export function createExtremeDemo({
     if (controls.getMode?.() !== 'orbit') controls.setMode?.('orbit');
     const id = scenario.id;
     const r = Math.max(115, Math.min(255, drill.span * 0.34));
+    const focusBld = bldFx.getTargets()[0] || null;
     if (id === 'aurora') {
       controls.flyTo([drill.cx + 12, 32, drill.cz + r * 0.85], [drill.cx, 56, drill.cz - r * 0.35], 1050, false);
     } else if (id === 'tornado') {
       // 低仰角拉开距离，完整容纳地面卷尘柱、108m 漏斗与顶部旋转中气旋壁云
-      const base = drill.refuges[0] || [drill.cx, drill.cz];
+      const ref0 = drill.refuges[0] || [drill.cx, drill.cz];
+      const base = focusBld
+        ? [(focusBld.cx + ref0[0]) * 0.5, (focusBld.cz + ref0[1]) * 0.5]
+        : ref0;
       controls.flyTo([base[0] + r * 0.92, 48, base[1] + r * 0.86], [base[0], 46, base[1]], 1050, false);
     } else if (id === 'blizzard') {
       // 聚焦校内景观冰封湖与四周雪顶教学楼，平衡湖面与建筑构图
       const [lx, lz] = drill.mainLakeCenter;
       controls.flyTo([lx + 68, 46, lz + 72], [lx - 8, 8, lz - 6], 950, false);
-    } else if (id === 'heatwave') {
-      // 朝向太阳眩光微偏右上方，使炽热太阳落于顶部遥测条右侧开阔天际
-      controls.flyTo([drill.cx - 90, 26, drill.cz - 72], [drill.cx + 28, 22, drill.cz + 46], 950, false);
-    } else if (id === 'dense_fog') {
-      controls.flyTo([drill.cx + r * 0.38, 24, drill.cz + r * 0.44], [drill.cx, 9, drill.cz], 950, false);
-    } else if (id === 'earthquake') {
-      controls.flyTo([drill.cx + r * 0.46, 42, drill.cz + r * 0.48], [drill.cx, 4, drill.cz], 950, false);
+    } else if (id === 'earthquake' || id === 'mudslide') {
+      // 高广角机位兼顾校园中心核心地标（主楼/图书馆）与周边崩塌楼宇、主干道及水系
+      const campusId = data?.元信息?.校区id || '';
+      const tx = focusBld ? drill.cx * 0.68 + focusBld.cx * 0.32 : drill.cx;
+      const tz = focusBld ? drill.cz * 0.68 + focusBld.cz * 0.32 : drill.cz;
+      if (campusId === 'hehuachi') {
+        // 荷花池主楼/图书馆位于运河东南侧，自西南高位回望可同时容纳临河塌陷宿舍、运河与完好主楼/图书馆群
+        controls.flyTo([drill.cx - 122, 82, drill.cz + 148], [drill.cx + 16, 12, drill.cz - 8], 950, false);
+      } else {
+        controls.flyTo([tx + 118, 72, tz + 120], [tx, 8, tz], 950, false);
+      }
     } else {
       controls.flyTo([drill.cx + r * 0.64, 62, drill.cz + r * 0.64], [drill.cx, 10, drill.cz], 950, false);
     }
@@ -1501,10 +1485,6 @@ export function createExtremeDemo({
       stormMat.uniforms.uColor.value.set('#ffffff');
       stormMat.uniforms.uOpacity.value = 0.88;
       stormMat.uniforms.uSizeMul.value = 1.35;
-    } else if (id === 'dense_fog') {
-      puffGroup.visible = true;
-      puffMat.color.set('#dfe9ee');
-      puffMat.opacity = 0.16;
     } else if (id === 'sandstorm') {
       camStreaks.mesh.visible = true;
       camStreaks.mat.uniforms.uWind.value.set(28.0, -2.5, 7.5);
@@ -1520,13 +1500,6 @@ export function createExtremeDemo({
       puffGroup.visible = true;
       puffMat.color.set('#d29e54');
       puffMat.opacity = 0.22;
-    } else if (id === 'heatwave') {
-      sunGlareSprite.visible = true;
-      stormPoints.visible = true;
-      stormMat.uniforms.uWind.value.set(0.8, 1.1, 0.4);
-      stormMat.uniforms.uColor.value.set('#fff5d4');
-      stormMat.uniforms.uOpacity.value = 0.40;
-      stormMat.uniforms.uSizeMul.value = 0.72;
     } else if (id === 'hailstorm') {
       camStreaks.mesh.visible = true;
       camStreaks.mat.uniforms.uWind.value.set(7.5, -36.0, 3.8);
@@ -1570,9 +1543,9 @@ export function createExtremeDemo({
       camStreaks.mesh.visible = true;
       camStreaks.mat.uniforms.uWind.value.set(22.0, 2.5, -14.0);
       camStreaks.mat.uniforms.uColor.value.set('#96988e');
-      camStreaks.mat.uniforms.uWidth.value = 0.065;
-      camStreaks.mat.uniforms.uLengthMul.value = 3.4;
-      camStreaks.mat.uniforms.uOpacity.value = 0.42;
+      camStreaks.mat.uniforms.uWidth.value = 0.032;
+      camStreaks.mat.uniforms.uLengthMul.value = 2.8;
+      camStreaks.mat.uniforms.uOpacity.value = 0.24;
       stormPoints.visible = true;
       stormMat.uniforms.uWind.value.set(17.0, 2.4, -10.0);
       stormMat.uniforms.uColor.value.set('#807e72');
@@ -1595,16 +1568,20 @@ export function createExtremeDemo({
         weatherKey: sceneApi.getWeather?.() || 'clear',
       };
       soundscapeWasOn = Boolean(soundscape?.isEnabled?.());
-      if (soundscapeWasOn) {
-        soundscape.setEnabled?.(false);
-        audio.setEnabled(true);
-      }
+      if (soundscapeWasOn) soundscape.setEnabled?.(false);
+      audio.setEnabled(true);
+    } else if (opts.audio !== undefined) {
+      audio.setEnabled(Boolean(opts.audio));
     }
 
     active = true;
     scenario = spec;
     scenarioElapsed = 0;
     lastPhaseIdx = -1;
+    eqCrouchActive = false;
+    eqAlarmBikeCycle = -1;
+    nextTorArcAt = 5.2;
+    nextMudArcAt = 6.2;
     if (opts.autoPlay !== undefined) autoPlay = Boolean(opts.autoPlay);
 
     sceneApi.setAtmosphere({
@@ -1616,13 +1593,18 @@ export function createExtremeDemo({
     document.body.classList.toggle('暗夜主题', Boolean(spec.atmosphere.darkTheme));
 
     campus.setExtremeOverrides?.(spec.env || null);
-    campus.life?.setDrillMode?.(spec.crowdMode || null, drill.refuges, null);
+    if (spec.id === 'tornado') {
+      campus.life?.setDrillMode?.('tornado_shelter', tornadoShelters, null);
+    } else if (spec.id === 'mudslide') {
+      campus.life?.setDrillMode?.('mud_flee', drill.refuges, { x: drill.cx, z: drill.cz, dirX: 0.72, dirZ: 0.69 });
+    } else {
+      campus.life?.setDrillMode?.(spec.crowdMode || null, drill.refuges, null);
+    }
 
     configureScenarioVisuals(spec);
     audio.setScenario(spec.id);
     if (opts.flyCamera) flyToScenicView();
 
-    onToast?.(`已开启演练：${spec.name}（${spec.badge}）`, 2600);
     emitState();
     return true;
   }
@@ -1661,7 +1643,7 @@ export function createExtremeDemo({
   function stepScenario(delta) {
     const idx = scenario ? EXTREME_SCENARIOS.findIndex((s) => s.id === scenario.id) : -1;
     const nextIdx = (idx + delta + EXTREME_SCENARIOS.length) % EXTREME_SCENARIOS.length;
-    startScenario(EXTREME_SCENARIOS[nextIdx].id, { autoPlay, flyCamera: autoPlay });
+    startScenario(EXTREME_SCENARIOS[nextIdx].id, { autoPlay, flyCamera: true });
   }
 
   function triggerLightningAt(focusX, focusZ) {
@@ -1685,6 +1667,7 @@ export function createExtremeDemo({
     if (!active || !scenario) return;
     const safeDt = Math.min(0.05, Math.max(0.001, dt || 0.016));
     scenarioElapsed += safeDt;
+    if (scenarioElapsed > 1.2) markScenarioWarmed(scenario.id);
 
     const dur = scenario.durationSec || 24;
     if (autoPlay && scenarioElapsed >= dur) {
@@ -1719,15 +1702,16 @@ export function createExtremeDemo({
         const minGap = id === 'typhoon' ? 2.6 : id === 'hailstorm' ? 2.8 : 4.6;
         nextLightningAt = scenarioElapsed + minGap + rng() * 3.4;
       }
-      if (flashStrength > 0.005) {
-        flashStrength = Math.max(0, flashStrength - safeDt * 3.4);
-        const flicker = flashStrength > 0.45 && flashStrength < 0.72 ? 0.35 : 1.0;
-        sceneApi.setFlashBoost?.(flashStrength * flicker);
-        boltMat.opacity = Math.min(1, flashStrength * 1.45 * flicker);
-        if (flashStrength <= 0.01) {
-          for (const bm of boltMeshes) bm.visible = false;
-          sceneApi.setFlashBoost?.(0);
-        }
+    }
+    // 闪电/电弧闪爆强度自然衰减（含地震分支电弧触发的 flashStrength）
+    if (flashStrength > 0.005) {
+      flashStrength = Math.max(0, flashStrength - safeDt * 3.4);
+      const flicker = flashStrength > 0.45 && flashStrength < 0.72 ? 0.35 : 1.0;
+      sceneApi.setFlashBoost?.(flashStrength * flicker);
+      boltMat.opacity = Math.min(1, flashStrength * 1.45 * flicker);
+      if (flashStrength <= 0.01) {
+        for (const bm of boltMeshes) bm.visible = false;
+        sceneApi.setFlashBoost?.(0);
       }
     }
 
@@ -1737,8 +1721,8 @@ export function createExtremeDemo({
     }
 
     if (puffGroup.visible) {
-      const driftX = id === 'sandstorm' ? 18.0 : id === 'dense_fog' ? 2.0 : id === 'earthquake' ? 1.4 : 4.2;
-      const driftZ = id === 'sandstorm' ? 5.0 : id === 'dense_fog' ? 1.0 : 1.0;
+      const driftX = id === 'sandstorm' ? 18.0 : id === 'earthquake' ? 1.4 : 4.2;
+      const driftZ = id === 'sandstorm' ? 5.0 : 1.0;
       const spanW = 165;
       for (const p of puffs) {
         if (!p.sp.visible) continue;
@@ -1762,10 +1746,6 @@ export function createExtremeDemo({
         Math.sin(elapsed * 3.1) * 0.004 * gust
       );
       audio.setIntensity(0.85 + 0.45 * gust);
-    } else if (id === 'heatwave') {
-      sceneApi.setHeatHaze?.(1.0, elapsed);
-      const pulse = 1.0 + Math.sin(elapsed * 1.8) * 0.08;
-      sunGlareSprite.scale.set(175 * pulse, 175 * pulse, 1);
     } else if (id === 'hailstorm') {
       const n = hailInst.count;
       for (let i = 0; i < n; i += 1) {
@@ -1829,12 +1809,24 @@ export function createExtremeDemo({
         campus.buildingsGroup.position.set(Math.sin(elapsed * 17.6) * bAmp, 0, Math.cos(elapsed * 15.2) * bAmp);
       }
 
-      if (t >= 9 && t < 23) {
-        const flick = Math.sin(elapsed * 37.0) * Math.cos(elapsed * 19.0) > 0.35 ? 0.18 : 1.0;
-        campus.setPowerFlicker?.(flick);
-      } else {
-        campus.setPowerFlicker?.(1.0);
+      const shouldCrouch = t >= 9.0 && t < 20.5;
+      if (shouldCrouch !== eqCrouchActive) {
+        eqCrouchActive = shouldCrouch;
+        campus.life?.setDrillMode?.(shouldCrouch ? 'crouch' : 'evacuate', drill.refuges, null);
       }
+
+      let power = 1.0;
+      if (t < 4.2) {
+        power = 1.0;
+      } else if (t < 9.0) {
+        power = Math.sin(elapsed * 37.0) * Math.cos(elapsed * 19.0) > 0.35 ? 0.18 : 1.0;
+      } else if (t < 20.5) {
+        const rare = Math.sin(elapsed * 43.0) * Math.cos(elapsed * 23.0) > 0.78;
+        power = rare ? 0.04 + 0.12 * Math.abs(Math.sin(elapsed * 61.0)) : 0.04;
+      } else {
+        power = 0.38 + 0.14 * (0.5 + 0.5 * Math.sin(elapsed * 3.1));
+      }
+      campus.setPowerFlicker?.(power);
 
       const damageVis = t < 2.5 ? 0.65 : Math.min(1, 0.65 + (t - 2.5) / 4.0 * 0.35);
       fissureMat.opacity = damageVis * 0.98;
@@ -1866,11 +1858,38 @@ export function createExtremeDemo({
           nextDebrisSoundAt = scenarioElapsed + 0.55 + rng() * 0.9;
         }
       }
+
+      bldFx.updateEarthquake(safeDt, elapsed, t, {
+        cycleIdx,
+        onCollapseBoom: (s) => audio.triggerCollapseBoom?.(s),
+      });
+      groundFx.updateEarthquake(safeDt, elapsed, t, {
+        cycleIdx,
+        onArcFlash: (s) => {
+          audio.triggerArcFlash?.(s);
+          flashStrength = Math.max(flashStrength, 0.95);
+          sceneApi.setFlashBoost?.(0.95);
+        },
+        onPipeBurst: (s) => audio.triggerPipeBurst?.(s),
+      });
+      stormFx.updateEarthquakeLake(elapsed, t >= 4.0 ? Math.min(1, shakeAmp * 1.4) : 0);
+      campus.setDisasterEnv?.({
+        quakeShake: t >= 4.0 ? Math.min(1.4, shakeAmp * 1.6) : 0,
+        lakeSeiche: t >= 4.0 ? Math.min(1.0, shakeAmp * 1.35) : 0,
+        lamps: t >= 4.5 ? { mode: 'earthquake', intensity: Math.min(1, (t - 4.5) / 6.5), elapsed } : null,
+      });
+      ebikes?.setDisasterState?.(t >= 5.2
+        ? { mode: 'earthquake', intensity: Math.min(1, (t - 5.2) / 4.0), elapsed }
+        : null);
+      if (t >= 6.0 && eqAlarmBikeCycle !== cycleIdx) {
+        eqAlarmBikeCycle = cycleIdx;
+        audio.triggerCarAlarm?.(0.85);
+      }
     } else if (id === 'mudslide') {
       const t = scenarioElapsed % dur;
       const prog = Math.min(1, t / (dur * 0.65));
       const front = -0.38 + prog * 1.24;
-      const depth = 0.48 + Math.min(1, prog * 1.3) * 0.72;
+      const depth = 0.78 + Math.min(1, prog * 1.35) * 0.72;
       mudMat.uniforms.uTime.value = elapsed;
       mudMat.uniforms.uFront.value = front;
       mudMat.uniforms.uDepth.value = depth;
@@ -1912,11 +1931,48 @@ export function createExtremeDemo({
         audio.triggerDebrisImpact(0.65 + rng() * 0.45);
         nextDebrisSoundAt = scenarioElapsed + 0.9 + rng() * 1.4;
       }
+
+      const cycleIdx = Math.floor(scenarioElapsed / dur);
+      bldFx.updateMudslide(safeDt, elapsed, t, {
+        flowDirX: 0.72,
+        flowDirZ: 0.69,
+        frontProgress: prog,
+        cycleIdx,
+        onCollapseBoom: (s) => audio.triggerCollapseBoom?.(s),
+      });
+      stormFx.updateMudslide(elapsed, { frontProgress: prog, flowDirX: 0.72, flowDirZ: 0.69 });
+      if (scenarioElapsed >= nextMudArcAt && prog > 0.25) {
+        const spots = groundFx.getArcSpots();
+        if (spots.length > 0) {
+          const [ax, az] = spots[Math.floor(rng() * spots.length) % spots.length];
+          groundFx.triggerArc(ax, 4.8, az, '#ffd080');
+          audio.triggerArcFlash?.(0.75);
+          flashStrength = Math.max(flashStrength, 0.55);
+        }
+        nextMudArcAt = scenarioElapsed + 5.5 + rng() * 4.0;
+      }
+      groundFx.updateArcOnly(safeDt);
+      campus.setDisasterEnv?.({
+        mudFlow: { dx: 0.72, dz: 0.69, power: Math.min(1.15, prog * 1.35) },
+        lakeMud: Math.min(1, prog * 1.5),
+        lakeRise: Math.min(0.32, prog * 0.36),
+        lamps: prog > 0.18
+          ? { mode: 'mudslide', intensity: Math.min(1, prog * 1.25), dirX: 0.72, dirZ: 0.69, elapsed }
+          : null,
+      });
+      ebikes?.setDisasterState?.(prog > 0.20
+        ? { mode: 'mudslide', intensity: Math.min(1, (prog - 0.15) * 1.4), dirX: 0.72, dirZ: 0.69, elapsed }
+        : null);
+      campus.setPowerFlicker?.(prog > 0.35 ? (0.30 + 0.16 * Math.sin(elapsed * 19)) : 0.92);
     } else if (id === 'tornado') {
       const t = scenarioElapsed % dur;
       const u = t / dur;
-      // 以校区最大开阔场（运动场/广场）为中心做紧凑 S 形扫掠，避开穿切核心楼顶
-      const base = drill.refuges[0] || [drill.cx, drill.cz];
+      // 以可损毁焦点楼与开阔避难区中点为中心做紧凑 S 形扫掠，在楼宇与开阔区之间穿梭
+      const focusBld = bldFx.getTargets()[0] || null;
+      const ref0 = drill.refuges[0] || [drill.cx, drill.cz];
+      const base = focusBld
+        ? [(focusBld.cx + ref0[0]) * 0.5, (focusBld.cz + ref0[1]) * 0.5]
+        : ref0;
       const pathAng = u * Math.PI * 2;
       const radX = Math.min(58, drill.spanX * 0.12);
       const radZ = Math.min(48, drill.spanZ * 0.10);
@@ -1936,6 +1992,33 @@ export function createExtremeDemo({
       outerFunnel.scale.set(scXZ, 1, scXZ);
       innerFunnel.scale.set(scXZ, 1, scXZ);
       dustCollar.scale.set(scXZ, intensity, scXZ);
+
+      const funnelRadius = 28 * scXZ;
+      const cycleIdx = Math.floor(scenarioElapsed / dur);
+      bldFx.updateTornado(safeDt, elapsed, t, {
+        tx,
+        tz,
+        funnelRadius,
+        power: intensity,
+        cycleIdx,
+        onCollapseBoom: (s) => audio.triggerCollapseBoom?.(s),
+      });
+      stormFx.updateTornado(elapsed, { tx, tz, funnelRadius, power: intensity });
+      if (scenarioElapsed >= nextTorArcAt && t >= 4.0) {
+        const ax = tx + (rng() - 0.5) * 30;
+        const az = tz + (rng() - 0.5) * 30;
+        groundFx.triggerArc(ax, 7.2, az, '#52ffb2', 0.92);
+        audio.triggerArcFlash?.(1.05);
+        flashStrength = Math.max(flashStrength, 0.88);
+        nextTorArcAt = scenarioElapsed + 2.8 + rng() * 2.0;
+      }
+      groundFx.updateArcOnly(safeDt);
+      campus.setDisasterEnv?.({
+        tornado: { x: tx, z: tz, radius: 138, power: intensity * 1.15 },
+        lamps: { mode: 'tornado', intensity, hazardX: tx, hazardZ: tz, radius: 132, elapsed },
+      });
+      ebikes?.setDisasterState?.({ mode: 'tornado', intensity, hazardX: tx, hazardZ: tz, elapsed });
+      campus.setPowerFlicker?.(t >= 4.5 ? (Math.sin(elapsed * 29) > 0.35 ? 0.12 : 0.62) : 1.0);
 
       const nT = torDebInst.count;
       for (let i = 0; i < nT; i += 1) {
@@ -1965,12 +2048,232 @@ export function createExtremeDemo({
     } else if (id === 'aurora') {
       for (const mat of auroraCurtains) mat.uniforms.uTime.value = elapsed;
       starMat.uniforms.uTime.value = elapsed;
+      const t = scenarioElapsed % dur;
+      let gic = 1.0;
+      if (t >= 9 && t < 19) gic = 0.78 + 0.52 * Math.sin(elapsed * 1.35);
+      else if (t >= 19 && t < 24) gic = Math.sin(elapsed * 22) > 0.82 ? 0.45 : 0.08;
+      else if (t >= 24) gic = 0.08 + 0.92 * Math.min(1, (t - 24) / 3.5);
+      campus.setPowerFlicker?.(gic);
     }
   }
 
+  let prewarmPromise = null;
+  let prewarmQueue = null;
+  let prewarmIndex = 0;
+  let prewarmTimer = 0;
+  const DISASTER_SCENARIO_IDS = ['earthquake', 'mudslide', 'tornado', 'aurora'];
+  const preparedScenarios = new Set(); // 着色器程序已编译
+  const warmedScenarios = new Set(); // 已完成首次实景渲染（uniform/VAO/贴图首次上传）
+
+  function collectMaterialPrewarmJobs(root, shadowEnabled, seenMats = null) {
+    const groups = new Map();
+    root.traverse((obj) => {
+      if (!(obj.isMesh || obj.isPoints || obj.isLine || obj.isSprite)) return;
+      const mats = Array.isArray(obj.material) ? obj.material : obj.material ? [obj.material] : [];
+      for (const mat of mats) {
+        if (!mat) continue;
+        if (seenMats) {
+          if (seenMats.has(mat)) continue;
+          seenMats.add(mat);
+        }
+        let batch = groups.get(mat);
+        if (!batch) {
+          batch = { objects: [] };
+          groups.set(mat, batch);
+        }
+        batch.objects.push(obj);
+      }
+    });
+    return [...groups.values()].map((batch) => ({
+      shadowEnabled,
+      root: {
+        traverse(fn) {
+          for (const obj of batch.objects) fn(obj);
+        },
+        traverseVisible() {},
+      },
+    }));
+  }
+
+  function compilePrewarmJob(job) {
+    const renderer = sceneApi.renderer;
+    if (!renderer || typeof sceneApi.warmUpCompileRoot !== 'function') return false;
+    const programs = renderer.info?.programs;
+    const before = programs ? programs.length : 0;
+    const prevShadow = Boolean(renderer.shadowMap?.enabled);
+    if (job.shadowEnabled === false && prevShadow) renderer.shadowMap.enabled = false;
+    try {
+      sceneApi.warmUpCompileRoot(job.root);
+    } finally {
+      if (renderer.shadowMap) renderer.shadowMap.enabled = prevShadow;
+    }
+    return (programs ? programs.length : 0) > before;
+  }
+
+  function cancelPrewarmTimers() {
+    if (prewarmTimer) {
+      window.clearTimeout(prewarmTimer);
+      prewarmTimer = 0;
+    }
+  }
+
+  function schedulePrewarmTick(delay = 0) {
+    cancelPrewarmTimers();
+    if (!prewarmQueue) return;
+    prewarmTimer = window.setTimeout(() => {
+      prewarmTimer = 0;
+      runPrewarmSlice();
+    }, Math.max(0, delay));
+  }
+
+  function runPrewarmSlice() {
+    if (!prewarmQueue) return;
+    if (active) {
+      schedulePrewarmTick(260);
+      return;
+    }
+    if (prewarmIndex >= prewarmQueue.length) {
+      prewarmQueue = null;
+      for (const disasterId of DISASTER_SCENARIO_IDS) preparedScenarios.add(disasterId);
+      return;
+    }
+    const job = prewarmQueue[prewarmIndex];
+    prewarmIndex += 1;
+    let createdProgram = false;
+    try {
+      createdProgram = compilePrewarmJob(job);
+    } catch {
+      createdProgram = false;
+    }
+    // 每个新程序之间留出间隔，让 GPU 驱动异步完成链接，避免一次性排队导致主线程/合成帧长时间阻塞
+    schedulePrewarmTick(createdProgram ? 80 : 0);
+  }
+
+  function collectFlaggedRoot() {
+    const flaggedObjects = [];
+    sceneApi.scene?.traverse((obj) => {
+      if (!(obj.isMesh || obj.isPoints || obj.isLine || obj.isSprite)) return;
+      const mats = Array.isArray(obj.material) ? obj.material : obj.material ? [obj.material] : [];
+      if (mats.some((mat) => mat?.userData?.prewarmExtreme)) flaggedObjects.push(obj);
+    });
+    if (flaggedObjects.length === 0) return null;
+    return {
+      traverse(fn) {
+        for (const obj of flaggedObjects) fn(obj);
+      },
+      traverseVisible() {},
+    };
+  }
+
+  function compileSubtree(root, shadowEnabled = true) {
+    if (!root) return;
+    const renderer = sceneApi.renderer;
+    if (!renderer || typeof sceneApi.warmUpCompileRoot !== 'function') return;
+    const prevShadow = Boolean(renderer.shadowMap?.enabled);
+    if (shadowEnabled === false && prevShadow) renderer.shadowMap.enabled = false;
+    try {
+      sceneApi.warmUpCompileRoot(root);
+    } finally {
+      if (renderer.shadowMap && prevShadow) renderer.shadowMap.enabled = true;
+    }
+  }
+
+  // 分片编译：按 demoRoot 的直接子分组逐个编译，超过预算就让出一帧，避免一次同步编译把加载小猫动画卡死
+  async function compileSubtreeSliced(root, shadowEnabled = true, sliceBudgetMs = 90) {
+    if (!root) return;
+    const renderer = sceneApi.renderer;
+    if (!renderer || typeof sceneApi.warmUpCompileRoot !== 'function') return;
+    const prevShadow = Boolean(renderer.shadowMap?.enabled);
+    if (shadowEnabled === false && prevShadow) renderer.shadowMap.enabled = false;
+    try {
+      const children = Array.isArray(root.children) ? root.children.slice() : [];
+      if (children.length === 0) {
+        sceneApi.warmUpCompileRoot(root);
+      } else {
+        let sliceStart = performance.now();
+        for (const child of children) {
+          sceneApi.warmUpCompileRoot(child);
+          if (performance.now() - sliceStart >= sliceBudgetMs) {
+            await yieldFrame(80);
+            sliceStart = performance.now();
+          }
+        }
+      }
+    } finally {
+      if (renderer.shadowMap && prevShadow) renderer.shadowMap.enabled = true;
+    }
+  }
+
+  function isScenarioPrepared(id) {
+    const spec = getExtremeScenario(id);
+    if (!spec) return true;
+    // 仅编译着色器还不够：首次实景渲染仍会初始化材质 uniform/VAO/几何缓冲，需在加载遮罩下渲染稳定后才算就绪
+    return spec.group !== 'disaster' || warmedScenarios.has(id);
+  }
+
+  function markScenarioWarmed(id) {
+    const spec = getExtremeScenario(id);
+    if (spec?.group === 'disaster') warmedScenarios.add(id);
+  }
+
+  function areDisastersPrepared() {
+    return DISASTER_SCENARIO_IDS.every((id) => preparedScenarios.has(id));
+  }
+
+  // 四个灾害模式共用的加载期素材准备：加载遮罩可见时一次性编译演练引擎全部灾害材质与隐藏变体，
+  // 完成后四类灾害共用结果，避免点击强震等重型场景时在主线程同步编译约 1 秒造成卡顿。
+  async function prepareDisasterAssets() {
+    if (areDisastersPrepared()) return true;
+    // 常规空闲预编译队列与本轮准备内容重复，先停掉避免与本次编译抢占主线程
+    cancelPrewarmTimers();
+    prewarmQueue = null;
+    await compileSubtreeSliced(demoRoot, true);
+    await yieldFrame(80);
+    if (auroraGroup) await compileSubtreeSliced(auroraGroup, false);
+    await yieldFrame(80);
+    compileSubtree(collectFlaggedRoot(), true);
+    for (const disasterId of DISASTER_SCENARIO_IDS) preparedScenarios.add(disasterId);
+    return true;
+  }
+
+  function prepareScenario(id) {
+    const spec = getExtremeScenario(id);
+    if (!spec || spec.group !== 'disaster') return Promise.resolve(true);
+    return prepareDisasterAssets();
+  }
+
+  function prewarm() {
+    if (prewarmPromise) return prewarmPromise;
+    const jobs = [];
+    // 优先队列：暴雨回退湖面材质、极光无阴影幕帘、强震/龙卷风专属材质，保证打开面板后最快可点击
+    const flaggedRoot = collectFlaggedRoot();
+    if (flaggedRoot) {
+      jobs.push({
+        shadowEnabled: true,
+        root: flaggedRoot,
+      });
+    }
+    jobs.push(...collectMaterialPrewarmJobs(auroraGroup, false));
+    const seenMats = new Set();
+    if (eqGroup) jobs.push(...collectMaterialPrewarmJobs(eqGroup, true, seenMats));
+    if (tornadoGroup) jobs.push(...collectMaterialPrewarmJobs(tornadoGroup, true, seenMats));
+    // 其余演练引擎自身各场景材质（含隐藏分组；traverse 不依赖 visible），已入队材质自动跳过
+    jobs.push(...collectMaterialPrewarmJobs(demoRoot, true, seenMats));
+    prewarmQueue = jobs;
+    prewarmIndex = 0;
+    if (jobs.length > 0) schedulePrewarmTick(0);
+    prewarmPromise = Promise.resolve(true);
+    return prewarmPromise;
+  }
+
   function dispose() {
+    cancelPrewarmTimers();
+    prewarmQueue = null;
     stop({ silent: true });
     audio.dispose();
+    bldFx.dispose();
+    groundFx.dispose();
+    stormFx.dispose();
     sceneApi.scene.remove(demoRoot);
     demoRoot.traverse((obj) => {
       if (obj.geometry && typeof obj.geometry.dispose === 'function') obj.geometry.dispose();
@@ -2006,6 +2309,12 @@ export function createExtremeDemo({
     },
     isActive: () => active,
     getState,
+    prewarm,
+    isScenarioPrepared,
+    markScenarioWarmed,
+    areDisastersPrepared,
+    prepareScenario,
+    prepareDisasterAssets,
     update,
     dispose,
   };

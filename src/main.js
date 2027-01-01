@@ -11,6 +11,7 @@ import { SEASON_PRESETS, WEATHER_PRESETS, resolveLightPref, resolveSeasonPref, r
 import { getNightSchedule } from './night-schedule.js';
 import { readLiveWeatherCache, refreshLiveWeather, describeLiveWeather, LIVE_WEATHER_TTL_MS } from './live-weather.js';
 import { yieldFrame } from './frame-yield.js';
+import { MEME_IDS } from './meme-npcs.js';
 
 // 玩法模块延后加载：入口求值时不阻塞（加载遮罩更早出现），在拉取校区数据与搭建校园期间并行下载解析，
 // 真正创建对象前再 await；对 setupUI 及后续接线零侵入。
@@ -210,6 +211,7 @@ async function start() {
   if (pickerMode) renderPickerCards();
   const sceneApi = createScene(container, undefined, undefined, resolveLightPref(savedLightPref, nowForSchedule()));
   const soundscape = createCampusSoundscape();
+  soundscape.setEnabled(true);
   sceneApi.setQuality(savedQuality);
 
   let activeControls = null;
@@ -427,8 +429,13 @@ async function start() {
     });
 
     const controls = createControls(sceneApi.camera, sceneApi.renderer, view, view.bounds, signal);
-    controls.setWalkValidator(campus.life.isWalkable);
+    controls.setWalkValidator((x, z, pad, enforceBoundary) =>
+      campus.life.isWalkable(x, z, pad, enforceBoundary) && !campus.life.isBlockedByActor(x, z));
     controls.setGroundHeightProvider(campus.life.getGroundY);
+    controls.setSightContext?.({
+      getTrees: campus.getTreePositions,
+      isLineClear: campus.life.isViewLineClear,
+    });
     controls.playIntroGlide?.();
     const [{ createFPSMode }, { createDawnRaidMode }, { createCampusEBikes }, { createCollegeWorldFx }] = await deferredGameplayModules;
     const collegeFx = createCollegeWorldFx(sceneApi.scene);
@@ -481,6 +488,7 @@ async function start() {
               sceneApi,
               campus,
               controls,
+              ebikes,
               soundscape,
               data,
               bounds: view.bounds,
@@ -730,7 +738,7 @@ async function start() {
           <h2 class="校选名">${c.name}</h2>
           <div class="校选副题">${c.subtitle || ''}</div>
           <div class="校选标签行" data-tags="${c.id}">
-            <span class="校选小签">梗人物 5</span>
+            <span class="校选小签">梗人物 ${MEME_IDS.length}</span>
             <span class="校选小签">委托 5</span>
           </div>
           <div class="校选统计行"><span class="校选进入">进入校区 →</span></div>
@@ -754,7 +762,7 @@ async function start() {
         const cats = (d.萌猫配置 || []).length;
         const trees = (d.名木古树 || []).length;
         const quests = (d.委托配置 || []).length;
-        const tags = ['梗人物 5', `委托 ${quests}`, `萌猫 ${cats}`];
+        const tags = [`梗人物 ${MEME_IDS.length}`, `委托 ${quests}`, `萌猫 ${cats}`];
         if (trees) tags.push(`古树 ${trees}`);
         tagEl.innerHTML = tags.map((t) => `<span class="校选小签">${t}</span>`).join('');
       }).catch(() => {});

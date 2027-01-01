@@ -1,6 +1,6 @@
-# 资产来源与许可（CC0 1.0 / CC-BY 3.0 / CC BY 4.0；人物与淡水鱼为预处理/程序化网格）
+# 资产来源与许可（CC0 1.0 / CC BY 4.0；淡水鱼为程序化网格）
 
-本目录保留的本地静态 GLB 为：**Quaternius 低模人物 11 套（含 3 个共用动画库）**、**Low Poly Brazil Props Kit 街景道具 6 件**、**Polyfork 既有动物模型 2 个**、**梗人物固定 NPC 5 个（`meme/`，图生 3D 减面）**。  
+本目录保留的本地静态 GLB 为：**Quaternius 低模人物 4 套（HumanArmature，含 1 个共用动画库，专供骑手与兜底）**、**Low Poly Brazil Props Kit 街景道具 6 件**、**Polyfork 既有动物模型 2 个**、**梗人物骨骼动画角色 6 个（`meme/`，Blender 5.3 减面绑骨并接入全校步行路人池与固定委托 NPC）**。  
 `assets/hdri/qwantani_afternoon_puresky_1k.hdr` 为 Poly Haven CC0 HDRI（见第 4 节）。  
 电瓶车已改为运行时程序化几何/配色（`src/scooters.js`、`src/campus-assets.js`），并新增 3 个轻量 Blender 曲面外壳 GLB（`blender/scooters/`）用于 3 种造型的精细外观，运行时叠加 12 套车漆动态换色并保留程序化几何回退；淡水鱼仍为纯运行时程序化几何，不使用外部模型；写实道具与 Rocketbox 写实人物已按评审撤除（不保留文件与许可依赖）。  
 所有文件均为本地静态资源，无外网运行时依赖；开发期原始下载文件曾存于开发目录 `_diag/raw_assets/`（已清理），不进入发布目录。  
@@ -43,7 +43,7 @@ https://github.com/kayquer/kit-props-brasil-lowpoly （许可：CC0 1.0，仓库
 
 > 两个模型均已通过 `weld + resample + EXT_meshopt_compression` 压缩（`cat.glb` 239.0 KB / `waterfowl.glb` 206.5 KB），保留未量化的局部坐标以便运行时毛色重着色（coat recoloring）。
 
-### 3. Quaternius 低模人物（11 个角色 + 3 个共用动画库；CC0 1.0 / Suit 为 CC-BY 3.0）
+### 3. Quaternius 低模人物（4 个轻量 HumanArmature 角色 + 1 个共用动画库；全量 CC0 1.0）
 
 来源：**Quaternius**（https://quaternius.com ，Ultimate Modular / HumanArmature 系列低模角色；经 Poly Pizza 免费下载页取得原始 GLB）。
 原始下载文件曾存于开发目录 `_diag/raw_assets/quaternius/`（已清理），不进入发布目录。  
@@ -51,25 +51,17 @@ https://github.com/kayquer/kit-props-brasil-lowpoly （许可：CC0 1.0，仓库
 
 | 发布文件（`assets/models/people/`） | 原模型 / Poly Pizza 页面 | 作者 | 许可 | 面数 | 发布大小 |
 | :--- | :--- | :--- | :--- | ---: | ---: |
-| `quaternius_animated_woman_casual.glb` | Animated Woman（casual）· https://poly.pizza/m/qJ2gsTUBHL | Quaternius | CC0 1.0 | 6,424 | 256.3 KB |
-| `quaternius_animated_woman_formal.glb` | Animated Woman（formal）· https://poly.pizza/m/nIItLV9nxS | Quaternius | CC0 1.0 | 6,108 | 245.7 KB |
-| `quaternius_business_man.glb` | Business Man · https://poly.pizza/m/JFrLIKqvCH | Quaternius | CC0 1.0 | 6,634 | 274.8 KB |
-| `quaternius_casual_char.glb` | Casual Character · https://poly.pizza/m/kZ3DmIoGip | Quaternius | CC0 1.0 | 5,776 | 248.9 KB |
-| `quaternius_hoodie.glb` | Hoodie Character · https://poly.pizza/m/gKLBoRsyKe | Quaternius | CC0 1.0 | 6,206 | 266.2 KB |
-| `quaternius_suit.glb` | Suit · https://poly.pizza/m/sOUciDsoVV | Quaternius | **CC-BY 3.0**（页面标注；署名 Quaternius） | 6,482 | 260.4 KB |
-| `quaternius_man.glb` | Man · https://poly.pizza/m/HMnuH5geEG | Quaternius | CC0 1.0 | 1,852 | 97.6 KB |
 | `quaternius_man2.glb` | Man（叠穿款）· https://poly.pizza/m/fjHyMd5Wxw | Quaternius | CC0 1.0 | 1,854 | 96.5 KB |
+| `quaternius_man.glb` | Man · https://poly.pizza/m/HMnuH5geEG | Quaternius | CC0 1.0 | 1,852 | 97.6 KB |
 | `quaternius_man_long_sleeves.glb` | Man in Long Sleeves · https://poly.pizza/m/DLptRuewTn | Quaternius | CC0 1.0 | 1,970 | 101.1 KB |
 | `quaternius_woman2.glb` | Woman · https://poly.pizza/m/AQsd9ngvKU | Quaternius | CC0 1.0 | 2,004 | 104.9 KB |
-| `quaternius_woman_casual2.glb` | Woman Casual · https://poly.pizza/m/jpKRgGDxhk | Quaternius | CC0 1.0 | 2,776 | 119.4 KB |
-| `quaternius_people_anims.glb` | CharacterArmature 男性组共用动画库：Business Man 的 `Idle` / `Walk`（1.67s / 1.33s；用于 `business_man` / `casual_char` / `hoodie`） | Quaternius | CC0 1.0（同源） | — | 38.8 KB |
-| `quaternius_woman_anims.glb` | CharacterArmature 女性绑定组共用动画库：Animated Woman Casual 的 `Idle` / `Walk`（2.08s / 1.67s；用于 `animated_woman_casual` / `animated_woman_formal` / `suit`） | Quaternius | CC0 1.0（同源） | — | 38.3 KB |
-| `quaternius_human_anims.glb` | HumanArmature 共用动画库：Man 的 `Idle` / `Walk` / `Sitting`（4.17s / 1.04s / 8.33s，`Sitting` 用于电瓶车骑手坐姿；用于 `man` / `man2` / `man_long_sleeves` / `woman2` / `woman_casual2`） | Quaternius | CC0 1.0（同源） | — | 28.6 KB |
+| `quaternius_human_anims.glb` | HumanArmature 共用动画库：Man 的 `Idle` / `Walk` / `Sitting`（4.17s / 1.04s / 8.33s，`Sitting` 专供电瓶车骑手坐姿） | Quaternius | CC0 1.0（同源） | — | 28.6 KB |
 
-> - **两套骨架、三套动画库**：前 6 个角色绑定 Quaternius **CharacterArmature**（62 关节，4 个原始蒙皮节点合并），但其中 `animated_woman_casual` / `animated_woman_formal` / `suit` 的骨骼绑定姿势（rest rotation，如上臂约 -0.74 四元数）与男性组 `business_man` / `casual_char` / `hoodie`（上臂约 +0.66）不同，必须使用各自的 `quaternius_woman_anims.glb`，否则通用 `Idle`/`Walk` 会把双臂反扭到背后（正面看像缺胳膊）；后 5 个角色（`man` / `man2` / `man_long_sleeves` / `woman2` / `woman_casual2`）绑定 **HumanArmature**（31 关节），共用 `quaternius_human_anims.glb`。运行时按模板 `animSet` 选择对应动画库，所有角色按节点名绑定。
+> - **统一骨架与共用动画库**：保留的 4 个角色均绑定 **HumanArmature**（31 关节）轻量骨架，共用 `quaternius_human_anims.glb`（Man 的 `Idle` / `Walk` / `Sitting`，`Sitting` 专供电瓶车骑手坐姿），运行时按节点名绑定。
+> - **精简说明**：原 6 个重型 `CharacterArmature` 角色（`animated_woman_casual`、`animated_woman_formal`、`business_man`、`casual_char`、`hoodie`、`suit`）、其 2 个动画库（`quaternius_people_anims.glb`、`quaternius_woman_anims.glb`）及 `quaternius_woman_casual2.glb` 已全部移除（约节省 1.71 MiB）；`quaternius_suit.glb` 移除后不再包含任何 CC-BY 3.0 资产。当前 `people/` 仅保留 4 个轻量 `HumanArmature` 模板 + `quaternius_human_anims.glb`（**5 个文件合计 428.5 KB / 0.42 MiB，全部 CC0 1.0**），专供 `src/ebikes.js` 电瓶车骑手与步行路人兜底。
 > - **预处理**（`scripts/process_people_assets.py`，仅开发目录）：按原始网格名 + 材质名把分件归入 6 个语义槽位（skin/hair/top/bottom/shoes/accent），每个槽位合并为 1 个 SkinnedMesh；顶点色保存槽位内相对明暗（归一化 uint8 `COLOR_0`），材质 `baseColorFactor` 归一化进主色，运行时用实例配色替换材质颜色；丢 TEXCOORD_0、原始动画与多余 skin；换算矩阵 `C = inv(IBM_0) * IBM_i` 保持蒙皮姿态。
-> - **许可说明**：`Suit` 的 Poly Pizza 页面许可标为 `CC-BY 3.0`（Creative Commons Attribution 3.0，需署名作者 Quaternius），其余 10 个角色及动画页标为 `CC0 1.0`；均属可商用宽松许可，署名已在本文件与 `README.md` 中记录。Quaternius 官方包页（Ultimate Modular Men/Women、Universal Animation Library）整体亦标 CC0 1.0。
-> - 原始人形按估算目标身高约 1.72 m 归一（`campus-people.js` 按 `Box3` 自动求原始身高），运行时再乘身高系数 0.96–1.04；人物总发布体积 **约 2.13 MiB（14 个文件，经 weld + EXT_meshopt_compression 压缩，保留单骨架与全部 Slot_* 网格）**。
+> - **许可说明**：保留的 5 个文件均标为 `CC0 1.0`（Quaternius 官方包页 Ultimate Modular Men/Women、Universal Animation Library 整体亦标 CC0 1.0），无署名强制要求；署名仍记录在本文件与 `README.md` 中。
+> - 原始人形按估算目标身高约 1.72 m 归一（`campus-people.js` 按 `Box3` 自动求原始身高），运行时再乘身高系数 0.96–1.04。
 
 ### 4. 2K 实拍天空盒、HDRI 环境反射与摄影级 PBR/枝叶纹理（Poly Haven，CC0 1.0）
 
@@ -79,17 +71,18 @@ https://github.com/kayquer/kit-props-brasil-lowpoly （许可：CC0 1.0，仓库
 - **摄影级建筑与路面完整 PBR 纹理库**（`assets/textures/pbr/`，全套 Diffuse + Normal + ARM 粗糙度/AO 通道，共 11 套 33 张 512×512 WebP，合计 1.71 MiB）：`red_brick_03`、`brick_wall_005`（青砖去饱和校色）、`painted_plaster_wall`、`granite_tile_03`、`clay_roof_tiles_02`（暖陶瓦及江南小青瓦去饱和校色）、`asphalt_04`、`precast_stone_paving`、`rough_wood`、`blue_metal_plate`（炭黑锻铁去饱和校色）、`plastered_wall`，全部全 6 校区共享；同步由 `src/textures.js` / `src/hero-helpers.js` / `src/gltf-loader.js` 接入法线与粗糙度通道。
 - **Blender 5.3 Cycles 离线烘焙质感图集**（`assets/textures/bakes/`，70 张 RGB WebP，合计 7.73 MiB，自建 CC0 1.0）：基于双 UV（`TEXCOORD_0` 平铺实拍 PBR + `TEXCOORD_1` 非重叠 `BakeUV`）在 CUDA Cycles 下烘焙 R（近距缝隙与挑檐/接地光追 AO）、G（墙脚返潮、檐下竖向雨渍与宏尺度自然变化）、B（Cycles Bevel 凸边磨损与阴角积灰粗糙度偏移），覆盖全部 18/18 座校门的 17 个校门 GLB（1024×1024：瘦西湖东门与南门核心、荷花池北门，Batch 5 文汇南门/荷花池东门/荷花池南门/扬子津东南与西南大门/江阳北南门/江阳南北门 7 座，以及 Batch 6 瘦西湖西一门/西二门/念泗公寓东大门、扬子津东门/西门、江阳路北北门，与文汇路东门及文昌北门共用的 `wenhuilu_side_gate` 原型）、31 件核心地标建筑与江南亭台/水榭/拱桥/花架模块（1024×1024，含 Batch 1 荷花池 5 座旗舰地标、Batch 2 扬子津 4 座核心地标、Batch 3 瘦西湖与文汇路 5 件核心地标（覆盖 6 栋楼，含 022/023 共用 1 套原型）、Batch 7 园林水景 6 件与 Batch 4 江阳路北/南 6 件核心地标）9 套名木古树实景老皮树干（512×512），以及 13 件雕塑烘焙（512×512：Batch 8 Part A 既有 5 件雕塑重烘与 Part B 8 座人物铜像）。Batch 9 的 9 件建筑乐高小构件直接绑定共享 PBR 材质槽、零内嵌贴图且不烘焙，故烘焙图集保持 **70 张（7.73 MiB）** 不变。
 
-### 5. 梗人物固定 NPC 模型（`meme/`，5 个，图生 3D + 减面）
+### 5. 梗人物骨骼动画模型（`meme/`，6 个现役，图生 3D + Blender 5.3 减面绑骨与循环动作）
 
 | 文件 | 角色 | 面数 | 发布大小 | 来源 |
 | :--- | :--- | ---: | ---: | :--- |
-| `meme/miaocuijiao.glb` | 妙脆角猫 | ~9,000 | 114.6 KB | 参考图经 Hunyuan 图生 3D（原 40k 面），`scripts/glb_decimate.py` 减面 + 贴图 1024 JPEG；`~9k 面（lockBorder 减面）+ 512 WebP + Meshopt` |
-| `meme/gugugaga.glb` | 咕咕嘎嘎 | ~9,000 | 163.7 KB | 同上 |
-| `meme/daodungou.glb` | 刀盾狗（补耳版参考图） | ~9,000 | 141.8 KB | 同上 |
-| `meme/nailong.glb` | 奶龙 | ~9,000 | 112.4 KB | 同上 |
-| `meme/naiwa.glb` | 奶蛙 | ~9,000 | 125.9 KB | 用户提供 46 万面 GLB（pygltflib 导出），减面 + 贴图 1024 JPEG（保留 UV 接缝边界）；`~9k 面（lockBorder 减面）+ 512 WebP + Meshopt` |
+| `meme/gugugaga.glb` | 咕咕嘎嘎（13 骨：企鹅摇摆双足 + 鳍翼拍打） | 3,200 | 184.5 KB | 原图生 3D 经 Blender 5.3 减面绑骨、烘焙 `Idle`/`Walk` 循环动作 + 512 WebP + Meshopt |
+| `meme/nailong.glb` | 奶龙（15 骨：双足摇步 + 双节甩尾 + 摆臂） | 13,997 | 324.8 KB | 用户提供四视图高模拆出正面一只（520k 面）经 Blender 5.3 焊 UV 缝 + 单段减面 + 轻度平滑 + 1024 WebP + Meshopt，绑骨烘焙 `Idle`/`Walk` 循环动作（2027-01-01 精修） |
+| `meme/naiwa.glb` | 奶蛙（15 骨：标准双足迈步 + 摆臂 + 呼吸点头） | 14,000 | 326.2 KB | 用户提供 46 万面高模经 Blender 5.3 焊 UV 缝 + 单段减面 + 轻度平滑 + 1024 WebP + Meshopt，绑骨烘焙 `Idle`/`Walk` 循环动作（2027-01-01 精修，同奶龙管线） |
+| `meme/nanda.glb` | 男大（16 骨：双足迈步 + 摆臂 + 背部双肩包隔离权重） | 13,948 | 513.2 KB | 用户提供高模（原 180 万面）经 Blender 5.3 0.005 体素重构 + 减面 14k + 轻度平滑 + Cycles 2048→1024 色彩烘焙 + 1024 WebP + Meshopt，绑骨烘焙 `Idle`/`Walk` 循环动作（2027-01-01 精修） |
+| `meme/dafeiyu.glb` | 大肥鱼（15 骨：短腿快迈 + 摆臂 + 大头点头，鲸尾挂髋） | 49,925 | 1,395.8 KB | 用户提供 198 万面高模经 Blender 5.3 焊 UV 缝 + 单段减面 50k + 轻平滑 0.20×1 + 2048 WebP + Meshopt，绑骨烘焙 `Idle`/`Walk` 循环动作（2027-01-01 新增，当天 14k→50k 精修复原脸部贴图与发丝） |
+| `meme/doujie.glb` | 豆姐（15 骨：双足迈步 + 摆臂 + 点头呼吸） | 49,986 | 1,116.2 KB | 用户提供 198 万面高模经 Blender 5.3 焊 UV 缝 + 单段减面 50k + 轻平滑 0.20×1 + 2048 WebP + Meshopt，绑骨烘焙 `Idle`/`Walk` 循环动作（2027-01-01 新增，当天 14k→50k 精修脸部折面） |
 
-> 5 个模型均为**静态单网格单材质**（无骨骼、无动画、无表情形变），运行时仅做整体待机浮动/移动弹跳；均经 `~9k 面（lockBorder 减面）+ 512 WebP + Meshopt` 压缩；参考图为网络梗图（开发期参考图已清理，不同步发布目录）。角色形象源自 2026 年网络热梗（妙脆角猫 / 咕咕嘎嘎 / 刀盾狗 / 奶龙为商业 IP，仅作校园玩梗内部演示；如对外发布请替换为原创造型）。
+> 6 个现役模型均为含 `SkinnedMesh` + `Idle`/`Walk` NLA 循环动画片段的骨骼角色（合计 **3,860.7 KB / 3.77 MiB**）：咕咕嘎嘎减面至 3,200 三角面，奶龙/奶蛙/男大/大肥鱼/豆姐 2027-01-01 精修后为 13,997 / 14,000 / 13,948 / 49,925 / 49,986 三角面；均绑定 11–16 根自定义骨骼并烘焙循环动作，再经 WebP（512–2048）+ Meshopt 压缩；运行时由 `src/meme-npcs.js` 通过 `SkeletonUtils.clone` + `AnimationMixer` 驱动，同时作为固定委托 NPC（每校区 5 个：咕咕嘎嘎 / 奶龙 / 奶蛙 / 大肥鱼 / 豆姐）与 `setPeoplePedMode()` 接入的校园步行路人池 / 常驻随机梗路人池（6 种模板全覆盖）成员（可编辑 `.blend` 源文件存于开发目录 `_diag/blender_src/meme/`，不进入发布目录；旧的静态 `src/meme-people.js` 已移除）。**妙脆角猫、刀盾狗已于 2027-01-01 退役**：不再随页面加载、不进入发布目录，模型备份于开发目录 `_diag/meme3d/removed_backup/{miaocuijiao,daodungou}.glb`，生成脚本 `scripts/blender/rig_meme_cartoon.py` 保留。参考图为网络梗图（开发期参考图已清理，不同步发布目录）。角色形象源自 2026 年网络热梗（咕咕嘎嘎 / 奶龙 / 大肥鱼 / 豆姐为商业 IP，仅作校园玩梗内部演示；如对外发布请替换为原创造型）。
 
 ### 6. 原创 Blender 5.3 精雕资产（`assets/models/blender/`，97 件，本项目自建）
 
@@ -202,8 +195,8 @@ https://github.com/kayquer/kit-props-brasil-lowpoly （许可：CC0 1.0，仓库
 - **扬州实时天气**：由 [Open-Meteo](https://open-meteo.com/) 免费天气 API 提供（`api.open-meteo.com`，无需 API Key），实时天气数据结构基于 WMO 天气码；Open-Meteo 数据采用 **CC BY 4.0** 许可，本项目在天气选项与相关文档中注明来源「扬州实时天气 · Open-Meteo」。仅发送扬州坐标（32.393°N, 119.413°E）请求，不上传任何用户数据；请求失败/离线时自动回退本地缓存或手动天气。
 
 ## 体积汇总
-- 模型 GLB 共 **124 个**（`assets/models/` 下合计约 **11.27 MiB**）：第三方压缩模型 27 个（人物 14 个含 3 动画库、梗人物 5 个、动物 2 个、街景道具 6 个）+ 原创 Blender 5.3 资产 **97 个**。
+- 模型 GLB 共 **116 个**（`assets/models/` 下合计约 **9.82 MiB**）：第三方/图生压缩模型 19 个（人物 5 个含 1 动画库、梗人物 6 个、动物 2 个、街景道具 6 个）+ 原创 Blender 5.3 资产 **97 个**。
 - 贴图与环境反射：`assets/textures/`（含摄影级 PBR 全通道库、透明枝叶树皮与 **70 张 Cycles 双 UV 烘焙图集 7.73 MiB**）合计约 **11.65 MiB**，`assets/hdri/`（2K 实拍天空与 1K IBL 环境反射）约 **1.13 MiB**。
-- 发布目录 `assets/` 同步资源：**24.08 MiB**（校区实景参考图仅留开发目录 `campuses/` 下，不进入 `assets/` 与发布目录）；Batch 9 后发布目录实测 **29.33 MB / 50.00 MB**（升级余量 20.67 MB，由 `scripts/sync_web.py` 强制执行 50 MB 硬预算与 40 MB 预警 / 48 MB 阻断门禁）。淡水鱼为纯程序化几何，电瓶车为 3 个轻量 Blender 曲面外壳 GLB + 运行时 12 套车漆动态换色与程序化回退。
+- 发布目录 `assets/` 同步资源总计：**22.64 MiB**（较精简前净省约 1.44 MiB；校区实景参考图仅留开发目录 `campuses/` 下，不进入 `assets/` 与发布目录；具体发布总包大小以 `scripts/sync_web.py` 实测为准，由 `scripts/sync_web.py` 强制执行 50 MB 硬预算与 40 MB 预警 / 48 MB 阻断门禁）。淡水鱼为纯程序化几何，电瓶车为 3 个轻量 Blender 曲面外壳 GLB + 运行时 12 套车漆动态换色与程序化回退。
 - 全部为本地静态资源；原始下载包与开发期预处理脚本不进入发布目录。
 - 压缩模型使用的 Meshopt 解码器为本地 `vendor/libs/meshopt_decoder.module.js`（meshoptimizer，MIT License，许可全文见 `vendor/libs/LICENSE-meshopt.txt`）。

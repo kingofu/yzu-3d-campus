@@ -993,6 +993,71 @@ export async function createCampusEBikes({ parentGroup, data, bounds, life, pick
     }
   }
 
+  // --- 灾害演练：停放/非玩家骑行电瓶车侧翻、双闪报警、泥流半埋与龙卷风卷扬 ---
+  let disasterState = null;
+  const disasterSaved = new Map();
+
+  function setDisasterState(opts = null) {
+    if (!opts) {
+      if (disasterSaved.size > 0) {
+        for (const [b, orig] of disasterSaved) {
+          b.x = orig.x;
+          b.y = orig.y;
+          b.z = orig.z;
+          b.yaw = orig.yaw;
+          b.model.root.position.set(b.x, b.y, b.z);
+          b.model.root.rotation.set(0, b.yaw, 0);
+          b.model.headlightMat.emissiveIntensity = isNightPreset ? 2.6 : 0.25;
+          b.model.headlightBeam.visible = false;
+          b.model.taillightMat.emissiveIntensity = isNightPreset ? 1.4 : 0.22;
+        }
+        disasterSaved.clear();
+      }
+      disasterState = null;
+      return;
+    }
+    disasterState = opts;
+    const inten = Math.max(0, Math.min(1, Number(opts.intensity) || 0));
+    const t = Number(opts.elapsed) || 0;
+    bikes.forEach((b, idx) => {
+      if (b === activeRidingBike || !b.model?.root?.visible) return;
+      if (!disasterSaved.has(b)) disasterSaved.set(b, { x: b.x, y: b.y, z: b.z, yaw: b.yaw });
+      const orig = disasterSaved.get(b);
+      const h = Math.abs(Math.sin((idx + 1) * 19.31 + orig.x * 0.13) * 43758.5) % 1;
+      const sign = h > 0.5 ? 1 : -1;
+
+      if (opts.mode === 'earthquake') {
+        b.model.root.position.set(orig.x, orig.y + 0.14 * inten, orig.z);
+        b.model.root.rotation.set(0.06 * Math.sin(t * 20 + idx) * inten, orig.yaw, sign * 1.28 * Math.min(1, inten * 1.25));
+        const blink = Math.sin(t * 11 + idx * 1.7) > 0;
+        b.model.headlightMat.emissiveIntensity = blink ? 3.8 : 0.12;
+        b.model.taillightMat.emissiveIntensity = blink ? 3.2 : 0.12;
+      } else if (opts.mode === 'mudslide') {
+        const shift = (1.4 + h * 3.8) * inten;
+        b.model.root.position.set(
+          orig.x + (opts.dirX || 1) * shift,
+          orig.y - 0.16 * inten,
+          orig.z + (opts.dirZ || 0) * shift
+        );
+        b.model.root.rotation.set(
+          0.18 * inten,
+          Math.atan2(-(opts.dirX || 1), -(opts.dirZ || 0)) + (h - 0.5) * 0.9,
+          sign * 1.32 * inten
+        );
+      } else if (opts.mode === 'tornado') {
+        const d = Math.hypot(orig.x - (opts.hazardX || 0), orig.z - (opts.hazardZ || 0));
+        const near = Math.max(0, 1 - d / 95) * inten;
+        b.model.root.position.set(orig.x, orig.y + 0.15 * inten + near * 4.2, orig.z);
+        b.model.root.rotation.set(
+          near * Math.sin(t * 7 + idx) * 1.4,
+          orig.yaw + near * t * 3.5,
+          sign * (1.2 * inten + near * 0.9)
+        );
+        b.model.headlightMat.emissiveIntensity = Math.sin(t * 15 + idx) > 0 ? 3.6 : 0.1;
+      }
+    });
+  }
+
   // --- 主帧更新 ---
   function update(dt, elapsed, controlsApi, camera) {
     if (combatHidden) return;
@@ -1007,6 +1072,8 @@ export async function createCampusEBikes({ parentGroup, data, bounds, life, pick
     // 1) 更新 NPC 电瓶车沿校道穿梭
     const pPos = controlsApi?.getPlayerPos?.() || null;
     const lightsActive = headlightOn || isNightPreset;
+    const skipNpcCruise = Boolean(disasterState && (disasterState.intensity || 0) > 0.12);
+    if (!skipNpcCruise)
     for (const b of npcBikes) {
       if (b === activeRidingBike || !b.model.root.visible) continue;
       b.model.headlightMat.emissiveIntensity = isNightPreset ? 2.6 : 0.25;
@@ -1475,6 +1542,7 @@ export async function createCampusEBikes({ parentGroup, data, bounds, life, pick
     setSeason,
     setWeather,
     setCombatHidden,
+    setDisasterState,
     update,
     dispose,
   };

@@ -841,6 +841,63 @@ export async function buildBuildings(parentGroup, data, heroBuilders = {}) {
   b9Root.name = 'b9_arch_lego';
   buildingsGroup.add(b9Root);
   const aoRings = [];
+  // 自动筛选每校区最多 6 栋可损毁演练建筑（近中心优质候选：最多 2 栋低矮 + 4 栋中层）
+  const collapsibleIds = new Set();
+  const collapsibleBuildings = [];
+  {
+    let sumX = 0;
+    let sumZ = 0;
+    let cnt = 0;
+    for (const b of data.建筑) {
+      const r = b.轮廓;
+      if (!r || r.length < 3) continue;
+      const c = ringCenter(r);
+      sumX += c.x;
+      sumZ += c.z;
+      cnt += 1;
+    }
+    const campusCx = cnt > 0 ? sumX / cnt : 0;
+    const campusCz = cnt > 0 ? sumZ / cnt : 0;
+    const allValid = [];
+    for (const b of data.建筑) {
+      const r = b.轮廓;
+      if (!r || r.length < 3) continue;
+      const c = ringCenter(r);
+      allValid.push({
+        b,
+        dist: Math.hypot(c.x - campusCx, c.z - campusCz),
+        h: b.高度米 || 14.4,
+        name: b.名称 || '',
+      });
+    }
+    let pool = allValid.filter((x) => !x.b.核心地标);
+    if (pool.length < 4) {
+      pool = allValid.filter((x) => !/图书馆|老化学楼/.test(x.name) && x.h <= 26);
+    }
+    pool.sort((a, b) => a.dist - b.dist);
+    const chosen = new Set();
+    let lowCount = 0;
+    let midCount = 0;
+    for (const x of pool) {
+      if (chosen.size >= 6) break;
+      if (x.h <= 11) {
+        if (lowCount < 2) {
+          chosen.add(x.b);
+          lowCount += 1;
+        }
+      } else if (x.h > 11 && x.h <= 26) {
+        if (midCount < 4) {
+          chosen.add(x.b);
+          midCount += 1;
+        }
+      }
+    }
+    for (const x of pool) {
+      if (chosen.size >= 6) break;
+      if (!chosen.has(x.b)) chosen.add(x.b);
+    }
+    for (const b of chosen) collapsibleIds.add(b.OSMid);
+  }
   for (const building of data.建筑) {
     const styleKey = building.风格 || 'academic';
     const mats = getSharedStyleMaterials(styleKey);
@@ -1765,7 +1822,58 @@ export async function buildBuildings(parentGroup, data, heroBuilders = {}) {
     }
     buildingRecords.set(building.OSMid, { group: bGroup, bodyMesh, highlightMeshes, meta });
     b9BldRecords.push({ bGroup, building, ring, obb, height, fillRatio, roofType, mats, plinthH, hasProceduralHero: Boolean(heroRes) });
-    buildingsGroup.add(bGroup);
+    if (collapsibleIds.has(building.OSMid) && ring && ring.length >= 3) {
+      const cx = center.x;
+      const cz = center.z;
+      bGroup.updateMatrixWorld(true);
+      const roofPivot = new THREE.Group();
+      roofPivot.position.set(0, height, 0);
+      const roofInner = new THREE.Group();
+      roofInner.position.set(-cx, -height, -cz);
+      roofPivot.add(roofInner);
+      const protectedObjects = new Set();
+      for (const hm of highlightMeshes || []) {
+        let p = hm;
+        while (p && p !== bGroup) {
+          protectedObjects.add(p);
+          p = p.parent;
+        }
+      }
+      for (const child of [...bGroup.children]) {
+        if (child.isPointLight || protectedObjects.has(child)) continue;
+        const box = new THREE.Box3().setFromObject(child);
+        if (!box.isEmpty() && box.min.y >= height * 0.76 && box.max.y >= height * 0.86) {
+          roofInner.add(child);
+        }
+      }
+      const pivotGroup = new THREE.Group();
+      pivotGroup.name = '可损毁建筑枢轴_' + (building.名称 || building.OSMid);
+      pivotGroup.position.set(cx, 0, cz);
+      pivotGroup.userData.noMerge = true;
+      bGroup.position.set(-cx, 0, -cz);
+      pivotGroup.add(bGroup, roofPivot);
+      buildingsGroup.add(pivotGroup);
+      collapsibleBuildings.push({
+        id: building.OSMid,
+        name: building.名称 || '',
+        category: building.分类 || '',
+        cx,
+        cz,
+        height,
+        topY: meta.topY,
+        span: meta.span,
+        ring,
+        obb,
+        isLowRise: height <= 11,
+        pivotGroup,
+        roofPivot,
+        bodyMesh,
+        basePivotInv: new THREE.Matrix4(),
+        attachments: [],
+      });
+    } else {
+      buildingsGroup.add(bGroup);
+    }
     // 逐栋让帧：单栋建模较重时（尤其旗舰建筑）按约 80ms 预算让出一帧，避免整段同步阻塞加载动画
     if (performance.now() - lastYieldAt > 80) {
       await yieldFrame();
@@ -1868,6 +1976,82 @@ export async function buildBuildings(parentGroup, data, heroBuilders = {}) {
     nightPointLights,
     dormLitMeshes,
     buildingRecords,
+    collapsibleBuildings,
     setHover,
   };
+}
+
+export function bindCollapsibleAttachments(buildingsGroup, collapsibleBuildings) {
+  if (!buildingsGroup || !Array.isArray(collapsibleBuildings) || collapsibleBuildings.length === 0) return;
+  const ptInPoly = (x, z, ring) => {
+    let inside = false;
+    for (let i = 0, j = ring.length - 1; i < ring.length; j = i, i += 1) {
+      const xi = ring[i][0];
+      const zi = ring[i][1];
+      const xj = ring[j][0];
+      const zj = ring[j][1];
+      if ((zi > z) !== (zj > z) && x < ((xj - xi) * (z - zi)) / ((zj - zi) || 1e-12) + xi) {
+        inside = !inside;
+      }
+    }
+    return inside;
+  };
+  const distToPolyEdge = (x, z, ring) => {
+    let minD = Infinity;
+    for (let i = 0, j = ring.length - 1; i < ring.length; j = i, i += 1) {
+      const ax = ring[j][0];
+      const az = ring[j][1];
+      const bx = ring[i][0];
+      const bz = ring[i][1];
+      const dx = bx - ax;
+      const dz = bz - az;
+      const len2 = dx * dx + dz * dz;
+      let t = len2 > 1e-12 ? ((x - ax) * dx + (z - az) * dz) / len2 : 0;
+      t = Math.max(0, Math.min(1, t));
+      const d = Math.hypot(x - (ax + dx * t), z - (az + dz * t));
+      if (d < minD) minD = d;
+    }
+    return minD;
+  };
+  buildingsGroup.updateMatrixWorld(true);
+  for (const rec of collapsibleBuildings) {
+    rec.pivotGroup.updateMatrixWorld(true);
+    rec.basePivotInv.copy(rec.pivotGroup.matrixWorld).invert();
+    rec.attachments = [];
+  }
+  const pivotSet = new Set(collapsibleBuildings.map((rec) => rec.pivotGroup));
+  const tmpLocal = new THREE.Matrix4();
+  const tmpWorld = new THREE.Matrix4();
+  const tmpPos = new THREE.Vector3();
+  buildingsGroup.traverse((obj) => {
+    if (!obj.isInstancedMesh || obj.count <= 0) return;
+    let anc = obj.parent;
+    while (anc) {
+      if (pivotSet.has(anc)) return;
+      anc = anc.parent;
+    }
+    for (let i = 0; i < obj.count; i += 1) {
+      obj.getMatrixAt(i, tmpLocal);
+      tmpWorld.multiplyMatrices(obj.matrixWorld, tmpLocal);
+      tmpPos.setFromMatrixPosition(tmpWorld);
+      const wx = tmpPos.x;
+      const wy = tmpPos.y;
+      const wz = tmpPos.z;
+      if (wy < 0.15) continue;
+      for (const rec of collapsibleBuildings) {
+        if (Math.hypot(wx - rec.cx, wz - rec.cz) > rec.span * 0.78 + 2.5) continue;
+        if (ptInPoly(wx, wz, rec.ring) || distToPolyEdge(wx, wz, rec.ring) <= 1.35) {
+          rec.attachments.push({
+            inst: obj,
+            idx: i,
+            baseLocalMatrix: tmpLocal.clone(),
+            instWorldInv: new THREE.Matrix4().copy(obj.matrixWorld).invert(),
+            baseWorldMatrix: tmpWorld.clone(),
+            isRoof: wy >= rec.height * 0.76,
+          });
+          break;
+        }
+      }
+    }
+  });
 }
