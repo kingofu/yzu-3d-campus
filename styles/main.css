@@ -3478,75 +3478,192 @@ body.暗夜主题 .小猫精灵图 {
 }
 
 
-/* ========== 校区总目录首页（无 ?campus= 直链时显示；后台同时预热上次校区） ========== */
+/* ========== 校区总目录首页（开卷即实景：全屏实时 3D 航拍 + 底部单行六校区切换条） ========== */
 html.直链模式 #校区首页 { display: none !important; }
+
+/* 首页展示期间隐藏全部局内 HUD，让实时 3D 校园完全纯净 */
+body.首页模式 .悬浮品牌条,
+body.首页模式 .导航抽屉,
+body.首页模式 .工具栏,
+body.首页模式 .底部控制坞,
+body.首页模式 .右下控制区,
+body.首页模式 .全局提示,
+body.首页模式 .近身互动提示,
+body.首页模式 .委托导引条 {
+  opacity: 0 !important;
+  pointer-events: none !important;
+}
 
 #校区首页 {
   position: fixed;
   inset: 0;
   z-index: 70;
   display: flex;
-  overflow-y: auto;
+  overflow: hidden;
   color: var(--墨色);
   font-family: var(--无衬线);
-  background:
-    radial-gradient(1200px 600px at 12% -8%, rgba(31, 94, 83, 0.16), transparent 62%),
-    radial-gradient(900px 520px at 96% 108%, rgba(176, 122, 42, 0.12), transparent 60%),
-    #dce4df;
+  background: #edece4;
   opacity: 1;
-  transition: opacity 0.32s ease;
+  transition: opacity 0.42s ease, background-color 0.75s ease;
 }
-body.暗夜主题 #校区首页 {
-  background:
-    radial-gradient(1200px 600px at 12% -8%, rgba(58, 148, 134, 0.18), transparent 62%),
-    radial-gradient(900px 520px at 96% 108%, rgba(224, 118, 90, 0.10), transparent 60%),
-    #0d1420;
+body.暗夜主题 #校区首页 { background: #0e141c; }
+
+/* 3D 实景就绪：撤销宣纸/夜墨底幕，画面中央 70%+ 100% 锐利直出实时航拍，文字切换暖象牙高对比 */
+#校区首页.实景就绪,
+body.暗夜主题 #校区首页.实景就绪 {
+  background: transparent;
+  --墨色: #f6f4ec;
+  --次墨: rgba(246, 244, 236, 0.88);
+  --淡墨: rgba(246, 244, 236, 0.70);
+  --细线: rgba(246, 244, 236, 0.22);
+  --强边: rgba(246, 244, 236, 0.40);
+  --青瓷主色: #63c9b7;
+  --朱砂印色: #ea7b62;
+  --纸白表面: rgba(14, 21, 19, 0.58);
 }
 #校区首页.已隐藏 { opacity: 0; pointer-events: none; }
 
-.校选底纹 {
+/* 仅上下边缘与左下文字区轻墨晕护底，保证晴雪/夜色下文字均锐利，中央实景完全通透 */
+.校选护底 {
   position: fixed;
   inset: 0;
   pointer-events: none;
-  opacity: 0.5;
-  background-image:
-    linear-gradient(rgba(31, 94, 83, 0.05) 1px, transparent 1px),
-    linear-gradient(90deg, rgba(31, 94, 83, 0.05) 1px, transparent 1px);
-  background-size: 44px 44px;
-  -webkit-mask-image: radial-gradient(ellipse at 50% 30%, #000 0%, transparent 78%);
-  mask-image: radial-gradient(ellipse at 50% 30%, #000 0%, transparent 78%);
+  opacity: 0;
+  transition: opacity 0.75s ease;
+  background:
+    linear-gradient(to bottom, rgba(10, 16, 15, 0.48) 0%, rgba(10, 16, 15, 0.14) 14%, transparent 25%),
+    radial-gradient(640px 360px at 14% 72%, rgba(10, 16, 15, 0.44) 0%, transparent 72%),
+    linear-gradient(to top, rgba(10, 16, 15, 0.82) 0%, rgba(10, 16, 15, 0.46) 28%, rgba(10, 16, 15, 0.12) 48%, transparent 66%);
 }
+#校区首页.实景就绪 .校选护底 { opacity: 1; }
+
 .校选页 {
   position: relative;
   z-index: 1;
   width: 100%;
-  max-width: 1180px;
+  height: 100%;
+  max-width: 1440px;
   margin: 0 auto;
-  padding: 26px 28px 34px;
-  min-height: 100%;
+  padding: 24px 36px 24px;
   display: flex;
   flex-direction: column;
+  justify-content: space-between;
+  pointer-events: none;
 }
-.校选顶栏 { display: flex; align-items: center; justify-content: space-between; gap: 16px; }
-.校选品牌 { display: flex; align-items: center; gap: 11px; }
-.校选校徽 { width: 38px; height: 38px; color: var(--青瓷主色); flex: none; }
-.校选品牌文字 { display: flex; flex-direction: column; line-height: 1.15; }
-.校选品牌文字 strong { font-family: var(--衬线体); font-size: 21px; letter-spacing: 0.08em; }
-.校选品牌文字 span { font-size: 10px; letter-spacing: 0.26em; color: var(--淡墨); margin-top: 3px; }
 
-.校选标题 {
-  margin: 34px 0 22px;
+/* —— 顶部极简眉栏 —— */
+.校选顶栏 {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  pointer-events: auto;
+}
+.校选品牌 { display: flex; align-items: center; gap: 11px; }
+.校选校徽 { width: 32px; height: 32px; color: var(--青瓷主色); flex: none; }
+.校选品牌文字 { display: flex; flex-direction: column; line-height: 1.2; }
+.校选品牌文字 strong { font-family: var(--衬线体); font-size: 19px; font-weight: 600; letter-spacing: 0.12em; }
+.校选品牌文字 span { font-family: var(--等宽体); font-size: 9.5px; letter-spacing: 0.22em; color: var(--淡墨); margin-top: 3px; }
+.校选顶栏右 { display: flex; align-items: center; }
+.校选实景标 {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  font-family: var(--等宽体);
+  font-size: 11px;
+  letter-spacing: 0.12em;
+  color: var(--次墨);
+}
+.校选实景标::before {
+  content: '';
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--淡墨);
+  transition: background-color 0.4s ease;
+}
+#校区首页.实景就绪 .校选实景标::before { background: var(--青瓷主色); }
+
+/* —— 左下方杂志封面式焦点题头 —— */
+.校选焦点 {
+  margin-top: auto;
+  margin-bottom: 20px;
+  max-width: 580px;
+  pointer-events: auto;
+}
+.校选焦点眉行 {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin-bottom: 8px;
+  font-size: 12px;
+  letter-spacing: 0.1em;
+  color: var(--次墨);
+}
+.校选焦点序号 {
+  font-family: var(--衬线体);
+  font-size: 14px;
+  color: var(--青瓷主色);
+  font-weight: 600;
+}
+.校选等宽 { font-family: var(--等宽体); font-size: 10.5px; letter-spacing: 0.14em; color: var(--淡墨); }
+.校选焦点副题 { color: var(--次墨); letter-spacing: 0.08em; }
+.校选焦点副题::before { content: '·'; margin-right: 10px; color: var(--淡墨); }
+.校选焦点名 {
+  margin: 0;
   font-family: var(--衬线体);
   font-weight: 600;
-  font-size: clamp(26px, 3.4vw, 38px);
-  letter-spacing: 0.04em;
-  line-height: 1.25;
+  font-size: clamp(34px, 4.3vw, 52px);
+  letter-spacing: 0.08em;
+  line-height: 1.16;
+  color: var(--墨色);
 }
-.校选标题 em { font-style: normal; color: var(--青瓷主色); }
+#校区首页.实景就绪 .校选焦点名 { text-shadow: 0 3px 22px rgba(6, 12, 11, 0.46); }
+.校选焦点注记 {
+  margin: 10px 0 0;
+  max-width: 470px;
+  font-size: 13.5px;
+  line-height: 1.72;
+  letter-spacing: 0.03em;
+  color: var(--次墨);
+}
+.校选焦点底行 {
+  margin-top: 16px;
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 16px;
+}
+.校选进入主钮 {
+  appearance: none;
+  cursor: pointer;
+  font-family: inherit;
+  font-size: 13px;
+  font-weight: 600;
+  letter-spacing: 0.08em;
+  color: #f8f7f2;
+  background: #1f5e53;
+  border: 1px solid rgba(99, 201, 183, 0.48);
+  border-radius: 3px;
+  padding: 10px 20px;
+  transition: background-color 0.16s ease, border-color 0.16s ease;
+}
+.校选进入主钮:hover, .校选进入主钮:focus-visible { background: #277366; border-color: #63c9b7; }
+.校选进入主钮:focus-visible { outline: 2px solid var(--青瓷主色); outline-offset: 2px; }
+.校选焦点指标 {
+  font-family: var(--等宽体);
+  font-size: 11.5px;
+  letter-spacing: 0.08em;
+  color: var(--淡墨);
+}
 
-.校选网格 { display: grid; grid-template-columns: repeat(3, 1fr); gap: 16px; }
-@media (max-width: 1080px) { .校选网格 { grid-template-columns: repeat(2, 1fr); } }
-@media (max-width: 700px) { .校选网格 { grid-template-columns: 1fr; } }
+/* —— 底部单行六校区切换条 —— */
+.校选底坞 { pointer-events: auto; }
+.校选网格 {
+  display: grid;
+  grid-template-columns: repeat(6, minmax(0, 1fr));
+  gap: 10px;
+}
 
 .校选卡 {
   position: relative;
@@ -3557,98 +3674,119 @@ body.暗夜主题 #校区首页 {
   color: inherit;
   background: var(--纸白表面);
   border: 1px solid var(--细线);
-  border-radius: var(--圆角);
-  box-shadow: var(--轻影);
-  padding: 18px 18px 0;
+  border-radius: 4px;
+  padding: 10px 12px 11px;
   display: flex;
   flex-direction: column;
   overflow: hidden;
-  min-height: 178px;
-  transition: transform 0.18s ease, box-shadow 0.18s ease, border-color 0.18s ease, opacity 0.25s ease;
+  transition: border-color 0.16s ease, background-color 0.16s ease, opacity 0.25s ease;
 }
-.校选卡:hover { transform: translateY(-3px); border-color: var(--accent); box-shadow: 0 14px 32px rgba(18, 28, 26, 0.16); }
-.校选卡:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
-.校选卡.淡化 { opacity: 0.3; pointer-events: none; filter: saturate(0.6); }
-.校选卡.选中 { border-color: var(--accent); box-shadow: 0 16px 36px rgba(18, 28, 26, 0.18); }
+#校区首页.实景就绪 .校选卡 {
+  -webkit-backdrop-filter: blur(12px);
+  backdrop-filter: blur(12px);
+}
+.校选卡:hover, .校选卡.当前聚焦 {
+  border-color: var(--青瓷主色);
+  background: color-mix(in srgb, var(--纸白表面) 86%, #ffffff);
+}
+#校区首页.实景就绪 .校选卡:hover,
+#校区首页.实景就绪 .校选卡.当前聚焦 {
+  border-color: var(--青瓷主色);
+  background: rgba(18, 30, 27, 0.76);
+}
+.校选卡:focus-visible { outline: 2px solid var(--青瓷主色); outline-offset: 2px; }
+.校选卡.淡化 { opacity: 0.28; pointer-events: none; }
+.校选卡.选中, .校选卡.载入中 { border-color: var(--青瓷主色); }
 
-.校选卡头 { display: flex; align-items: flex-start; justify-content: space-between; gap: 10px; }
-.校选编号 { font-family: var(--等宽体); font-size: 10.5px; letter-spacing: 0.16em; color: var(--淡墨); }
-.校选编号 b { color: var(--accent); font-weight: 700; }
-.校选主题签 {
-  font-size: 10.5px;
-  line-height: 1.4;
-  padding: 3px 8px;
-  border-radius: var(--微圆角);
-  color: var(--accent);
-  background: var(--accent-soft);
-  border: 1px solid var(--accent-line);
+.校选卡顶行 { display: flex; align-items: baseline; gap: 6px; }
+.校选序号 { font-family: var(--衬线体); font-size: 11.5px; color: var(--青瓷主色); flex: none; }
+.校选名 {
+  margin: 0;
+  font-family: var(--衬线体);
+  font-weight: 600;
+  font-size: 15px;
+  letter-spacing: 0.04em;
   white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
-.校选名 { margin: 14px 0 2px; font-family: var(--衬线体); font-weight: 600; font-size: 24px; letter-spacing: 0.04em; }
-.校选副题 { font-size: 12px; color: var(--次墨); letter-spacing: 0.06em; }
-.校选标签行 { margin: 14px 0 0; display: flex; flex-wrap: wrap; gap: 5px; }
-.校选小签 {
-  font-size: 10.5px;
-  line-height: 1.5;
-  padding: 2px 7px;
-  border-radius: 999px;
-  color: var(--次墨);
-  background: var(--次表面);
-  border: 1px solid var(--细线);
-  white-space: nowrap;
+.校选上次标 {
+  margin-left: auto;
+  flex: none;
+  font-size: 9.5px;
+  line-height: 1;
+  letter-spacing: 0.06em;
+  color: var(--朱砂印色);
+  border: 1px solid var(--朱砂印色);
+  padding: 2px 4px;
 }
-.校选统计行 {
-  margin-top: auto;
-  padding: 12px 0;
+
+.校选总平框 {
+  margin: 8px 0 7px;
+  height: 46px;
   display: flex;
   align-items: center;
-  justify-content: flex-end;
-  gap: 10px;
-  font-size: 11px;
-  color: var(--淡墨);
+  justify-content: center;
+  overflow: hidden;
 }
-.校选进入 { font-size: 12px; font-weight: 600; color: var(--accent); display: inline-flex; align-items: center; gap: 4px; transition: gap 0.15s ease; }
-.校选卡:hover .校选进入 { gap: 8px; }
+.校选总平框 svg { display: block; width: 100%; height: 100%; }
+.校选总平占位 { font-size: 11px; color: var(--淡墨); }
 
-.校选色带 { position: absolute; left: 0; right: 0; bottom: 0; height: 3px; background: var(--accent); opacity: 0.55; transition: opacity 0.2s ease; }
-.校选卡:hover .校选色带 { opacity: 1; }
+.校选底行 {
+  margin-top: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+.校选副题 {
+  font-size: 11px;
+  color: var(--次墨);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.校选标签行 { display: flex; flex-wrap: nowrap; gap: 5px; font-family: var(--等宽体); }
+.校选小签 {
+  font-family: var(--等宽体);
+  font-size: 10px;
+  line-height: 1.4;
+  color: var(--淡墨);
+  white-space: nowrap;
+}
+.校选小签 + .校选小签::before { content: '·'; margin-right: 5px; color: var(--淡墨); }
+
 .校选卡进度 {
   position: absolute;
   left: 0;
   bottom: 0;
-  height: 3px;
+  height: 2px;
   width: 0%;
-  background: var(--accent);
+  background: var(--青瓷主色);
   opacity: 0;
   transition: width 0.35s ease, opacity 0.2s ease;
 }
 .校选卡.载入中 .校选卡进度 { opacity: 1; }
-.校选卡.载入中 .校选色带 { opacity: 0.15; }
-.校选卡.载入中 .校选进入 { visibility: hidden; }
 .校选卡状态 {
   position: absolute;
-  right: 18px;
-  bottom: 12px;
+  right: 10px;
+  bottom: 8px;
   text-align: right;
-  font-size: 11.5px;
-  color: var(--accent);
-  font-weight: 600;
-  letter-spacing: 0.02em;
+  font-size: 10.5px;
+  color: var(--青瓷主色);
   opacity: 0;
-  transform: translateY(4px);
-  transition: opacity 0.2s ease, transform 0.2s ease;
+  transition: opacity 0.2s ease;
 }
-.校选卡.载入中 .校选卡状态 { opacity: 1; transform: translateY(0); }
-.校选上次标 {
-  position: absolute;
-  top: 0;
-  right: 0;
-  font-size: 10px;
-  color: #fff;
-  background: var(--accent);
-  padding: 3px 9px 3px 10px;
-  border-bottom-left-radius: var(--微圆角);
-  letter-spacing: 0.06em;
+.校选卡.载入中 .校选卡状态 { opacity: 1; }
+.校选卡.载入中 .校选底行 { opacity: 0.15; }
+
+@media (max-width: 1120px) {
+  .校选网格 { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+}
+@media (max-width: 680px) {
+  #校区首页 { overflow-y: auto; }
+  .校选页 { height: auto; min-height: 100%; padding: 18px 16px 22px; }
+  .校选焦点 { margin-top: 48px; margin-bottom: 18px; }
+  .校选网格 { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
 }
 
 /* ========== 学院旗舰小游戏（Phase 1） ========== */

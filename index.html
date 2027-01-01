@@ -20,9 +20,9 @@
   </script>
 </head>
 <body>
-  <!-- 校区总目录首页：无 ?campus= 直链时显示，后台同时预热上次/默认校区 -->
+  <!-- 校区总目录首页：无 ?campus= 直链时显示，后台预热就绪后呈现全屏实时 3D 航拍 -->
   <section id="校区首页" class="校区首页" aria-label="校区总目录">
-    <div class="校选底纹" aria-hidden="true"></div>
+    <div class="校选护底" aria-hidden="true"></div>
     <div class="校选页">
       <header class="校选顶栏">
         <div class="校选品牌">
@@ -31,13 +31,32 @@
             <path d="M7 11.5 L14 7 L21 11.5 M8.5 11.5 V20 M19.5 11.5 V20 M6 20 H22 M14 11.5 V20" fill="none" stroke="currentColor" stroke-width="1.35" stroke-linecap="square"/>
           </svg>
           <div class="校选品牌文字">
-            <strong>扬州大学</strong>
-            <span>3D CAMPUS ATLAS</span>
+            <strong>扬州大学三维图志</strong>
+            <span>YANGZHOU UNIVERSITY · 3D CAMPUS ATLAS</span>
           </div>
         </div>
+        <div class="校选顶栏右">
+          <span id="校选实景标" class="校选实景标">正在铺展三维实景…</span>
+        </div>
       </header>
-      <h1 class="校选标题">选择一座校区，<em>开始漫游</em></h1>
-      <div id="校区首页网格" class="校选网格" role="group" aria-label="校区列表"></div>
+
+      <div class="校选焦点" aria-live="polite">
+        <div class="校选焦点眉行">
+          <span id="校选焦点序号" class="校选焦点序号">壹</span>
+          <span id="校选焦点图号" class="校选等宽">YZU-01</span>
+          <span id="校选焦点副题" class="校选焦点副题"></span>
+        </div>
+        <h1 id="校选焦点名" class="校选焦点名">瘦西湖校区</h1>
+        <p id="校选焦点注记" class="校选焦点注记"></p>
+        <div class="校选焦点底行">
+          <button id="校选进入主钮" class="校选进入主钮" type="button">进入漫游 →</button>
+          <div id="校选焦点指标" class="校选焦点指标"></div>
+        </div>
+      </div>
+
+      <div class="校选底坞">
+        <div id="校区首页网格" class="校选网格" role="group" aria-label="校区列表"></div>
+      </div>
     </div>
   </section>
 

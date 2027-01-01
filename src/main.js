@@ -12,6 +12,7 @@ import { getNightSchedule } from './night-schedule.js';
 import { readLiveWeatherCache, refreshLiveWeather, describeLiveWeather, LIVE_WEATHER_TTL_MS } from './live-weather.js';
 import { yieldFrame } from './frame-yield.js';
 import { MEME_IDS } from './meme-npcs.js';
+import { CAMPUS_ATLAS_META, renderCampusPlanSvg } from './picker-atlas.js';
 
 // 玩法模块延后加载：入口求值时不阻塞（加载遮罩更早出现），在拉取校区数据与搭建校园期间并行下载解析，
 // 真正创建对象前再 await；对 setupUI 及后续接线零侵入。
@@ -24,15 +25,6 @@ const deferredGameplayModules = Promise.all([
 
 const QUALITY_STORAGE = 'yzu_quality_v1';
 const LAST_CAMPUS_STORAGE = 'yzu_last_campus_v1';
-// 校区总目录卡片主题色（与各校区气质对应）
-const PICKER_ACCENTS = {
-  shouxi: '#1f5e53',
-  hehuachi: '#b25a6a',
-  jiangyangbei: '#2e6a8f',
-  jiangyangnan: '#2f7f86',
-  wenhuilu: '#5c7d3a',
-  yangzijin: '#b07a2a',
-};
 // 卡片进度条阶段映射（匹配 createCampus / warmUp 的阶段文案）
 const PICKER_STAGE_PCT = [
   ['正在搭建校园建筑', 28],
@@ -150,6 +142,7 @@ async function start() {
   const pickerGridEl = document.getElementById('校区首页网格');
   const pickerMode = !initParams.has('campus') && Boolean(pickerEl && pickerGridEl);
   if (pickerMode && loaderEl) loaderEl.hidden = true;
+  if (pickerMode) document.body.classList.add('首页模式');
   let pickerVisible = false;
   let pickerLoading = false;
   let pickerLoadingId = null;
@@ -158,6 +151,9 @@ async function start() {
   let activeCollegeFx = null;
   const pickerCards = new Map();
   const campusDataCache = new Map();
+  // 首页「图志」预览：须在 renderPickerCards 调用前初始化，避免 TDZ
+  let previewCampusId = null;
+  const pickerPlanCache = new Map();
   // 开发/验收可用 ?hour=23.5 固定本地时刻（驱动自动光照、季节与深夜熄灯时钟）；正常访问为真实系统时间
   const forcedHourRaw = initParams.has('hour') ? Number(initParams.get('hour')) : NaN;
   const forcedHour = Number.isFinite(forcedHourRaw) ? ((forcedHourRaw % 24) + 24) % 24 : null;
@@ -696,11 +692,6 @@ async function start() {
     return null;
   }
 
-  function hexSoft(hex, alpha) {
-    const n = parseInt(hex.slice(1), 16);
-    return `rgba(${(n >> 16) & 255}, ${(n >> 8) & 255}, ${n & 255}, ${alpha})`;
-  }
-
   function updatePickerCardStatus(id, text) {
     const card = pickerCards.get(id);
     if (!card) return;
@@ -720,51 +711,112 @@ async function start() {
     if (barEl) barEl.style.width = `${pct}%`;
   }
 
+  function pickerCampusEntry(id) {
+    return (indexData.campuses || []).find((c) => c.id === id) || null;
+  }
+
+  // 左下焦点区指标：数据未就绪时给出读取提示，就绪后回填建筑/委托/萌猫计数
+  function paintPickerPreviewCanvas(id) {
+    const metricEl = document.getElementById('校选焦点指标');
+    if (!metricEl) return;
+    if (!pickerPlanCache.has(id)) {
+      metricEl.textContent = '正在读取校区数据…';
+      return;
+    }
+    const d = pickerPlanCache.get(id) || {};
+    const buildings = (d.建筑 || []).length;
+    const quests = (d.委托配置 || []).length;
+    const cats = (d.萌猫配置 || []).length;
+    metricEl.textContent = `建筑 ${buildings} · 委托 ${quests} · 萌猫 ${cats}`;
+  }
+
+  // 左下焦点区主钮文案：预热完成的校区提示「即刻漫游」
+  function syncPickerEnterLabel(id, warmId) {
+    const btnEl = document.getElementById('校选进入主钮');
+    const entry = pickerCampusEntry(id);
+    if (!btnEl || !entry) return;
+    const instant = id === warmId && pickerEl.classList.contains('实景就绪');
+    btnEl.textContent = `进入${entry.name}${instant ? '（即刻漫游）' : ''} →`;
+  }
+
+  function syncPickerPreview(id) {
+    if (!id || id === previewCampusId) return;
+    previewCampusId = id;
+    const meta = CAMPUS_ATLAS_META[id] || {};
+    const entry = pickerCampusEntry(id) || {};
+    pickerGridEl.querySelectorAll('.校选卡').forEach((el) => {
+      el.classList.toggle('当前聚焦', el.dataset.campus === id);
+    });
+    const numEl = document.getElementById('校选焦点序号');
+    const codeEl = document.getElementById('校选焦点图号');
+    const subEl = document.getElementById('校选焦点副题');
+    const nameEl = document.getElementById('校选焦点名');
+    const noteEl = document.getElementById('校选焦点注记');
+    if (numEl) numEl.textContent = meta.num || '';
+    if (codeEl) codeEl.textContent = meta.code || '';
+    if (subEl) subEl.textContent = entry.subtitle || '';
+    if (nameEl) nameEl.textContent = entry.name || '';
+    if (noteEl) noteEl.textContent = meta.note || entry.themeTag || '';
+    paintPickerPreviewCanvas(id);
+    const ready = (indexData.campuses || []).filter((c) => c.status === 'ready');
+    syncPickerEnterLabel(id, readLastCampusId() || indexData.defaultCampus || (ready[0] && ready[0].id));
+  }
+
   function renderPickerCards() {
     pickerVisible = true;
     const list = (indexData.campuses || []).filter((c) => c.status === 'ready');
     const lastId = readLastCampusId();
-    pickerGridEl.innerHTML = list.map((c, idx) => {
-      const accent = PICKER_ACCENTS[c.id] || '#1f5e53';
-      const no = String(idx + 1).padStart(2, '0');
+    const warmId = lastId || indexData.defaultCampus || (list[0] && list[0].id);
+    pickerGridEl.innerHTML = list.map((c) => {
+      const meta = CAMPUS_ATLAS_META[c.id] || {};
       return `
-        <button class="校选卡" type="button" data-campus="${c.id}"
-          style="--accent:${accent};--accent-soft:${hexSoft(accent, 0.10)};--accent-line:${hexSoft(accent, 0.30)};">
-          ${c.id === lastId ? '<span class="校选上次标">上次到访</span>' : ''}
-          <div class="校选卡头">
-            <span class="校选编号"><b>${no}</b> / ${String(c.id).toUpperCase()}</span>
-            <span class="校选主题签">${c.themeTag || ''}</span>
+        <button class="校选卡" type="button" data-campus="${c.id}">
+          <div class="校选卡顶行">
+            <span class="校选序号">${meta.num || ''}</span>
+            <h2 class="校选名">${c.name}</h2>
+            ${c.id === lastId ? '<span class="校选上次标" title="上次到访">上次</span>' : ''}
           </div>
-          <h2 class="校选名">${c.name}</h2>
-          <div class="校选副题">${c.subtitle || ''}</div>
-          <div class="校选标签行" data-tags="${c.id}">
-            <span class="校选小签">梗人物 ${MEME_IDS.length}</span>
-            <span class="校选小签">委托 5</span>
+          <div class="校选总平框" data-plan="${c.id}"><span class="校选总平占位">·</span></div>
+          <div class="校选底行">
+            <div class="校选副题">${c.themeTag || c.subtitle || ''}</div>
+            <div class="校选标签行" data-tags="${c.id}">
+              <span class="校选小签">委托 5</span>
+            </div>
           </div>
-          <div class="校选统计行"><span class="校选进入">进入校区 →</span></div>
           <div class="校选卡状态"></div>
-          <div class="校选色带"></div>
           <div class="校选卡进度"></div>
         </button>`;
     }).join('');
     pickerCards.clear();
-    pickerGridEl.querySelectorAll('.校选卡').forEach((el) => pickerCards.set(el.dataset.campus, el));
+    pickerGridEl.querySelectorAll('.校选卡').forEach((el) => {
+      pickerCards.set(el.dataset.campus, el);
+      el.addEventListener('mouseenter', () => syncPickerPreview(el.dataset.campus));
+      el.addEventListener('focusin', () => syncPickerPreview(el.dataset.campus));
+    });
     pickerGridEl.addEventListener('click', (e) => {
       const card = e.target.closest('.校选卡');
       if (card) pickCampus(card.dataset.campus);
     });
-    // 后台并行预取六校区数据：补卡片标签，同时供点击/预热直接命中缓存
+    // 左下焦点区主钮：进入当前聚焦校区（无聚焦时回落到预热校区）
+    const enterBtn = document.getElementById('校选进入主钮');
+    if (enterBtn) {
+      enterBtn.addEventListener('click', () => pickCampus(previewCampusId || warmId));
+    }
+    syncPickerPreview(warmId);
+    // 后台并行预取六校区数据：补总平缩略图与指标，同时供点击/预热直接命中缓存
     for (const c of list) {
       fetchCampusData(c.id).then((res) => {
-        const tagEl = pickerGridEl.querySelector(`[data-tags="${c.id}"]`);
-        if (!tagEl) return;
         const d = res.data || {};
-        const cats = (d.萌猫配置 || []).length;
-        const trees = (d.名木古树 || []).length;
-        const quests = (d.委托配置 || []).length;
-        const tags = [`梗人物 ${MEME_IDS.length}`, `委托 ${quests}`, `萌猫 ${cats}`];
-        if (trees) tags.push(`古树 ${trees}`);
-        tagEl.innerHTML = tags.map((t) => `<span class="校选小签">${t}</span>`).join('');
+        pickerPlanCache.set(c.id, d);
+        const planEl = pickerGridEl.querySelector(`[data-plan="${c.id}"]`);
+        if (planEl) planEl.innerHTML = renderCampusPlanSvg(d, { width: 180, height: 64, compact: true });
+        const tagEl = pickerGridEl.querySelector(`[data-tags="${c.id}"]`);
+        if (tagEl) {
+          const buildings = (d.建筑 || []).length;
+          const cats = (d.萌猫配置 || []).length;
+          tagEl.innerHTML = `<span class="校选小签">建筑 ${buildings}</span><span class="校选小签">萌猫 ${cats}</span>`;
+        }
+        if (c.id === previewCampusId) paintPickerPreviewCanvas(c.id);
       }).catch(() => {});
     }
   }
@@ -773,10 +825,24 @@ async function start() {
   function startPickerWarmup() {
     const list = (indexData.campuses || []).filter((c) => c.status === 'ready');
     const warmId = readLastCampusId() || indexData.defaultCampus || (list[0] && list[0].id);
+    const warmEntry = list.find((c) => c.id === warmId) || null;
     if (warmId) {
       pickerWarm = {
         id: warmId,
-        promise: mountCampus(warmId, { silent: true }).catch((err) => {
+        promise: mountCampus(warmId, { silent: true }).then(() => {
+          // 预热完成且首页仍在前台：开启全屏实时 3D 缓慢环拍，底部校区条之上直接看到实景
+          if (pickerVisible && pickerEl) {
+            if (activeControls?.orbit) {
+              activeControls.orbit.autoRotate = true;
+              activeControls.orbit.autoRotateSpeed = 0.36;
+            }
+            pickerEl.classList.add('实景就绪');
+            const liveEl = document.getElementById('校选实景标');
+            if (liveEl && warmEntry) liveEl.textContent = `实时三维航拍 · ${warmEntry.name}`;
+            if (previewCampusId === warmId) syncPickerEnterLabel(warmId, warmId);
+            sceneApi.renderFrame?.();
+          }
+        }).catch((err) => {
           console.warn('[picker] 预热校区失败', err);
         }),
       };
@@ -822,6 +888,9 @@ async function start() {
     pickerLoading = false;
     pickerLoadingId = null;
     pickerVisible = false;
+    // 退出首页：关闭缓慢环拍并恢复局内 HUD
+    if (activeControls?.orbit) activeControls.orbit.autoRotate = false;
+    document.body.classList.remove('首页模式');
     const entry = (indexData.campuses || []).find((c) => c.id === id);
     if (entry) {
       const title = `扬州大学${entry.name}三维漫游`;
