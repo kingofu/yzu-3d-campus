@@ -141,6 +141,31 @@ body.导览已收起:not(.战斗模式):not(.纯粹观景模式) .悬浮品牌�
   height: 20px;
 }
 
+.品牌回首页钮 {
+  appearance: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  border: none;
+  border-radius: var(--微圆角);
+  background: transparent;
+  padding: 2px 5px 2px 2px;
+  margin: -2px 0 -2px -2px;
+  color: inherit;
+  cursor: pointer;
+  white-space: nowrap;
+  transition: background 0.14s ease, opacity 0.14s ease;
+}
+
+.品牌回首页钮:hover {
+  background: var(--悬停底);
+}
+
+.品牌回首页钮.抽屉品牌钮 {
+  gap: 9px;
+  padding: 2px 6px 2px 2px;
+}
+
 .悬浮校名 {
   font-family: var(--衬线体);
   font-size: 14px;
@@ -202,6 +227,7 @@ body.纯粹观景模式 .悬浮品牌条,
 body.纯粹观景模式 .工具栏,
 body.纯粹观景模式 .更多菜单,
 body.纯粹观景模式 .底部控制坞,
+body.纯粹观景模式 .天时弹层,
 body.纯粹观景模式 .右下控制区,
 body.纯粹观景模式 .详情卡片,
 body.纯粹观景模式 .浮层面板,
@@ -243,6 +269,10 @@ body.纯粹观景模式 .近身互动提示 {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: 6px;
+}
+
+.更多网格 > .更多项:last-child:nth-child(odd) {
+  grid-column: 1 / -1;
 }
 
 .更多项 {
@@ -290,15 +320,19 @@ body.纯粹观景模式 .近身互动提示 {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  gap: 5px;
+  gap: 4px;
   height: 30px;
-  padding: 0 8px;
+  padding: 0 6px;
   border: 1px solid var(--细线);
   border-radius: var(--微圆角);
   background: var(--次表面);
   color: var(--墨色);
   font-size: 12px;
   white-space: nowrap;
+}
+
+.更多补给项.酸奶按钮::before {
+  display: none;
 }
 
 .更多补给项.静态统计 {
@@ -325,6 +359,7 @@ body.纯粹观景模式 .近身互动提示 {
 body.暗夜主题 .校区切换,
 body.暗夜主题 .悬浮校区,
 body.暗夜主题 .机位下拉,
+body.暗夜主题 .天时下拉,
 body.暗夜主题 .搜索框,
 body.暗夜主题 .贴纸名输入,
 body.暗夜主题 .互动动作区 button:not(.互动主钮),
@@ -400,17 +435,10 @@ body.暗夜主题 select option {
 }
 
 .校徽印章 {
-  width: 28px;
-  height: 28px;
+  width: 26px;
+  height: 26px;
   flex-shrink: 0;
   color: var(--朱砂印色);
-}
-
-.品牌文字组 {
-  display: flex;
-  flex-direction: column;
-  gap: 1px;
-  white-space: nowrap;
 }
 
 .品牌顶栏 h1 {
@@ -421,12 +449,6 @@ body.暗夜主题 select option {
   letter-spacing: 0.06em;
   line-height: 1.2;
   color: var(--墨色);
-}
-
-.品牌副题 {
-  font-size: 10px;
-  letter-spacing: 0.06em;
-  color: var(--淡墨);
 }
 
 .校区切换 {
@@ -579,6 +601,19 @@ body.暗夜主题 select option {
 .地物项.已选 span {
   font-weight: 600;
   color: var(--青瓷深色);
+}
+
+.地物互动标 {
+  font-style: normal;
+  font-size: 10px;
+  font-weight: 600;
+  line-height: 1.45;
+  padding: 0 5px;
+  border-radius: 2px;
+  color: var(--青瓷深色);
+  background: var(--青瓷淡底);
+  border: 1px solid color-mix(in srgb, var(--青瓷主色) 28%, transparent);
+  flex-shrink: 0;
 }
 
 .地物项 small {
@@ -1391,17 +1426,165 @@ body.导览已收起 .底部控制坞 {
   font-weight: 500;
 }
 
-.底部控制坞 #光照切换 button.激活 {
-  background: #ffffff;
-  color: var(--青瓷深色);
-  font-weight: 600;
-  box-shadow: 0 1px 2px rgba(24, 34, 32, 0.1);
+.天时触发盒 {
+  display: flex;
+  align-items: center;
+  padding-left: 6px;
+  border-left: 1px solid var(--细线);
 }
 
-body.暗夜主题 .底部控制坞 #光照切换 button.激活 {
-  background: rgba(255, 214, 152, 0.18);
-  color: #ffd79a;
-  box-shadow: inset 0 0 0 1px rgba(255, 214, 152, 0.32);
+.天时切换钮 {
+  appearance: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 28px;
+  padding: 0 9px;
+  border: 1px solid transparent;
+  border-radius: var(--微圆角);
+  background: transparent;
+  color: var(--墨色);
+  font-size: 12px;
+  cursor: pointer;
+  white-space: nowrap;
+  transition: background 0.14s ease, border-color 0.14s ease, color 0.14s ease;
+}
+
+.天时切换钮:hover {
+  background: var(--悬停底);
+}
+
+.天时切换钮.激活 {
+  background: var(--青瓷淡底);
+  border-color: color-mix(in srgb, var(--青瓷主色) 36%, transparent);
+  color: var(--青瓷深色);
+}
+
+.天时前标 {
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--淡墨);
+}
+
+.天时切换钮.激活 .天时前标 {
+  color: var(--青瓷深色);
+}
+
+.天时摘要 {
+  font-weight: 600;
+  color: var(--墨色);
+}
+
+.天时切换钮.激活 .天时摘要 {
+  color: var(--青瓷深色);
+}
+
+.天时箭头 {
+  display: block;
+  width: 10px;
+  height: 6px;
+  flex-shrink: 0;
+  color: var(--次墨);
+  transition: transform 0.16s ease, color 0.14s ease;
+}
+
+.天时切换钮.激活 .天时箭头 {
+  transform: rotate(180deg);
+  color: var(--青瓷深色);
+}
+
+#光照切换.演练覆写中 .天时摘要 {
+  color: var(--朱砂印色);
+}
+
+.天时弹层 {
+  position: fixed;
+  bottom: 58px;
+  left: calc(50% + 144px);
+  transform: translateX(-50%);
+  z-index: 24;
+  width: 260px;
+  padding: 10px 12px 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  transition: left 0.2s ease;
+}
+
+body.导览已收起 .天时弹层 {
+  left: 50%;
+}
+
+.天时弹层[hidden] {
+  display: none !important;
+}
+
+.天时弹层头 {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding-bottom: 6px;
+  border-bottom: 1px solid var(--细线);
+  font-size: 11.5px;
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  color: var(--淡墨);
+}
+
+.天时行 {
+  display: grid;
+  grid-template-columns: 32px 1fr;
+  align-items: center;
+  gap: 8px;
+  font-size: 12px;
+  color: var(--次墨);
+}
+
+.天时下拉 {
+  width: 100%;
+  height: 28px;
+  padding: 0 8px;
+  border: 1px solid var(--强边);
+  border-radius: var(--微圆角);
+  background: var(--次表面);
+  color: var(--墨色);
+  font-size: 12px;
+  font-weight: 500;
+  cursor: pointer;
+  outline: none;
+}
+
+.天时下拉:hover,
+.天时下拉:focus-visible {
+  border-color: var(--青瓷主色);
+}
+
+.天时滑轨行 {
+  padding: 2px 0;
+}
+
+.时刻滑条组 {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+
+.天时滑条 {
+  flex: 1;
+  min-width: 0;
+  height: 4px;
+  accent-color: var(--青瓷主色);
+  cursor: pointer;
+}
+
+.时刻读数 {
+  flex-shrink: 0;
+  min-width: 38px;
+  text-align: right;
+  font-size: 11.5px;
+  font-weight: 600;
+  color: var(--墨色);
 }
 
 .巡航钮 {
@@ -1411,12 +1594,6 @@ body.暗夜主题 .底部控制坞 #光照切换 button.激活 {
 .巡航钮.激活 {
   background: var(--青瓷主色);
   color: #ffffff;
-}
-
-.底部控制坞 #光照切换 #末日模式.激活 {
-  background: #1c2220;
-  color: #e8b36b;
-  box-shadow: none;
 }
 
 .右下控制区 {
@@ -1436,6 +1613,10 @@ body.暗夜主题 .底部控制坞 #光照切换 button.激活 {
   display: grid;
   place-items: center;
   border-right: 1px solid var(--细线);
+}
+
+.右下控制区.仅罗盘 .罗盘盒 {
+  border-right: none;
 }
 
 .北标 {
@@ -1464,6 +1645,10 @@ body.暗夜主题 .底部控制坞 #光照切换 button.激活 {
   color: var(--次墨);
   cursor: pointer;
   white-space: nowrap;
+}
+
+.回全景钮[hidden] {
+  display: none;
 }
 
 .回全景钮:hover {
@@ -1521,13 +1706,24 @@ body.暗夜主题 .底部控制坞 #光照切换 button.激活 {
 }
 
 .FPS退出提示 {
+  appearance: none;
+  font-family: inherit;
   top: 12px;
   left: 12px;
   padding: 6px 10px;
   font-size: 11.5px;
   line-height: 1.3;
-  color: rgba(230, 235, 232, 0.78);
+  color: rgba(230, 235, 232, 0.84);
   white-space: nowrap;
+  pointer-events: auto;
+  cursor: pointer;
+  transition: border-color 0.14s ease, color 0.14s ease, background 0.14s ease;
+}
+
+.FPS退出提示:hover {
+  border-color: rgba(232, 179, 107, 0.65);
+  background: rgba(28, 35, 33, 0.96);
+  color: #ffffff;
 }
 
 .FPS战况栏 {
@@ -1986,49 +2182,7 @@ body.暗夜主题 .底部控制坞 #光照切换 button.激活 {
   cursor: pointer;
 }
 
-.底部控制坞 #光照切换 #凌晨模式.激活 {
-  background: #142238;
-  color: #7dd3fc;
-  box-shadow: none;
-}
-
-.底部控制坞 .氛围下拉,
-.底部控制坞 .季节下拉,
-.底部控制坞 .天气下拉 {
-  height: 24px;
-  line-height: 24px;
-  padding: 0 6px;
-  font-size: 12px;
-  font-weight: 500;
-  color: var(--次墨);
-  border: none;
-  border-radius: var(--微圆角);
-  background: transparent;
-}
-
-.底部控制坞 .氛围下拉:hover,
-.底部控制坞 .季节下拉:hover,
-.底部控制坞 .天气下拉:hover {
-  color: var(--墨色);
-  background: rgba(24, 34, 32, 0.05);
-}
-
-.底部控制坞 #光照时段选择.激活 {
-  background: #ffffff;
-  color: var(--青瓷深色);
-  font-weight: 600;
-  box-shadow: 0 1px 2px rgba(24, 34, 32, 0.1);
-}
-
-body.暗夜主题 .底部控制坞 #光照时段选择.激活 {
-  background: rgba(255, 214, 152, 0.18);
-  color: #ffd79a;
-  box-shadow: inset 0 0 0 1px rgba(255, 214, 152, 0.32);
-}
-
-body.暗夜主题 .氛围下拉 option,
-body.暗夜主题 .季节下拉 option,
-body.暗夜主题 .天气下拉 option {
+body.暗夜主题 .天时下拉 option {
   background: #1a2228;
   color: #eceff2;
 }
@@ -2135,6 +2289,85 @@ body.暗夜主题 .天气下拉 option {
   font-size: 11.5px;
   white-space: nowrap;
   max-width: calc(100vw - 28px);
+}
+
+.FPS暂停遮罩 {
+  position: fixed;
+  inset: 0;
+  background: rgba(10, 12, 12, 0.44);
+  backdrop-filter: blur(2px);
+  -webkit-backdrop-filter: blur(2px);
+  display: grid;
+  place-items: center;
+  pointer-events: auto;
+  z-index: 24;
+}
+
+.FPS暂停条 {
+  position: relative;
+  width: min(440px, calc(100vw - 32px));
+  padding: 16px 18px;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  color: #e6ebe8;
+  border-color: rgba(232, 179, 107, 0.42);
+  box-shadow: 0 12px 32px rgba(0, 0, 0, 0.45);
+}
+
+.FPS暂停文 {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.FPS暂停文 strong {
+  font-family: var(--衬线体);
+  font-size: 17px;
+  color: #e8b36b;
+  letter-spacing: 0.04em;
+}
+
+.FPS暂停文 span {
+  font-size: 12px;
+  line-height: 1.5;
+  color: rgba(230, 235, 232, 0.78);
+}
+
+.FPS暂停钮组 {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.FPS暂停钮组 button {
+  flex: 1;
+  appearance: none;
+  font-family: inherit;
+  font-size: 12.5px;
+  padding: 8px 14px;
+  border-radius: 3px;
+  border: 1px solid rgba(230, 235, 232, 0.28);
+  background: transparent;
+  color: #e6ebe8;
+  cursor: pointer;
+  transition: border-color 0.14s ease, background 0.14s ease, color 0.14s ease;
+}
+
+.FPS暂停钮组 button:hover {
+  border-color: rgba(230, 235, 232, 0.56);
+  background: rgba(230, 235, 232, 0.08);
+}
+
+.FPS暂停钮组 button.互动主钮 {
+  background: var(--青瓷主色);
+  border-color: var(--青瓷主色);
+  color: #ffffff;
+}
+
+.FPS暂停钮组 button.互动主钮:hover {
+  background: var(--青瓷深色);
+  border-color: var(--青瓷深色);
 }
 
 .末日阵亡遮罩 {
@@ -2273,10 +2506,33 @@ body.暗夜主题 .天气下拉 option {
 
 @media (max-width: 1240px) {
   .导航抽屉 {
-    width: 260px;
+    width: 276px;
+  }
+  .导航抽屉 .品牌顶栏 {
+    padding: 10px 10px;
+    gap: 6px;
+  }
+  .导航抽屉 .校徽印章 {
+    width: 22px;
+    height: 22px;
+  }
+  .导航抽屉 .品牌顶栏 h1 {
+    font-size: 15px;
+    letter-spacing: 0.03em;
+  }
+  .导航抽屉 .品牌右组 {
+    min-width: 0;
+    gap: 4px;
+  }
+  .导航抽屉 .校区切换 {
+    min-width: 0;
+    flex: 0 1 auto;
+    max-width: 104px;
+    padding: 0 4px;
+    font-size: 11.5px;
   }
   .工具栏 {
-    max-width: calc(100vw - 284px);
+    max-width: calc(100vw - 300px);
     overflow-x: auto;
     scrollbar-width: none;
   }
@@ -2287,34 +2543,34 @@ body.暗夜主题 .天气下拉 option {
   .详情卡片 {
     max-height: calc(100vh - 168px);
   }
-  .底部控制坞 {
-    left: auto;
-    right: 12px;
-    transform: none;
-    max-width: calc(100vw - 284px);
-    overflow-x: auto;
-    scrollbar-width: none;
+  .底部控制坞,
+  .天时弹层 {
+    left: calc(50% + 138px);
+    transform: translateX(-50%);
+    max-width: calc(100vw - 300px);
   }
-  body.导览已收起 .底部控制坞 {
+  body.导览已收起 .底部控制坞,
+  body.导览已收起 .天时弹层 {
     left: 50%;
-    right: auto;
     transform: translateX(-50%);
     max-width: calc(100vw - 24px);
-  }
-  .右下控制区 {
-    bottom: 58px;
   }
 }
 
 @media (max-width: 960px) {
   .导航抽屉 {
-    width: 244px;
+    width: 258px;
+  }
+  .导航抽屉 .校区切换 {
+    max-width: 92px;
   }
   .工具栏 {
-    max-width: calc(100vw - 268px);
+    max-width: calc(100vw - 282px);
   }
-  .底部控制坞 {
-    max-width: calc(100vw - 268px);
+  .底部控制坞,
+  .天时弹层 {
+    left: calc(50% + 129px);
+    max-width: calc(100vw - 282px);
   }
 }
 
@@ -2373,31 +2629,34 @@ body.暗夜主题 .天气下拉 option {
   }
   .底部控制坞,
   body.导览已收起 .底部控制坞 {
-    left: 8px;
-    right: 8px;
+    left: 50%;
+    right: auto;
     bottom: 8px;
     height: 34px;
-    padding: 0 4px;
-    gap: 3px;
-    transform: none;
-    max-width: none;
-    justify-content: flex-start;
+    padding: 0 5px;
+    gap: 4px;
+    transform: translateX(-50%);
+    max-width: calc(100vw - 16px);
+  }
+  .天时弹层,
+  body.导览已收起 .天时弹层 {
+    left: 50%;
+    bottom: 48px;
+    transform: translateX(-50%);
+    width: min(272px, calc(100vw - 16px));
   }
   .底部控制坞 .分段按钮组 button {
-    padding: 0 5px;
+    padding: 0 7px;
+    font-size: 11px;
+  }
+  .天时切换钮 {
+    padding: 0 7px;
     font-size: 11px;
   }
   .机位下拉 {
     font-size: 11px;
     max-width: 72px;
     padding: 0 4px;
-  }
-  .底部控制坞 .氛围下拉,
-  .底部控制坞 .季节下拉,
-  .底部控制坞 .天气下拉 {
-    max-width: 74px;
-    padding: 0 3px;
-    font-size: 11px;
   }
   .右下控制区 {
     top: 52px;
@@ -3478,20 +3737,42 @@ body.暗夜主题 .小猫精灵图 {
 }
 
 
-/* ========== 校区总目录首页（开卷即实景：全屏实时 3D 航拍 + 底部单行六校区切换条） ========== */
+/* ========== 校区总目录首页（全幅 3D 实景定格舞台：零 WebGL 秒开 + 极简画册排版 + 单行六校区切换坞） ========== */
 html.直链模式 #校区首页 { display: none !important; }
 
-/* 首页展示期间隐藏全部局内 HUD，让实时 3D 校园完全纯净 */
+/* 首页展示期间隐藏全部局内 HUD */
 body.首页模式 .悬浮品牌条,
 body.首页模式 .导航抽屉,
 body.首页模式 .工具栏,
+body.首页模式 .更多菜单,
 body.首页模式 .底部控制坞,
+body.首页模式 .天时弹层,
 body.首页模式 .右下控制区,
 body.首页模式 .全局提示,
 body.首页模式 .近身互动提示,
-body.首页模式 .委托导引条 {
+body.首页模式 .委托导引条,
+body.首页模式 .活动状态条,
+body.首页模式 .浮层面板,
+body.首页模式 .详情卡片,
+body.首页模式 .玩法中心面板 {
   opacity: 0 !important;
   pointer-events: none !important;
+}
+
+body.战斗模式 .底部控制坞 {
+  z-index: 20;
+}
+
+body.战斗模式 .工具栏,
+body.战斗模式 .详情卡片,
+body.战斗模式 .浮层面板,
+body.战斗模式 .天时弹层,
+body.战斗模式 .更多菜单,
+body.战斗模式 .活动状态条,
+body.战斗模式 .玩法中心面板,
+body.纯粹观景模式 .天时弹层,
+body.纯粹观景模式 .玩法中心面板 {
+  display: none !important;
 }
 
 #校区首页 {
@@ -3500,55 +3781,68 @@ body.首页模式 .委托导引条 {
   z-index: 70;
   display: flex;
   overflow: hidden;
-  color: var(--墨色);
+  color: #faf8f2;
   font-family: var(--无衬线);
-  background: #edece4;
+  background: #121c1b;
   opacity: 1;
-  transition: opacity 0.42s ease, background-color 0.75s ease;
-}
-body.暗夜主题 #校区首页 { background: #0e141c; }
-
-/* 3D 实景就绪：撤销宣纸/夜墨底幕，画面中央 70%+ 100% 锐利直出实时航拍，文字切换暖象牙高对比 */
-#校区首页.实景就绪,
-body.暗夜主题 #校区首页.实景就绪 {
-  background: transparent;
-  --墨色: #f6f4ec;
-  --次墨: rgba(246, 244, 236, 0.88);
-  --淡墨: rgba(246, 244, 236, 0.70);
-  --细线: rgba(246, 244, 236, 0.22);
-  --强边: rgba(246, 244, 236, 0.40);
-  --青瓷主色: #63c9b7;
-  --朱砂印色: #ea7b62;
-  --纸白表面: rgba(14, 21, 19, 0.58);
+  transition: opacity 0.36s ease;
 }
 #校区首页.已隐藏 { opacity: 0; pointer-events: none; }
 
-/* 仅上下边缘与左下文字区轻墨晕护底，保证晴雪/夜色下文字均锐利，中央实景完全通透 */
-.校选护底 {
-  position: fixed;
+/* —— 全幅 3D 校园预渲染舞台 —— */
+.校选舞台 {
+  position: absolute;
   inset: 0;
-  pointer-events: none;
-  opacity: 0;
-  transition: opacity 0.75s ease;
-  background:
-    linear-gradient(to bottom, rgba(10, 16, 15, 0.48) 0%, rgba(10, 16, 15, 0.14) 14%, transparent 25%),
-    radial-gradient(640px 360px at 14% 72%, rgba(10, 16, 15, 0.44) 0%, transparent 72%),
-    linear-gradient(to top, rgba(10, 16, 15, 0.82) 0%, rgba(10, 16, 15, 0.46) 28%, rgba(10, 16, 15, 0.12) 48%, transparent 66%);
+  z-index: 0;
+  overflow: hidden;
+  background: #121c1b;
 }
-#校区首页.实景就绪 .校选护底 { opacity: 1; }
+.校选背景图 {
+  position: absolute;
+  inset: 0;
+  z-index: 1;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  object-position: center 38%;
+  opacity: 0;
+  transform: scale(1.015);
+  transition: opacity 0.44s cubic-bezier(0.22, 1, 0.36, 1);
+  will-change: opacity, transform;
+}
+.校选背景图.显现 {
+  z-index: 2;
+  opacity: 1;
+  animation: 校选慢推 24s ease-in-out infinite alternate;
+}
+@keyframes 校选慢推 {
+  from { transform: scale(1.01) translate3d(0, 0, 0); }
+  to { transform: scale(1.055) translate3d(-0.6%, -0.35%, 0); }
+}
+@media (prefers-reduced-motion: reduce) {
+  .校选背景图.显现 { animation: none; }
+}
+
+/* 三层摄影暗角光幕：清晰护字同时完整释放中右与天空 3D 主视觉 */
+.校选光幕 {
+  position: absolute;
+  inset: 0;
+  z-index: 3;
+  pointer-events: none;
+  background:
+    linear-gradient(to bottom, rgba(10, 17, 16, 0.42) 0%, rgba(10, 17, 16, 0.1) 14%, transparent 28%),
+    radial-gradient(ellipse 62% 58% at 14% 86%, rgba(9, 17, 16, 0.74) 0%, rgba(9, 17, 16, 0.36) 46%, transparent 78%),
+    linear-gradient(to top, rgba(9, 15, 14, 0.86) 0%, rgba(9, 15, 14, 0.44) 22%, transparent 52%);
+}
 
 .校选页 {
   position: relative;
   z-index: 1;
   width: 100%;
   height: 100%;
-  max-width: 1440px;
-  margin: 0 auto;
-  padding: 24px 36px 24px;
   display: flex;
   flex-direction: column;
   justify-content: space-between;
-  pointer-events: none;
 }
 
 /* —— 顶部极简眉栏 —— */
@@ -3557,112 +3851,218 @@ body.暗夜主题 #校区首页.实景就绪 {
   align-items: center;
   justify-content: space-between;
   gap: 16px;
-  pointer-events: auto;
+  padding: 22px 36px 0;
 }
-.校选品牌 { display: flex; align-items: center; gap: 11px; }
-.校选校徽 { width: 32px; height: 32px; color: var(--青瓷主色); flex: none; }
-.校选品牌文字 { display: flex; flex-direction: column; line-height: 1.2; }
-.校选品牌文字 strong { font-family: var(--衬线体); font-size: 19px; font-weight: 600; letter-spacing: 0.12em; }
-.校选品牌文字 span { font-family: var(--等宽体); font-size: 9.5px; letter-spacing: 0.22em; color: var(--淡墨); margin-top: 3px; }
-.校选顶栏右 { display: flex; align-items: center; }
-.校选实景标 {
+.校选品牌 {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  color: #faf8f2;
+  text-shadow: 0 1px 12px rgba(6, 12, 11, 0.45);
+}
+.校选校徽 { width: 24px; height: 24px; color: #7ed8c6; flex: none; }
+.校选品牌 strong {
+  font-family: var(--衬线体);
+  font-size: 17px;
+  font-weight: 600;
+  letter-spacing: 0.16em;
+}
+.校选校园卡标 {
   display: inline-flex;
   align-items: center;
-  gap: 7px;
-  font-family: var(--等宽体);
-  font-size: 11px;
-  letter-spacing: 0.12em;
-  color: var(--次墨);
+  padding: 5px 12px;
+  border-radius: 3px;
+  background: rgba(11, 19, 18, 0.44);
+  backdrop-filter: blur(10px);
+  -webkit-backdrop-filter: blur(10px);
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  color: rgba(247, 245, 239, 0.92);
+  font-size: 11.5px;
+  font-weight: 500;
+  letter-spacing: 0.04em;
 }
-.校选实景标::before {
-  content: '';
-  width: 6px;
-  height: 6px;
-  border-radius: 50%;
-  background: var(--淡墨);
-  transition: background-color 0.4s ease;
-}
-#校区首页.实景就绪 .校选实景标::before { background: var(--青瓷主色); }
 
-/* —— 左下方杂志封面式焦点题头 —— */
-.校选焦点 {
-  margin-top: auto;
-  margin-bottom: 20px;
-  max-width: 580px;
-  pointer-events: auto;
-}
-.校选焦点眉行 {
+/* —— 左下锚定主标题区（让出上方与右侧全部 3D 校园视野） —— */
+.校选主区 {
+  flex: 1;
+  min-height: 0;
   display: flex;
+  align-items: flex-end;
+  padding: 0 36px 30px;
+}
+
+.校选焦点 {
+  max-width: 720px;
+}
+.校选焦点副题 {
+  display: inline-flex;
   align-items: center;
   gap: 10px;
   margin-bottom: 8px;
   font-size: 12px;
-  letter-spacing: 0.1em;
-  color: var(--次墨);
+  letter-spacing: 0.16em;
+  color: rgba(245, 242, 234, 0.8);
+  text-shadow: 0 1px 10px rgba(6, 12, 11, 0.45);
 }
-.校选焦点序号 {
-  font-family: var(--衬线体);
-  font-size: 14px;
-  color: var(--青瓷主色);
-  font-weight: 600;
+.校选焦点副题::before {
+  content: '';
+  width: 20px;
+  height: 1px;
+  background: #74d3c1;
 }
-.校选等宽 { font-family: var(--等宽体); font-size: 10.5px; letter-spacing: 0.14em; color: var(--淡墨); }
-.校选焦点副题 { color: var(--次墨); letter-spacing: 0.08em; }
-.校选焦点副题::before { content: '·'; margin-right: 10px; color: var(--淡墨); }
 .校选焦点名 {
   margin: 0;
   font-family: var(--衬线体);
   font-weight: 600;
-  font-size: clamp(34px, 4.3vw, 52px);
-  letter-spacing: 0.08em;
-  line-height: 1.16;
-  color: var(--墨色);
+  font-size: clamp(38px, 4.6vw, 60px);
+  letter-spacing: 0.07em;
+  line-height: 1.1;
+  color: #fcfaf4;
+  text-shadow: 0 4px 28px rgba(6, 12, 11, 0.52);
 }
-#校区首页.实景就绪 .校选焦点名 { text-shadow: 0 3px 22px rgba(6, 12, 11, 0.46); }
 .校选焦点注记 {
-  margin: 10px 0 0;
-  max-width: 470px;
-  font-size: 13.5px;
-  line-height: 1.72;
+  margin: 12px 0 0;
+  max-width: 450px;
+  font-size: 14px;
+  line-height: 1.68;
   letter-spacing: 0.03em;
-  color: var(--次墨);
+  color: rgba(246, 243, 235, 0.88);
+  text-shadow: 0 1px 10px rgba(6, 12, 11, 0.48);
 }
-.校选焦点底行 {
-  margin-top: 16px;
+.校选焦点指标 {
+  margin-top: 8px;
+  min-height: 17px;
+  font-family: var(--等宽体);
+  font-size: 11.5px;
+  letter-spacing: 0.06em;
+  color: rgba(186, 232, 223, 0.88);
+  text-shadow: 0 1px 8px rgba(6, 12, 11, 0.45);
+}
+.校选操作行 {
+  margin-top: 20px;
   display: flex;
-  align-items: center;
   flex-wrap: wrap;
-  gap: 16px;
+  align-items: center;
+  gap: 10px;
 }
 .校选进入主钮 {
   appearance: none;
   cursor: pointer;
   font-family: inherit;
-  font-size: 13px;
+  font-size: 14px;
   font-weight: 600;
   letter-spacing: 0.08em;
-  color: #f8f7f2;
-  background: #1f5e53;
-  border: 1px solid rgba(99, 201, 183, 0.48);
+  color: #132521;
+  background: #f6f3ea;
+  border: 1px solid rgba(255, 255, 255, 0.92);
   border-radius: 3px;
-  padding: 10px 20px;
-  transition: background-color 0.16s ease, border-color 0.16s ease;
+  padding: 10px 24px;
+  box-shadow: 0 8px 26px rgba(6, 14, 13, 0.34);
+  transition: background-color 0.16s ease, transform 0.14s ease, box-shadow 0.16s ease;
 }
-.校选进入主钮:hover, .校选进入主钮:focus-visible { background: #277366; border-color: #63c9b7; }
-.校选进入主钮:focus-visible { outline: 2px solid var(--青瓷主色); outline-offset: 2px; }
-.校选焦点指标 {
-  font-family: var(--等宽体);
-  font-size: 11.5px;
-  letter-spacing: 0.08em;
-  color: var(--淡墨);
+.校选进入主钮:hover:not(:disabled), .校选进入主钮:focus-visible {
+  background: #ffffff;
+  transform: translateY(-1px);
+  box-shadow: 0 10px 30px rgba(6, 14, 13, 0.44);
+}
+.校选进入主钮:focus-visible { outline: 2px solid #7ed8c6; outline-offset: 2px; }
+.校选进入主钮:disabled {
+  cursor: wait;
+  opacity: 0.88;
+  background: rgba(246, 243, 234, 0.84);
+  transform: none;
+}
+.校选进入主钮.载入中::before {
+  content: '';
+  display: inline-block;
+  width: 7px;
+  height: 7px;
+  margin-right: 8px;
+  border-radius: 50%;
+  background: var(--青瓷主色);
+  vertical-align: 1px;
+  animation: 校选载入脉动 0.9s ease-in-out infinite;
+}
+@keyframes 校选载入脉动 {
+  0%, 100% { opacity: 0.35; transform: scale(0.85); }
+  50% { opacity: 1; transform: scale(1.15); }
 }
 
-/* —— 底部单行六校区切换条 —— */
-.校选底坞 { pointer-events: auto; }
+.校选分隔线 {
+  width: 1px;
+  height: 20px;
+  background: rgba(255, 255, 255, 0.24);
+  margin: 0 4px;
+}
+.校选速玩组 {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+.校选速玩钮 {
+  appearance: none;
+  cursor: pointer;
+  font-family: inherit;
+  font-size: 12.5px;
+  font-weight: 500;
+  letter-spacing: 0.04em;
+  color: rgba(248, 246, 240, 0.9);
+  background: rgba(11, 19, 18, 0.44);
+  backdrop-filter: blur(10px);
+  -webkit-backdrop-filter: blur(10px);
+  border: 1px solid rgba(255, 255, 255, 0.2);
+  border-radius: 3px;
+  padding: 8px 13px;
+  transition: border-color 0.16s ease, background-color 0.16s ease, color 0.16s ease, transform 0.12s ease;
+}
+.校选速玩钮:hover:not(:disabled), .校选速玩钮:focus-visible {
+  border-color: rgba(126, 216, 198, 0.78);
+  background: rgba(31, 94, 83, 0.62);
+  color: #ffffff;
+  transform: translateY(-1px);
+}
+.校选速玩钮:focus-visible { outline: 2px solid #7ed8c6; outline-offset: 2px; }
+.校选速玩钮:disabled {
+  cursor: wait;
+  opacity: 0.42;
+  transform: none;
+}
+.校选速玩钮.载入中 {
+  opacity: 1;
+  border-color: rgba(126, 216, 198, 0.85);
+  background: rgba(31, 94, 83, 0.72);
+  color: #ffffff;
+}
+.校选速玩提示 {
+  margin-top: 8px;
+  min-height: 18px;
+  font-size: 12px;
+  line-height: 1.5;
+  letter-spacing: 0.03em;
+  color: rgba(212, 240, 234, 0.92);
+  text-shadow: 0 1px 8px rgba(6, 12, 11, 0.55);
+  opacity: 0;
+  transform: translateY(-2px);
+  transition: opacity 0.16s ease, transform 0.16s ease;
+  pointer-events: none;
+}
+.校选速玩提示.显现 {
+  opacity: 1;
+  transform: translateY(0);
+}
+
+/* —— 底部通栏烟熏六校区切换条 —— */
+.校选底坞 {
+  flex: none;
+  border-top: 1px solid rgba(255, 255, 255, 0.14);
+  background: rgba(10, 17, 16, 0.56);
+  backdrop-filter: blur(16px);
+  -webkit-backdrop-filter: blur(16px);
+}
 .校选网格 {
   display: grid;
   grid-template-columns: repeat(6, minmax(0, 1fr));
-  gap: 10px;
 }
 
 .校选卡 {
@@ -3671,35 +4071,43 @@ body.暗夜主题 #校区首页.实景就绪 {
   cursor: pointer;
   text-align: left;
   font-family: inherit;
-  color: inherit;
-  background: var(--纸白表面);
-  border: 1px solid var(--细线);
-  border-radius: 4px;
-  padding: 10px 12px 11px;
+  color: rgba(246, 244, 238, 0.72);
+  background: transparent;
+  border: none;
+  border-right: 1px solid rgba(255, 255, 255, 0.09);
+  border-radius: 0;
+  padding: 15px 18px 16px;
   display: flex;
   flex-direction: column;
+  gap: 5px;
   overflow: hidden;
-  transition: border-color 0.16s ease, background-color 0.16s ease, opacity 0.25s ease;
+  transition: background-color 0.18s ease, color 0.18s ease, opacity 0.25s ease;
 }
-#校区首页.实景就绪 .校选卡 {
-  -webkit-backdrop-filter: blur(12px);
-  backdrop-filter: blur(12px);
+.校选卡:last-child { border-right: none; }
+.校选卡::before {
+  content: '';
+  position: absolute;
+  top: 0;
+  left: 0;
+  right: 0;
+  height: 2px;
+  background: #74d3c1;
+  transform: scaleX(0);
+  transform-origin: left center;
+  transition: transform 0.28s cubic-bezier(0.22, 1, 0.36, 1);
 }
 .校选卡:hover, .校选卡.当前聚焦 {
-  border-color: var(--青瓷主色);
-  background: color-mix(in srgb, var(--纸白表面) 86%, #ffffff);
+  background: rgba(255, 255, 255, 0.08);
+  color: #fcfaf4;
 }
-#校区首页.实景就绪 .校选卡:hover,
-#校区首页.实景就绪 .校选卡.当前聚焦 {
-  border-color: var(--青瓷主色);
-  background: rgba(18, 30, 27, 0.76);
+.校选卡.当前聚焦::before, .校选卡.选中::before, .校选卡.载入中::before {
+  transform: scaleX(1);
 }
-.校选卡:focus-visible { outline: 2px solid var(--青瓷主色); outline-offset: 2px; }
-.校选卡.淡化 { opacity: 0.28; pointer-events: none; }
-.校选卡.选中, .校选卡.载入中 { border-color: var(--青瓷主色); }
+.校选卡:focus-visible { outline: 2px solid #7ed8c6; outline-offset: -2px; }
+.校选卡.淡化 { opacity: 0.32; pointer-events: none; }
 
-.校选卡顶行 { display: flex; align-items: baseline; gap: 6px; }
-.校选序号 { font-family: var(--衬线体); font-size: 11.5px; color: var(--青瓷主色); flex: none; }
+.校选卡顶行 { display: flex; align-items: baseline; gap: 7px; }
+.校选序号 { font-family: var(--衬线体); font-size: 11.5px; color: #7ad3c2; flex: none; }
 .校选名 {
   margin: 0;
   font-family: var(--衬线体);
@@ -3714,79 +4122,80 @@ body.暗夜主题 #校区首页.实景就绪 {
   margin-left: auto;
   flex: none;
   font-size: 9.5px;
-  line-height: 1;
+  line-height: 1.2;
   letter-spacing: 0.06em;
-  color: var(--朱砂印色);
-  border: 1px solid var(--朱砂印色);
-  padding: 2px 4px;
+  color: #f4a495;
+  border: 1px solid rgba(244, 164, 149, 0.55);
+  border-radius: 2px;
+  padding: 1px 5px;
 }
 
-.校选总平框 {
-  margin: 8px 0 7px;
-  height: 46px;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  overflow: hidden;
-}
-.校选总平框 svg { display: block; width: 100%; height: 100%; }
-.校选总平占位 { font-size: 11px; color: var(--淡墨); }
-
-.校选底行 {
-  margin-top: auto;
-  display: flex;
-  flex-direction: column;
-  gap: 3px;
-}
 .校选副题 {
-  font-size: 11px;
-  color: var(--次墨);
+  font-size: 11.5px;
+  color: rgba(235, 232, 224, 0.54);
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
+  transition: opacity 0.2s ease, color 0.18s ease;
 }
-.校选标签行 { display: flex; flex-wrap: nowrap; gap: 5px; font-family: var(--等宽体); }
-.校选小签 {
-  font-family: var(--等宽体);
-  font-size: 10px;
-  line-height: 1.4;
-  color: var(--淡墨);
-  white-space: nowrap;
+.校选卡:hover .校选副题,
+.校选卡.当前聚焦 .校选副题 {
+  color: rgba(238, 235, 227, 0.8);
 }
-.校选小签 + .校选小签::before { content: '·'; margin-right: 5px; color: var(--淡墨); }
 
 .校选卡进度 {
   position: absolute;
   left: 0;
   bottom: 0;
-  height: 2px;
+  height: 2.5px;
   width: 0%;
-  background: var(--青瓷主色);
+  background: #74d3c1;
   opacity: 0;
   transition: width 0.35s ease, opacity 0.2s ease;
 }
 .校选卡.载入中 .校选卡进度 { opacity: 1; }
 .校选卡状态 {
   position: absolute;
-  right: 10px;
-  bottom: 8px;
-  text-align: right;
-  font-size: 10.5px;
-  color: var(--青瓷主色);
+  left: 18px;
+  right: 18px;
+  bottom: 16px;
+  font-size: 11.5px;
+  color: #8be2d2;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
   opacity: 0;
   transition: opacity 0.2s ease;
 }
 .校选卡.载入中 .校选卡状态 { opacity: 1; }
-.校选卡.载入中 .校选底行 { opacity: 0.15; }
+.校选卡.载入中 .校选副题 { opacity: 0; }
+.校选触控提示 {
+  display: none;
+  font-size: 10.5px;
+  letter-spacing: 0.05em;
+  color: #8be2d2;
+}
+@media (hover: none) and (pointer: coarse) {
+  .校选卡.当前聚焦:not(.载入中) .校选触控提示 {
+    display: block;
+  }
+}
 
-@media (max-width: 1120px) {
+@media (max-width: 1080px) {
+  .校选顶栏 { padding: 18px 22px 0; }
+  .校选主区 { padding: 0 22px 24px; }
   .校选网格 { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+  .校选卡 { border-bottom: 1px solid rgba(255, 255, 255, 0.08); }
+  .校选卡:nth-child(3n) { border-right: none; }
 }
 @media (max-width: 680px) {
-  #校区首页 { overflow-y: auto; }
-  .校选页 { height: auto; min-height: 100%; padding: 18px 16px 22px; }
-  .校选焦点 { margin-top: 48px; margin-bottom: 18px; }
-  .校选网格 { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
+  .校选顶栏 { padding: 14px 16px 0; }
+  .校选主区 { padding: 0 16px 18px; }
+  .校选分隔线 { display: none; }
+  .校选网格 { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .校选卡 { padding: 12px 13px; }
+  .校选卡:nth-child(3n) { border-right: 1px solid rgba(255, 255, 255, 0.09); }
+  .校选卡:nth-child(2n) { border-right: none; }
 }
 
 /* ========== 学院旗舰小游戏（Phase 1） ========== */
@@ -4543,86 +4952,34 @@ body.暗夜主题 .工具段.演练中 {
 }
 
 .极端演示面板 {
-  width: min(412px, calc(100vw - 24px));
+  width: min(404px, calc(100vw - 24px));
 }
 
 .极端演示内容 {
   flex: 1 1 auto;
+  min-height: 0;
   overflow-y: auto;
-  padding: 10px 12px 12px;
-  display: flex;
-  flex-direction: column;
-  gap: 12px;
+  padding: 2px 14px 12px;
 }
 
-.极端分组标题 {
-  font-size: 11.5px;
-  font-weight: 700;
-  letter-spacing: 0.04em;
-  color: var(--次墨);
-  margin: 0 0 7px 2px;
-  display: flex;
+.灾害名组 {
+  display: inline-flex;
   align-items: center;
-  justify-content: space-between;
+  gap: 6px;
+  min-width: 0;
 }
 
-.极端卡片网格 {
-  display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 7px;
-}
-
-.极端卡片 {
-  appearance: none;
-  text-align: left;
-  display: flex;
-  flex-direction: column;
-  gap: 4px;
-  padding: 8px 9px;
-  border-radius: var(--微圆角);
-  border: 1px solid var(--细线);
-  background: var(--次表面);
-  color: var(--墨色);
-  cursor: pointer;
-  transition: border-color 0.14s ease, background 0.14s ease, transform 0.12s ease;
-}
-
-.极端卡片:hover {
-  background: var(--悬停底);
-  border-color: var(--强边);
-}
-
-.极端卡片.激活 {
-  border-color: var(--青瓷主色);
+.灾害条目.激活 {
   background: var(--青瓷淡底);
-  box-shadow: inset 0 0 0 1px var(--青瓷主色);
-}
-
-.极端卡头 {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 5px;
-}
-
-.极端卡名 {
-  font-size: 12.5px;
-  font-weight: 700;
-  color: var(--墨色);
-  line-height: 1.25;
-}
-
-.极端卡副 {
-  font-size: 11px;
-  color: var(--次墨);
-  line-height: 1.35;
+  margin: 0 -14px;
+  padding: 9px 14px;
 }
 
 .极端徽标 {
   display: inline-flex;
   align-items: center;
   padding: 1px 6px;
-  border-radius: 999px;
+  border-radius: 3px;
   font-size: 10px;
   font-weight: 700;
   letter-spacing: 0.02em;
@@ -4866,4 +5223,690 @@ body.战斗模式 .极端演练状态条 {
     width: auto;
     min-width: 0;
   }
+}
+
+/* ========== 玩法总览、广场快捷栏、急送与救援 HUD（统一沿用探索手账纸质编辑风） ========== */
+.工具段.玩法主钮 {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  font-weight: 600;
+  color: var(--青瓷深色);
+}
+.工具段.玩法主钮.激活 {
+  background: var(--青瓷主色);
+  color: #ffffff;
+}
+.顶部积分角标 {
+  font-style: normal;
+  font-family: var(--等宽体);
+  font-variant-numeric: tabular-nums;
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--淡墨);
+}
+body.暗夜主题 .顶部积分角标 {
+  color: var(--次墨);
+}
+.工具段.玩法主钮.激活 .顶部积分角标 {
+  color: rgba(255, 255, 255, 0.85);
+}
+
+/* 急送或灾害救援进行期间：隐藏后方演练横幅与委托导引，并将全局提示下移到活动状态条下方，杜绝重叠 */
+body.活动进行中 .极端演练状态条,
+body.活动进行中 .委托导引条 {
+  display: none !important;
+}
+body.活动进行中 .全局提示 {
+  top: 136px;
+}
+
+/* 顶部中央实时活动 HUD（扬大急送 / 灾害应急救援） */
+.活动状态条 {
+  position: fixed;
+  top: 60px;
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 38;
+  width: min(540px, calc(100vw - 28px));
+  padding: 9px 14px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.活动状态条[hidden] { display: none !important; }
+.活动状态顶行 {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.活动状态徽 {
+  font-size: 11px;
+  font-weight: 600;
+  padding: 1px 7px;
+  border-radius: 3px;
+  white-space: nowrap;
+}
+.活动状态徽.青 {
+  background: var(--青瓷淡底);
+  color: var(--青瓷深色);
+  border: 1px solid color-mix(in srgb, var(--青瓷主色) 32%, transparent);
+}
+.活动状态徽.橙 {
+  background: var(--朱砂淡底);
+  color: var(--朱砂印色);
+  border: 1px solid color-mix(in srgb, var(--朱砂印色) 32%, transparent);
+}
+.活动状态主标 {
+  flex: 1;
+  min-width: 0;
+  font-size: 12.5px;
+  font-weight: 600;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.活动状态距 {
+  font-family: var(--等宽体);
+  font-variant-numeric: tabular-nums;
+  font-size: 12px;
+  font-weight: 700;
+  color: var(--青瓷深色);
+  white-space: nowrap;
+}
+.活动状态指标行 {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 14px;
+  padding-top: 5px;
+  border-top: 1px solid var(--细线);
+  font-size: 11.5px;
+  color: var(--次墨);
+}
+.活动状态指标行 b {
+  font-family: var(--等宽体);
+  font-variant-numeric: tabular-nums;
+  color: var(--墨色);
+  font-weight: 700;
+}
+.活动状态指标行 b.危急 { color: var(--朱砂印色); }
+.救援体力块 {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  margin-left: auto;
+}
+.救援体力轨 {
+  display: inline-block;
+  width: 88px;
+  height: 5px;
+  border-radius: 2px;
+  background: var(--细线);
+  overflow: hidden;
+}
+.救援体力轨 > em {
+  display: block;
+  height: 100%;
+  background: var(--青瓷主色);
+  transition: width 0.14s linear, background-color 0.2s ease;
+}
+.救援体力轨 > em.低体力 {
+  background: var(--朱砂印色);
+}
+.救援受击幕 {
+  position: fixed;
+  inset: 0;
+  z-index: 36;
+  pointer-events: none;
+  opacity: 0;
+  background: radial-gradient(circle at center, transparent 52%, rgba(168, 66, 50, 0.48) 100%);
+  transition: opacity 0.12s linear;
+}
+
+/* 右侧玩法总览抽屉：严格沿用 .手账面板 的宽度、下划线页签与细线列表排版 */
+.玩法中心面板 {
+  width: min(388px, calc(100vw - 24px));
+}
+.玩法中心页签 {
+  gap: 18px;
+}
+.玩法中心内容 {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow-y: auto;
+  padding: 2px 14px 14px;
+}
+
+.玩法卡摘要 {
+  padding: 10px 0 11px;
+  border-bottom: 1px solid var(--细线);
+}
+.玩法摘要顶 {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 10px;
+  font-size: 12.5px;
+}
+.玩法称号标 {
+  font-weight: 600;
+  color: var(--墨色);
+}
+.玩法积分字 {
+  font-family: var(--等宽体);
+  font-variant-numeric: tabular-nums;
+  font-size: 16px;
+  color: var(--青瓷深色);
+}
+.玩法积分字 small {
+  font-family: var(--无衬线);
+  font-size: 11px;
+  font-weight: 500;
+  color: var(--淡墨);
+}
+.玩法等级轨 {
+  margin: 7px 0 6px;
+  height: 3px;
+  background: var(--细线);
+  overflow: hidden;
+}
+.玩法等级轨 > i {
+  display: block;
+  height: 100%;
+  background: var(--青瓷主色);
+}
+.玩法摘要脚 {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  font-size: 11px;
+  color: var(--淡墨);
+}
+
+.玩法分节头 {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 12px 0 5px;
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  color: var(--淡墨);
+}
+.玩法分节头 em {
+  font-style: normal;
+  font-family: var(--等宽体);
+  font-size: 10.5px;
+  font-weight: 500;
+  color: var(--淡墨);
+}
+
+.玩法条目表 {
+  display: flex;
+  flex-direction: column;
+}
+.玩法条目 {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 9px 0;
+  border-bottom: 1px solid var(--细线);
+}
+.玩法条目:last-child { border-bottom: none; }
+.玩法条目.紧凑 { padding: 7px 0; }
+.玩法条目.已完成 > .玩法条目主 { opacity: 0.72; }
+.玩法条目主 {
+  flex: 1 1 auto;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+.玩法条目顶 {
+  display: flex;
+  align-items: baseline;
+  justify-content: flex-start;
+  gap: 7px;
+  font-size: 12.5px;
+  color: var(--墨色);
+}
+.玩法条目顶 strong {
+  font-weight: 600;
+  min-width: 0;
+}
+.玩法轻标 {
+  flex: none;
+  font-family: var(--等宽体);
+  font-size: 10.5px;
+  color: var(--淡墨);
+}
+.玩法条目副 {
+  font-size: 11.5px;
+  line-height: 1.48;
+  color: var(--次墨);
+}
+.玩法状态签 {
+  flex: none;
+  margin-left: auto;
+  font-family: var(--等宽体);
+  font-variant-numeric: tabular-nums;
+  font-size: 10.5px;
+  color: var(--淡墨);
+  white-space: nowrap;
+}
+.玩法状态签.好 { color: var(--青瓷深色); font-weight: 600; }
+.玩法状态签.分 { color: var(--青瓷主色); font-weight: 700; }
+
+.玩法双钮组 {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+}
+
+.玩法行钮 {
+  flex: none;
+  appearance: none;
+  cursor: pointer;
+  border: 1px solid var(--强边);
+  border-radius: var(--微圆角);
+  background: var(--次表面);
+  color: var(--墨色);
+  font-family: inherit;
+  font-size: 11.5px;
+  font-weight: 500;
+  padding: 4px 10px;
+  white-space: nowrap;
+  transition: background-color 0.12s ease, border-color 0.12s ease, color 0.12s ease;
+}
+.玩法行钮:hover:not(:disabled) {
+  border-color: var(--青瓷主色);
+  background: var(--青瓷淡底);
+  color: var(--青瓷深色);
+}
+.玩法行钮.主 {
+  border-color: var(--青瓷主色);
+  background: var(--青瓷主色);
+  color: #ffffff;
+  font-weight: 600;
+}
+.玩法行钮.主:hover:not(:disabled) {
+  background: var(--青瓷深色);
+  border-color: var(--青瓷深色);
+  color: #ffffff;
+}
+.玩法行钮:disabled {
+  opacity: 0.42;
+  cursor: not-allowed;
+}
+
+.玩法行链组 {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  margin-top: 2px;
+}
+.玩法文链 {
+  flex: none;
+  appearance: none;
+  cursor: pointer;
+  border: none;
+  background: transparent;
+  padding: 0;
+  font-family: inherit;
+  font-size: 11.5px;
+  font-weight: 600;
+  color: var(--次墨);
+  white-space: nowrap;
+}
+.玩法文链:hover { color: var(--墨色); text-decoration: underline; text-underline-offset: 3px; }
+.玩法文链.主 { color: var(--青瓷深色); }
+
+/* 结算弹窗（纸质编辑风） */
+.活动结算盒 {
+  width: min(410px, calc(100vw - 28px));
+  padding: 16px 18px;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+.活动结算标题 {
+  margin: 0;
+  font-family: var(--衬线体);
+  font-size: 20px;
+  font-weight: 700;
+}
+.活动结算统计 {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  border-top: 1px solid var(--细线);
+  border-bottom: 1px solid var(--细线);
+}
+.活动结算统计 span {
+  padding: 9px 6px;
+  border-bottom: 1px solid var(--细线);
+  font-size: 11.5px;
+  color: var(--次墨);
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.活动结算统计 span:nth-last-child(-n+2) { border-bottom: none; }
+.活动结算统计 b {
+  font-family: var(--等宽体);
+  font-variant-numeric: tabular-nums;
+  font-size: 15px;
+  color: var(--墨色);
+}
+.活动结算统计 .结算原因行 {
+  grid-column: 1 / -1;
+  border-bottom: none;
+  border-top: 1px solid var(--细线);
+  padding-top: 8px;
+}
+.详情动作 .次按钮,
+.次按钮 {
+  appearance: none;
+  cursor: pointer;
+  border: 1px solid var(--强边);
+  border-radius: var(--微圆角);
+  background: var(--次表面);
+  color: var(--墨色);
+  font-family: inherit;
+  font-size: 13px;
+  font-weight: 600;
+  padding: 8px 14px;
+}
+.详情动作 .次按钮:hover,
+.次按钮:hover { border-color: var(--青瓷主色); background: var(--青瓷淡底); }
+
+/* 极简操作指南 4 栏速查弹窗（沿用纸质编辑风） */
+.操作指南盒 {
+  width: min(680px, calc(100vw - 28px));
+  max-height: calc(100vh - 36px);
+  overflow-y: auto;
+  padding: 16px 20px 18px;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+.操作指南标题 {
+  margin: -4px 0 0;
+  font-family: var(--衬线体);
+  font-size: 19px;
+  font-weight: 700;
+  color: var(--墨色);
+}
+.操作指南网格 {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px 14px;
+  border-top: 1px solid var(--细线);
+  border-bottom: 1px solid var(--细线);
+  padding: 12px 0;
+}
+.操作指南栏 {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 10px 12px;
+  border: 1px solid var(--细线);
+  border-radius: var(--微圆角);
+  background: var(--次表面);
+}
+.操作指南栏 h3 {
+  margin: 0;
+  font-family: var(--衬线体);
+  font-size: 13.5px;
+  font-weight: 700;
+  color: var(--青瓷深色);
+  letter-spacing: 0.04em;
+}
+body.暗夜主题 .操作指南栏 h3 {
+  color: #7ed8c6;
+}
+.操作指南栏 dl {
+  margin: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+}
+.操作指南栏 dl > div {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 10px;
+  font-size: 12px;
+  line-height: 1.45;
+}
+.操作指南栏 dt {
+  flex: none;
+  font-family: var(--等宽体);
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--墨色);
+  padding: 1px 6px;
+  border: 1px solid var(--强边);
+  border-radius: 2px;
+  background: var(--纸底);
+  white-space: nowrap;
+}
+.操作指南栏 dd {
+  margin: 0;
+  color: var(--次墨);
+  text-align: right;
+}
+.操作指南页脚 {
+  font-size: 11.5px;
+  color: var(--淡墨);
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 5px;
+}
+body.暗夜主题 .操作指南页脚 {
+  color: var(--次墨);
+}
+.操作指南页脚 kbd {
+  font-family: var(--等宽体);
+  font-size: 10.5px;
+  font-weight: 600;
+  color: var(--墨色);
+  padding: 1px 5px;
+  border: 1px solid var(--强边);
+  border-radius: 2px;
+  background: var(--次表面);
+}
+@media (max-width: 680px) {
+  .操作指南网格 {
+    grid-template-columns: 1fr;
+  }
+}
+
+/* 直达玩法 2 秒 / 点击即开轻简报卡（急送 / 灾害救援 / 午夜防守） */
+.玩法简报盒 {
+  --简报主色: var(--青瓷主色);
+  width: min(468px, calc(100vw - 28px));
+  padding: 16px 20px 18px;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+.玩法简报盒[data-tone="delivery"] {
+  --简报主色: #1f5e53;
+}
+.玩法简报盒[data-tone="rescue"] {
+  --简报主色: #c2410c;
+}
+body.暗夜主题 .玩法简报盒[data-tone="delivery"] {
+  --简报主色: #34b8a1;
+}
+body.暗夜主题 .玩法简报盒[data-tone="rescue"] {
+  --简报主色: #f97316;
+}
+.玩法简报盒[data-tone="fps"] {
+  --简报主色: #38bdf8;
+  background: rgba(13, 20, 30, 0.94);
+  border-color: rgba(125, 211, 252, 0.34);
+  color: #edf4f8;
+  box-shadow: 0 14px 40px rgba(4, 9, 16, 0.62);
+}
+.玩法简报标题 {
+  margin: -4px 0 0;
+  font-family: var(--衬线体);
+  font-size: 19px;
+  font-weight: 700;
+  color: var(--墨色);
+}
+.玩法简报盒[data-tone="fps"] .玩法简报标题 {
+  color: #f4f8fb;
+}
+.玩法简报盒[data-tone="fps"] .详情分类 {
+  color: #7dd3fc;
+}
+.玩法简报盒[data-tone="fps"] .关闭小钮 {
+  color: #c5d6e4;
+}
+.玩法简报盒[data-tone="fps"] .关闭小钮:hover {
+  color: #ffffff;
+}
+.玩法简报清单 {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 11px 0;
+  border-top: 1px solid var(--细线);
+  border-bottom: 1px solid var(--细线);
+}
+.玩法简报盒[data-tone="fps"] .玩法简报清单 {
+  border-color: rgba(196, 222, 245, 0.16);
+}
+.玩法简报行 {
+  display: grid;
+  grid-template-columns: 62px minmax(0, 1fr);
+  align-items: baseline;
+  gap: 10px;
+  font-size: 12.5px;
+  line-height: 1.55;
+}
+.玩法简报标 {
+  font-size: 11.5px;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  color: var(--简报主色);
+  white-space: nowrap;
+}
+.玩法简报盒[data-tone="fps"] .玩法简报标 {
+  color: #7dd3fc;
+}
+.玩法简报文 {
+  color: var(--次墨);
+}
+.玩法简报文 b {
+  color: var(--墨色);
+  font-weight: 600;
+}
+.玩法简报盒[data-tone="fps"] .玩法简报文 {
+  color: #c6d5e3;
+}
+.玩法简报盒[data-tone="fps"] .玩法简报文 b {
+  color: #f5f9fc;
+}
+.玩法简报文 kbd {
+  display: inline-block;
+  font-family: var(--等宽体);
+  font-size: 10.5px;
+  font-weight: 600;
+  line-height: 1.3;
+  color: var(--墨色);
+  padding: 0 5px;
+  margin: 0 1px;
+  border: 1px solid var(--强边);
+  border-radius: 2px;
+  background: var(--次表面);
+}
+.玩法简报盒[data-tone="fps"] .玩法简报文 kbd {
+  color: #f0f7fc;
+  background: rgba(34, 49, 68, 0.9);
+  border-color: rgba(148, 198, 232, 0.34);
+}
+.简报光柱标 {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  font-weight: 600;
+  color: var(--墨色);
+  white-space: nowrap;
+}
+.玩法简报盒[data-tone="fps"] .简报光柱标 {
+  color: #f4f9fd;
+}
+.简报光柱点 {
+  display: inline-block;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--dot, #22c5b0);
+  box-shadow: 0 0 8px var(--dot, #22c5b0);
+  flex: none;
+}
+.玩法简报进度轨 {
+  width: 100%;
+  height: 3px;
+  border-radius: 99px;
+  background: var(--细线);
+  overflow: hidden;
+}
+.玩法简报盒[data-tone="fps"] .玩法简报进度轨 {
+  background: rgba(196, 222, 245, 0.16);
+}
+.玩法简报进度轨 > i {
+  display: block;
+  width: 100%;
+  height: 100%;
+  background: var(--简报主色);
+  transform-origin: left center;
+  transform: scaleX(1);
+}
+.玩法简报动作 {
+  display: flex;
+  gap: 8px;
+}
+.玩法简报动作 .主按钮 {
+  flex: 1.5;
+  background: var(--简报主色);
+  border-color: var(--简报主色);
+  color: #ffffff;
+}
+.玩法简报盒[data-tone="delivery"] .玩法简报动作 .主按钮:hover {
+  background: #164b42;
+  border-color: #164b42;
+}
+.玩法简报盒[data-tone="rescue"] .玩法简报动作 .主按钮:hover {
+  background: #9a3412;
+  border-color: #9a3412;
+}
+.玩法简报动作 .次按钮 {
+  flex: 1;
+}
+.玩法简报盒[data-tone="fps"] .玩法简报动作 .主按钮 {
+  background: #1f6b5d;
+  border-color: #3da893;
+  color: #ffffff;
+}
+.玩法简报盒[data-tone="fps"] .玩法简报动作 .主按钮:hover {
+  background: #278473;
+}
+.玩法简报盒[data-tone="fps"] .玩法简报动作 .次按钮 {
+  background: rgba(29, 41, 58, 0.85);
+  border-color: rgba(186, 212, 236, 0.28);
+  color: #dce8f2;
+}
+.玩法简报盒[data-tone="fps"] .玩法简报动作 .次按钮:hover {
+  border-color: rgba(125, 211, 252, 0.56);
+  background: rgba(42, 60, 84, 0.92);
 }

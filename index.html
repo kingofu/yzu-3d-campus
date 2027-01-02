@@ -20,9 +20,31 @@
   </script>
 </head>
 <body>
-  <!-- 校区总目录首页：无 ?campus= 直链时显示，后台预热就绪后呈现全屏实时 3D 航拍 -->
+  <!-- 校区总目录首页：全幅 3D 校园实景定格舞台，零 WebGL 秒开；点选校区或直达玩法后再按需构建 3D 场景 -->
   <section id="校区首页" class="校区首页" aria-label="校区总目录">
-    <div class="校选护底" aria-hidden="true"></div>
+    <div id="校选舞台" class="校选舞台" aria-hidden="true">
+      <img class="校选背景图" data-hero-id="shouxi" alt="" decoding="async">
+      <img class="校选背景图" data-hero-id="wenhuilu" alt="" decoding="async">
+      <img class="校选背景图" data-hero-id="hehuachi" alt="" decoding="async">
+      <img class="校选背景图" data-hero-id="jiangyangbei" alt="" decoding="async">
+      <img class="校选背景图" data-hero-id="jiangyangnan" alt="" decoding="async">
+      <img class="校选背景图" data-hero-id="yangzijin" alt="" decoding="async">
+      <div class="校选光幕"></div>
+      <script>
+        (function () {
+          if (document.documentElement.classList.contains('直链模式')) return;
+          var valid = { shouxi: 1, wenhuilu: 1, hehuachi: 1, jiangyangbei: 1, jiangyangnan: 1, yangzijin: 1 };
+          var id = 'shouxi';
+          try { var saved = localStorage.getItem('yzu_last_campus_v1'); if (saved && valid[saved]) id = saved; } catch (e) {}
+          var img = document.querySelector('#校选舞台 .校选背景图[data-hero-id="' + id + '"]');
+          if (img) {
+            img.setAttribute('fetchpriority', 'high');
+            img.src = './assets/hero/' + id + '.webp';
+            img.classList.add('显现');
+          }
+        })();
+      </script>
+    </div>
     <div class="校选页">
       <header class="校选顶栏">
         <div class="校选品牌">
@@ -30,27 +52,28 @@
             <rect x="2" y="2" width="24" height="24" rx="2" fill="none" stroke="currentColor" stroke-width="1.5"/>
             <path d="M7 11.5 L14 7 L21 11.5 M8.5 11.5 V20 M19.5 11.5 V20 M6 20 H22 M14 11.5 V20" fill="none" stroke="currentColor" stroke-width="1.35" stroke-linecap="square"/>
           </svg>
-          <div class="校选品牌文字">
-            <strong>扬州大学三维图志</strong>
-            <span>YANGZHOU UNIVERSITY · 3D CAMPUS ATLAS</span>
-          </div>
+          <strong>扬州大学</strong>
         </div>
-        <div class="校选顶栏右">
-          <span id="校选实景标" class="校选实景标">正在铺展三维实景…</span>
-        </div>
+        <span id="校选校园卡标" class="校选校园卡标">校园卡 Lv.1 · 60 积分</span>
       </header>
 
-      <div class="校选焦点" aria-live="polite">
-        <div class="校选焦点眉行">
-          <span id="校选焦点序号" class="校选焦点序号">壹</span>
-          <span id="校选焦点图号" class="校选等宽">YZU-01</span>
-          <span id="校选焦点副题" class="校选焦点副题"></span>
-        </div>
-        <h1 id="校选焦点名" class="校选焦点名">瘦西湖校区</h1>
-        <p id="校选焦点注记" class="校选焦点注记"></p>
-        <div class="校选焦点底行">
-          <button id="校选进入主钮" class="校选进入主钮" type="button">进入漫游 →</button>
+      <div class="校选主区">
+        <div class="校选焦点" aria-live="polite">
+          <div id="校选焦点副题" class="校选焦点副题">文理师范 · 推窗见景</div>
+          <h1 id="校选焦点名" class="校选焦点名">瘦西湖校区</h1>
+          <p id="校选焦点注记" class="校选焦点注记"></p>
           <div id="校选焦点指标" class="校选焦点指标"></div>
+          <div class="校选操作行">
+            <button id="校选进入主钮" class="校选进入主钮" type="button">进入广场漫步 →</button>
+            <span class="校选分隔线" aria-hidden="true"></span>
+            <div class="校选速玩组" role="group" aria-label="直达核心玩法">
+              <button class="校选速玩钮" type="button" data-quick-mode="delivery" title="骑电瓶车 90 秒连单派送，连击叠分赚校园积分" data-quick-desc="骑电瓶车 90 秒连单派送，连击叠分赚取校园积分">扬大急送</button>
+              <button class="校选速玩钮" type="button" data-quick-mode="rescue" title="在台风、暴雪等极端灾害中救人护猫并撤离至避难所" data-quick-desc="直面台风/暴雪等极端灾害，营救师生校猫撤离至避难广场">灾害救援</button>
+              <button class="校选速玩钮" type="button" data-quick-mode="fps" title="午夜第一人称校园尸潮防守，三选一战术强化闯关" data-quick-desc="午夜第一人称校园尸潮防守，空投三选一强化闯关">午夜防守</button>
+              <button class="校选速玩钮" type="button" data-quick-mode="raid" title="凌晨第一人称潜行搜刮高价值物资，限时携物撤离变现" data-quick-desc="凌晨潜行搜刮高价值物资，限时携物撤离兑换军械学分">凌晨搜打撤</button>
+            </div>
+          </div>
+          <div id="校选速玩提示" class="校选速玩提示" aria-live="polite"></div>
         </div>
       </div>
 
@@ -87,11 +110,13 @@
 
   <!-- 左侧收起态悬浮品牌与校区胶囊（释放 90%+ 首屏观景视野） -->
   <div id="悬浮品牌条" class="悬浮品牌条 纸质面板" aria-label="快捷校区与导览">
-    <svg class="校徽印章 小印章" viewBox="0 0 28 28" aria-hidden="true">
-      <rect x="2" y="2" width="24" height="24" rx="2" fill="none" stroke="currentColor" stroke-width="1.5"/>
-      <path d="M7 11.5 L14 7 L21 11.5 M8.5 11.5 V20 M19.5 11.5 V20 M6 20 H22 M14 11.5 V20" fill="none" stroke="currentColor" stroke-width="1.35" stroke-linecap="square"/>
-    </svg>
-    <span class="悬浮校名">扬州大学</span>
+    <button id="悬浮回首页" class="品牌回首页钮" type="button" title="返回六校区总览首页">
+      <svg class="校徽印章 小印章" viewBox="0 0 28 28" aria-hidden="true">
+        <rect x="2" y="2" width="24" height="24" rx="2" fill="none" stroke="currentColor" stroke-width="1.5"/>
+        <path d="M7 11.5 L14 7 L21 11.5 M8.5 11.5 V20 M19.5 11.5 V20 M6 20 H22 M14 11.5 V20" fill="none" stroke="currentColor" stroke-width="1.35" stroke-linecap="square"/>
+      </svg>
+      <span class="悬浮校名">扬州大学</span>
+    </button>
     <select id="悬浮校区切换" class="校区切换 悬浮校区" aria-label="快捷切换校区"></select>
     <button id="悬浮展开导览" class="悬浮导览钮" type="button">名录</button>
   </div>
@@ -100,16 +125,13 @@
   <!-- 左侧一体化停靠导览栏 -->
   <aside id="导航抽屉" class="导航抽屉 纸质面板" aria-label="校园建筑导览">
     <header class="品牌顶栏">
-      <div class="品牌左组">
+      <button id="抽屉回首页" class="品牌左组 品牌回首页钮 抽屉品牌钮" type="button" title="返回六校区总览首页">
         <svg class="校徽印章" viewBox="0 0 28 28" aria-hidden="true">
           <rect x="2" y="2" width="24" height="24" rx="2" fill="none" stroke="currentColor" stroke-width="1.5"/>
           <path d="M7 11.5 L14 7 L21 11.5 M8.5 11.5 V20 M19.5 11.5 V20 M6 20 H22 M14 11.5 V20" fill="none" stroke="currentColor" stroke-width="1.35" stroke-linecap="square"/>
         </svg>
-        <div class="品牌文字组">
-          <h1 id="主标题">扬州大学</h1>
-          <span class="品牌副题">3D CAMPUS ATLAS</span>
-        </div>
-      </div>
+        <h1 id="主标题">扬州大学</h1>
+      </button>
       <div class="品牌右组">
         <select id="校区切换" class="校区切换" aria-label="切换校区"></select>
         <button id="切换导航" class="关闭小钮 抽屉收起钮" type="button" aria-label="收起导览" title="收起导览">×</button>
@@ -132,37 +154,64 @@
 
   <!-- 右上统一极简工具条 -->
   <nav class="工具栏 纸质面板" aria-label="快捷工具">
-    <button id="打开手账" class="工具段" type="button">手账</button>
+    <button id="打开玩法中心" class="工具段 玩法主钮" type="button" title="打开玩法总览、31门学院挑战与校园卡改装 [P]">玩法 <em id="顶部积分角标" class="顶部积分角标">60分</em></button>
+    <button id="打开手账" class="工具段" type="button" title="查看本校微委托与漫游排行榜">手账</button>
+    <button id="打开极端演示" class="工具段" type="button" title="极端天气演练与 8 项灾害应急救援">灾害</button>
     <button id="拍摄明信片" class="工具段" type="button" title="生成当前校区风光明信片">拍照</button>
-    <button id="纯粹观景" class="工具段" type="button" title="隐藏全部界面纯粹欣赏校园风光 [H]">观景</button>
-    <button id="打开极端演示" class="工具段" type="button" title="极端天气与罕见灾害校园演练演示">极端演示</button>
-    <button id="更多菜单钮" class="工具段 更多触发钮" type="button" aria-expanded="false" aria-controls="更多菜单">更多 ▾</button>
+    <button id="更多菜单钮" class="工具段 更多触发钮" type="button" aria-expanded="false" aria-controls="更多菜单">设置 ▾</button>
   </nav>
 
   <!-- 右上“更多”毛玻璃下拉设置面板（收纳画面开关、参考底图与补给状态） -->
-  <aside id="更多菜单" class="更多菜单 纸质面板" aria-label="画面设置与工具" hidden>
+  <aside id="更多菜单" class="更多菜单 纸质面板" aria-label="画面设置与随身补给" hidden>
     <div class="更多分组">
-      <div class="更多分标题">画面与氛围</div>
+      <div class="更多分标题">画面与视图</div>
       <div class="更多网格">
         <button id="切换画质" class="更多项" type="button" title="切换渲染画质（高 / 中 / 低）">画质 高</button>
         <button id="切换音效" class="更多项" type="button" title="开关校园微风鸟鸣/雨夜环境音效">环境音效</button>
         <button id="切换铭牌" class="更多项 激活" type="button" title="显示或隐藏 3D 地标铭牌">地标铭牌</button>
         <button id="巡航模式" class="更多项" type="button" title="开启平缓自动环绕航拍巡航">自动巡航</button>
+        <button id="纯粹观景" class="更多项" type="button" title="隐藏全部界面纯粹欣赏校园风光 [H]">纯粹观景</button>
+        <button id="打开操作指南" class="更多项" type="button" title="查看漫步、鸟瞰、骑车与战斗键位速查">操作指南</button>
         <button id="打开底图" class="更多项" type="button" title="对照官方 2.5D 仿真底图">参考底图</button>
-        <button id="快捷骑车" class="更多项" type="button" title="切换人视并骑上附近扬州特色电瓶车 [F]">骑电瓶车</button>
-        <button id="快捷竞速" class="更多项" type="button" title="开启环湖/环校检查点计时竞速 [G]">环校竞速</button>
       </div>
     </div>
     <div class="更多分组 更多补给组">
-      <div class="更多分标题">校园补给</div>
+      <div class="更多分标题">随身补给</div>
       <div class="更多补给行">
         <span id="猫粮计数" class="更多补给项 静态统计" title="与校园路人互动获赠猫粮，用于投喂校园小猫">猫粮 <strong>3</strong> 份</span>
-        <button id="使用酸奶" class="更多补给项 酸奶按钮" type="button" title="饮用扬大酸奶获得疾跑加速 [Q]，或送给校园动物">酸奶 <strong>2</strong></button>
+        <button id="使用酸奶" class="更多补给项 酸奶按钮" type="button" title="饮用扬大酸奶获得疾跑加速 [Q]，或送给校园动物">酸奶 <strong>2</strong> 瓶</button>
       </div>
     </div>
   </aside>
 
   <div id="全局提示" class="全局提示 纸质面板" hidden></div>
+  <div id="救援受击幕" class="救援受击幕" aria-hidden="true"></div>
+  <section id="急送状态条" class="活动状态条 急送状态条 纸质面板" aria-label="扬大急送实时状态" hidden>
+    <div class="活动状态顶行">
+      <span class="活动状态徽 青">扬大急送</span>
+      <strong id="急送目标" class="活动状态主标">正在派单…</strong>
+      <span id="急送距离" class="活动状态距">0m</span>
+      <button id="结束急送" class="演练小钮 退出" type="button">收车结算</button>
+    </div>
+    <div class="活动状态指标行">
+      <span>剩余 <b id="急送倒计时">90s</b></span>
+      <span>已送 <b id="急送单数">0 单</b></span>
+      <span>连击 <b id="急送连击">×1.0</b></span>
+      <span>得分 <b id="急送积分">0</b></span>
+    </div>
+  </section>
+  <section id="救援状态条" class="活动状态条 救援状态条 纸质面板" aria-label="灾害应急救援状态" hidden>
+    <div class="活动状态顶行">
+      <span id="救援灾害名" class="活动状态徽 橙">灾害救援</span>
+      <strong id="救援目标文" class="活动状态主标">前往亮橙光柱位置…</strong>
+      <button id="退出救援" class="演练小钮 退出" type="button">退出</button>
+    </div>
+    <div class="活动状态指标行">
+      <span>剩余 <b id="救援倒计时">80s</b></span>
+      <span>已救 <b id="救援人数">0 / 5</b></span>
+      <span class="救援体力块">体力 <i class="救援体力轨"><em id="救援体力条" style="width:100%"></em></i> <b id="救援体力字">100/100</b></span>
+    </div>
+  </section>
   <div id="学院增益栏" class="学院增益栏 纸质面板" aria-live="polite" hidden></div>
   <section id="极端演练状态条" class="极端演练状态条 纸质面板" aria-label="极端气候演练实时状态" hidden>
     <div class="演练状态顶行">
@@ -236,6 +285,104 @@
     <div id="手账内容" class="手账内容"></div>
   </aside>
 
+  <!-- 右侧校园玩法总览与校园卡抽屉（沿用探索手账纸质编辑风） -->
+  <aside id="玩法中心面板" class="浮层面板 玩法中心面板 纸质面板" aria-label="玩法总览与校园卡" hidden>
+    <div class="面板标题">
+      <strong>玩法总览 <span id="玩法面板角标" class="计数角标">Lv.1 · 60分</span></strong>
+      <button id="关闭玩法中心" class="关闭小钮" type="button" aria-label="关闭玩法总览">×</button>
+    </div>
+    <div id="玩法中心页签" class="手账页签 玩法中心页签">
+      <button type="button" data-tab="today" class="激活">速玩</button>
+      <button type="button" data-tab="colleges">学院</button>
+      <button type="button" data-tab="garage">改装</button>
+      <button type="button" data-tab="life">校宠</button>
+    </div>
+    <div id="玩法中心内容" class="玩法中心内容"></div>
+  </aside>
+
+  <!-- 扬大急送 / 灾害应急救援 结算弹窗 -->
+  <div id="活动结算遮罩" class="小游戏遮罩" hidden>
+    <div class="活动结算盒 纸质面板" role="dialog" aria-modal="true" aria-labelledby="活动结算标题">
+      <div class="详情眉题行">
+        <span id="活动结算徽标" class="详情分类">结算</span>
+        <button id="活动结算关闭" class="关闭小钮" type="button" aria-label="关闭结算">×</button>
+      </div>
+      <h2 id="活动结算标题" class="活动结算标题">挑战完成</h2>
+      <div id="活动结算统计" class="活动结算统计"></div>
+      <div class="详情动作">
+        <button id="活动再来一局" class="主按钮" type="button">再来一局</button>
+        <button id="活动去改装" class="次按钮" type="button">去改装升级</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- 急送 / 灾害救援 / 午夜防守 开局轻简报卡（2 秒自动开表或点击立即开始） -->
+  <div id="玩法简报遮罩" class="小游戏遮罩" hidden>
+    <div id="玩法简报盒" class="玩法简报盒 纸质面板" role="dialog" aria-modal="true" aria-labelledby="玩法简报标题">
+      <div class="详情眉题行">
+        <span id="玩法简报徽标" class="详情分类">玩法简报</span>
+        <button id="玩法简报关闭" class="关闭小钮" type="button" aria-label="取消并返回漫步">×</button>
+      </div>
+      <h2 id="玩法简报标题" class="玩法简报标题">准备出发</h2>
+      <div id="玩法简报清单" class="玩法简报清单"></div>
+      <div class="玩法简报进度轨" aria-hidden="true"><i id="玩法简报进度条"></i></div>
+      <div class="详情动作 玩法简报动作">
+        <button id="玩法简报开始" class="主按钮" type="button">立即开始</button>
+        <button id="玩法简报取消" class="次按钮" type="button">返回漫步</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- 操作指南速查弹窗（漫步 / 鸟瞰 / 骑车 / 战斗 4 栏速查） -->
+  <div id="操作指南遮罩" class="小游戏遮罩" hidden>
+    <div class="操作指南盒 纸质面板" role="dialog" aria-modal="true" aria-labelledby="操作指南标题">
+      <div class="详情眉题行">
+        <span class="详情分类">键位与操控速查</span>
+        <button id="关闭操作指南" class="关闭小钮" type="button" aria-label="关闭操作指南">×</button>
+      </div>
+      <h2 id="操作指南标题" class="操作指南标题">校园漫游操作指南</h2>
+      <div class="操作指南网格">
+        <section class="操作指南栏">
+          <h3>人视漫步</h3>
+          <dl>
+            <div><dt>WASD / 方向键</dt><dd>步行移动（Shift 疾跑）</dd></div>
+            <div><dt>左键按住拖拽</dt><dd>环顾四周转动视角</dd></div>
+            <div><dt>E / F</dt><dd>对话喂猫互动 / 骑电瓶车</dd></div>
+            <div><dt>Q</dt><dd>饮用扬大酸奶提速</dd></div>
+          </dl>
+        </section>
+        <section class="操作指南栏">
+          <h3>高空鸟瞰</h3>
+          <dl>
+            <div><dt>左键拖拽</dt><dd>水平平移地图视野</dd></div>
+            <div><dt>右键拖拽</dt><dd>环绕旋转（或 Shift+左键）</dd></div>
+            <div><dt>滚轮</dt><dd>缩放远近景深</dd></div>
+            <div><dt>单击地物</dt><dd>查看建筑简介与学院互动</dd></div>
+          </dl>
+        </section>
+        <section class="操作指南栏">
+          <h3>电瓶车骑行</h3>
+          <dl>
+            <div><dt>W·S / A·D</dt><dd>加速刹车与左右转向</dd></div>
+            <div><dt>Shift / Space</dt><dd>涡轮冲刺 / 甩尾漂移</dd></div>
+            <div><dt>F / G</dt><dd>上下车 / 环校计时竞速</dd></div>
+            <div><dt>E / L / R</dt><dd>喇叭 / 车灯 / 校园电台</dd></div>
+          </dl>
+        </section>
+        <section class="操作指南栏">
+          <h3>午夜 / 凌晨战斗</h3>
+          <dl>
+            <div><dt>左键 / 右键·G</dt><dd>开火射击 / 投掷震爆弹</dd></div>
+            <div><dt>1·2·3 / 滚轮</dt><dd>切换步枪、霰弹与撬棍</dd></div>
+            <div><dt>R / B</dt><dd>换弹 / 战备背包（凌晨）</dd></div>
+            <div><dt>ESC</dt><dd>暂停战斗并解锁鼠标</dd></div>
+          </dl>
+        </section>
+      </div>
+      <div class="操作指南页脚">通用快捷键：<kbd>P</kbd> 玩法总览 · <kbd>J</kbd> 扬大急送 · <kbd>H</kbd> 纯粹观景 · <kbd>ESC</kbd> 关闭弹窗</div>
+    </div>
+  </div>
+
   <!-- 右侧参考底图对照弹窗 -->
   <aside id="底图弹窗" class="浮层面板 底图面板 纸质面板" hidden>
     <div class="面板标题">
@@ -263,11 +410,11 @@
     </div>
   </aside>
 
-  <!-- 右侧极端气候与灾害演练演示面板 -->
-  <aside id="极端演示面板" class="浮层面板 极端演示面板 纸质面板" aria-label="极端气候与灾害演练演示" hidden>
+  <!-- 右侧极端气候与灾害救援统一面板 -->
+  <aside id="极端演示面板" class="浮层面板 极端演示面板 纸质面板" aria-label="极端气候演练与灾害应急救援" hidden>
     <div class="面板标题">
-      <strong>极端气候与灾害演练 <span class="计数角标">8 项</span></strong>
-      <button id="关闭极端演示" class="关闭小钮" type="button" aria-label="关闭极端演练面板">×</button>
+      <strong>极端气候与灾害救援 <span class="计数角标">8 项</span></strong>
+      <button id="关闭极端演示" class="关闭小钮" type="button" aria-label="关闭灾害面板">×</button>
     </div>
     <div id="极端演示内容" class="极端演示内容"></div>
     <div class="极端演示底栏">
@@ -312,53 +459,87 @@
     </div>
   </div>
 
-  <!-- 底部紧凑控制坞 -->
-  <section class="底部控制坞 纸质面板" aria-label="漫游模式与光影控制">
-    <div class="分段按钮组" role="group" aria-label="漫游模式">
-      <button id="鸟瞰模式" type="button" class="激活">鸟瞰漫游</button>
-      <button id="漫步模式" type="button">人视漫步</button>
+  <!-- 底部紧凑控制坞（漫步/鸟瞰 + 天时摘要弹层） -->
+  <aside id="天时弹层" class="天时弹层 纸质面板" aria-label="光照时段、四季与天气" hidden>
+    <div class="天时弹层头">
+      <span>天时与氛围</span>
+      <button id="关闭天时弹层" class="关闭小钮" type="button" aria-label="关闭天时设置">×</button>
     </div>
-    <div id="光照切换" class="分段按钮组 氛围组合" role="group" aria-label="光照与四季">
-      <select id="光照时段选择" class="机位下拉 氛围下拉" aria-label="光照时段">
-        <option value="auto" selected>自动</option>
-        <option value="afternoon">暖阳</option>
-        <option value="morning">晨光</option>
-        <option value="dusk">霞光</option>
+    <label class="天时行">
+      <span>时段</span>
+      <select id="光照时段选择" class="天时下拉 氛围下拉" aria-label="光照时段">
+        <option value="auto" selected>自动·实时</option>
+        <option value="predawn">拂晓 · 04:45</option>
+        <option value="sunrise">日出 · 06:15</option>
+        <option value="morning">晨光 · 09:00</option>
+        <option value="noon">正午 · 12:30</option>
+        <option value="afternoon">暖阳 · 15:30</option>
+        <option value="dusk">霞光 · 18:00</option>
+        <option value="night">夜色 · 20:30</option>
+        <option value="midnight">深夜 · 00:30</option>
+        <option value="custom" hidden>自选时刻</option>
       </select>
-      <select id="季节选择" class="机位下拉 季节下拉" aria-label="四季模式">
+    </label>
+    <div class="天时行 天时滑轨行">
+      <span>时刻</span>
+      <div class="时刻滑条组">
+        <input id="时刻滑条" class="天时滑条" type="range" min="0" max="23.75" step="0.25" value="15.5" aria-label="24小时连续时刻">
+        <span id="时刻读数" class="时刻读数 等宽数字">15:30</span>
+      </div>
+    </div>
+    <label class="天时行">
+      <span>季节</span>
+      <select id="季节选择" class="天时下拉 季节下拉" aria-label="四季模式">
         <option value="auto" selected>自动</option>
         <option value="spring">春季</option>
         <option value="summer">夏季</option>
         <option value="autumn">秋季</option>
         <option value="winter">冬季</option>
       </select>
-      <select id="天气选择" class="机位下拉 天气下拉" aria-label="天气模式">
+    </label>
+    <label class="天时行">
+      <span>天气</span>
+      <select id="天气选择" class="天时下拉 天气下拉" aria-label="天气模式">
         <option value="live" selected>自动·实时</option>
         <option value="clear">晴朗</option>
         <option value="overcast">阴天</option>
-        <option value="snow">降雪</option>
-        <option value="rain">细雨</option>
         <option value="fog">薄雾</option>
+        <option value="rain">细雨</option>
+        <option value="snow_light">小雪</option>
+        <option value="snow_moderate">中雪</option>
+        <option value="snow_heavy">大雪</option>
       </select>
-      <button id="末日模式" type="button" class="时段按钮" title="午夜">午夜</button>
-      <button id="凌晨模式" type="button" class="时段按钮" title="凌晨搜打撤">凌晨</button>
+    </label>
+  </aside>
+
+  <section class="底部控制坞 纸质面板" aria-label="漫游模式与天时控制">
+    <div class="分段按钮组" role="group" aria-label="漫游模式">
+      <button id="漫步模式" type="button">漫步</button>
+      <button id="鸟瞰模式" type="button" class="激活">鸟瞰</button>
+    </div>
+    <div id="光照切换" class="天时触发盒">
+      <button id="天时切换钮" class="天时切换钮" type="button" aria-expanded="false" aria-controls="天时弹层" title="切换光照时段、四季与天气">
+        <span class="天时前标">天时</span>
+        <span id="天时摘要" class="天时摘要">暖阳 · 晴</span>
+        <svg class="天时箭头" width="10" height="6" viewBox="0 0 10 6" aria-hidden="true"><path d="M1.5 4.5 L5 1.5 L8.5 4.5" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></svg>
+      </button>
     </div>
   </section>
 
-  <!-- 右下罗盘与回全景 -->
-  <nav id="右下控制区" class="右下控制区 纸质面板" aria-label="缩放与罗盘">
+  <!-- 右下罗盘与复位全景 -->
+  <nav id="右下控制区" class="右下控制区 纸质面板" aria-label="罗盘与视角复位">
     <div class="罗盘盒" title="指北罗盘">
       <span class="北标">N</span>
       <div id="罗盘指针" class="罗盘指针"></div>
     </div>
-    <button id="回到全景" class="回全景钮" type="button">回到全景</button>
+    <button id="回到全景" class="回全景钮" type="button">复位全景</button>
   </nav>
 
   <!-- 午夜战术线框 FPS HUD -->
   <div id="FPS界面" class="FPS界面" hidden>
     <div id="受击红幕" class="受击红幕"></div>
     <div id="FPS飘字层" class="FPS飘字层" aria-hidden="true"></div>
-    <div class="FPS退出提示 战术面板">ESC 解锁 · 底部切回漫游</div>
+    <button id="FPS暂停触发钮" class="FPS退出提示 战术面板" type="button" title="暂停战斗并解锁鼠标 [ESC]">ESC 暂停 · 解锁</button>
 
     <div class="FPS战况栏 战术面板">
       <span>档位 <strong id="FPS波次">第 1 档</strong></span>
@@ -455,6 +636,19 @@
         <h2>获取空投补给 · 三选一战术强化</h2>
         <p>选择一项强化后立即恢复状态并继续战斗（支持点击或按 1 / 2 / 3）</p>
         <div id="FPS强化选项" class="强化选项表"></div>
+      </div>
+    </div>
+
+    <div id="FPS暂停遮罩" class="FPS暂停遮罩" hidden>
+      <div class="FPS暂停条 战术面板" role="dialog" aria-modal="true" aria-label="战斗已暂停">
+        <div class="FPS暂停文">
+          <strong>战斗已暂停</strong>
+          <span id="FPS暂停副题">鼠标已解锁 · 点击继续锁定准星，或返回校园漫步</span>
+        </div>
+        <div class="FPS暂停钮组">
+          <button id="FPS继续战斗" type="button" class="互动主钮">继续战斗</button>
+          <button id="FPS暂停退出" type="button">退出返回漫步</button>
+        </div>
       </div>
     </div>
 

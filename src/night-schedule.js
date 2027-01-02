@@ -7,8 +7,8 @@ export const NIGHT_PHASES = [
   { key: 'evening', from: 17 * 60, to: 22 * 60, label: '华灯初上', ratio: 1, dormRatio: 1, facadeRatio: 1, windowRatio: 1, pointRatio: 1 },
   { key: 'late', from: 22 * 60, to: 23 * 60, label: '22:00 夜间减灯', ratio: 0.82, dormRatio: 0.82, facadeRatio: 0.88, windowRatio: 0.8, pointRatio: 0.85 },
   { key: 'dormOff', from: 23 * 60, to: 24 * 60, label: '23:00 宿舍熄灯', ratio: 0.60, dormRatio: 0.38, facadeRatio: 0.66, windowRatio: 0.32, pointRatio: 0.65 },
-  { key: 'midnight', from: 0, to: 2 * 60, label: '00:00 深夜模式', ratio: 0.40, dormRatio: 0.16, facadeRatio: 0.44, windowRatio: 0.14, pointRatio: 0.50 },
-  { key: 'deep', from: 2 * 60, to: 5 * 60, label: '02:00 凌晨值守', ratio: 0.22, dormRatio: 0.05, facadeRatio: 0.28, windowRatio: 0.03, pointRatio: 0.35 },
+  { key: 'midnight', from: 0, to: 2 * 60, label: '00:00 深夜模式', ratio: 0.40, dormRatio: 0.12, facadeRatio: 0.18, windowRatio: 0.12, pointRatio: 0.42 },
+  { key: 'deep', from: 2 * 60, to: 5 * 60, label: '02:00 凌晨值守', ratio: 0.22, dormRatio: 0.04, facadeRatio: 0.10, windowRatio: 0.03, pointRatio: 0.28 },
 ];
 
 export function getNightSchedule(date = new Date()) {

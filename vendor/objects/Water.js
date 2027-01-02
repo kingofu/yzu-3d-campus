@@ -82,8 +82,10 @@ class Water extends Mesh {
 		const q = new Vector4();
 
 		const textureMatrix = new Matrix4();
+		const camForward = new Vector3();
 		const lastCamPos = new Vector3( 1e9, 1e9, 1e9 );
-		const lastLookDir = new Vector3( 0, 0, 0 );
+		const lastForward = new Vector3( 0, 0, 0 );
+		let lastProjSig = '';
 
 		const mirrorCamera = new PerspectiveCamera();
 
@@ -239,9 +241,11 @@ class Water extends Mesh {
 
 		scope.material = material;
 
-		// 可选倒影降频（本地补丁，升级 Three.js 时须保留）：userData.reflectionInterval = 2 时仅在隔帧重绘倒影目标，其余帧沿用上一帧纹理
-		// （纹理矩阵仍每帧按当前相机更新，保证投影片坐标正确；首次显示/切换时立即重绘）
+		// 倒影更新策略（本地补丁，升级 Three.js 时须保留）：
+		// 相机位置、朝向或投影发生任何变化时立即逐帧重绘，杜绝转向/漫游时倒影滞后跳帧；
+		// 仅在相机完全静止时按 stationaryReflectionInterval 复用缓存，兼顾静止帧性能。
 		scope.userData.reflectionInterval = 1;
+		scope.userData.stationaryReflectionInterval = 12;
 		scope.userData._reflectionCounter = 0;
 		scope.userData._reflectionEverDone = false;
 
@@ -266,9 +270,8 @@ class Water extends Mesh {
 
 			rotationMatrix.extractRotation( camera.matrixWorld );
 
-			lookAtPosition.set( 0, 0, - 1 );
-			lookAtPosition.applyMatrix4( rotationMatrix );
-			lookAtPosition.add( cameraWorldPosition );
+			camForward.set( 0, 0, - 1 ).applyMatrix4( rotationMatrix );
+			lookAtPosition.copy( camForward ).add( cameraWorldPosition );
 
 			target.subVectors( mirrorWorldPosition, lookAtPosition );
 			target.reflect( normal ).negate();
@@ -320,18 +323,18 @@ class Water extends Mesh {
 
 			eye.setFromMatrixPosition( camera.matrixWorld );
 
-			// 倒影智能降频：切视角大位移立即重绘；相机移动时按 reflectionInterval 刷新；静止时 24 帧刷一次（避免逐帧打断主画布 MSAA）
-			const reflectionInterval = Math.max( 1, scope.userData.reflectionInterval | 0 );
-			if ( reflectionInterval > 1 && scope.userData._reflectionEverDone ) {
+			// 倒影零延迟更新：只要相机位置、朝向或投影矩阵有任意细微变化即当帧重绘，完全消除转视角迟钝感；
+			// 仅当相机完全静止时才按 stationaryReflectionInterval（默认 12 帧）复用反射纹理（此时纹理矩阵与缓存完全一致）
+			const stationaryInterval = Math.max( 1, ( scope.userData.stationaryReflectionInterval ?? 12 ) | 0 );
+			const projSig = `${camera.projectionMatrix.elements[ 0 ].toFixed( 4 )},${camera.projectionMatrix.elements[ 5 ].toFixed( 4 )}`;
+			if ( scope.userData._reflectionEverDone && stationaryInterval > 1 ) {
 				const movedSq = cameraWorldPosition.distanceToSquared( lastCamPos );
-				const dirDeltaSq = lookAtPosition.distanceToSquared( lastLookDir );
-				const jumped = movedSq > 4.0;
-				if ( !jumped ) {
-					const moving = movedSq > 0.04 || dirDeltaSq > 0.0004;
-					const effInterval = moving ? reflectionInterval : Math.max( reflectionInterval, 24 );
+				const fwdDeltaSq = camForward.distanceToSquared( lastForward );
+				const cameraChanged = movedSq > 1e-6 || fwdDeltaSq > 1e-7 || projSig !== lastProjSig;
+				if ( !cameraChanged ) {
 					scope.userData._reflectionCounter += 1;
-					const phase = ( scope.userData._reflectionPhase | 0 ) % effInterval;
-					if ( ( scope.userData._reflectionCounter + phase ) % effInterval !== 0 ) return;
+					const phase = ( scope.userData._reflectionPhase | 0 ) % stationaryInterval;
+					if ( ( scope.userData._reflectionCounter + phase ) % stationaryInterval !== 0 ) return;
 				} else {
 					scope.userData._reflectionCounter = 0;
 				}
@@ -339,7 +342,8 @@ class Water extends Mesh {
 				scope.userData._reflectionCounter = 0;
 			}
 			lastCamPos.copy( cameraWorldPosition );
-			lastLookDir.copy( lookAtPosition );
+			lastForward.copy( camForward );
+			lastProjSig = projSig;
 			scope.userData._reflectionEverDone = true;
 
 			// Render

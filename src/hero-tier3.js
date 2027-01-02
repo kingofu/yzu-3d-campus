@@ -88,13 +88,12 @@ function addRibbonEdgeDetail(pierGeos, slabGeos, spandrelGeos, winGeos, x1, z1, 
   winMat5FGeos = null,
   startFloor = 0,
   plinthH = 0.95,
+  pierBetweenWindowsOnly = false,
 } = {}) {
   const dx = x2 - x1;
   const dz = z2 - z1;
   const len = Math.hypot(dx, dz);
   if (len < 2.0) return;
-  const rotY = Math.atan2(dz, dx); // 局部 +X 沿边段
-  // 局部 +Z = (-sin(rotY), cos(rotY))，若需要翻转则用 outwardSign
   const nx = -(dz / len) * outwardSign;
   const nz = (dx / len) * outwardSign;
   const tx = dx / len;
@@ -112,32 +111,50 @@ function addRibbonEdgeDetail(pierGeos, slabGeos, spandrelGeos, winGeos, x1, z1, 
     pushBox(slabGeos, len + 0.28, slabH, slabProj + 0.18, wx, sy - slabH * 0.5 + 0.04, wz, 0, faceAngle);
   }
 
-  // 竖向柱墩（从勒脚顶贯通至檐下）
+  // 竖向柱墩（默认通高贯通；pierBetweenWindowsOnly 时仅落于各层窗带之间，保持乳白水平窗裙连续不断裂）
   const bayCount = Math.max(2, Math.round(len / bayW));
-  for (let i = 0; i <= bayCount; i += 1) {
-    const u = -len * 0.5 + (i / bayCount) * len;
-    const [wx, wz] = localToWorld(u, pierD * 0.35);
-    const totalH = floors * floorH;
-    pushBox(pierGeos, pierW, totalH, pierD, wx, totalH * 0.5, wz, 0, faceAngle);
+  if (pierBetweenWindowsOnly) {
+    for (let f = 0; f < floors; f += 1) {
+      const wyBase = f === 0 ? plinthH : f * floorH + spandrelH + 0.02;
+      const wyTop = (f + 1) * floorH - slabH * 0.5;
+      const pH = Math.max(0.8, wyTop - wyBase);
+      for (let i = 0; i <= bayCount; i += 1) {
+        const u = -len * 0.5 + (i / bayCount) * len;
+        const [wx, wz] = localToWorld(u, pierD * 0.45);
+        pushBox(pierGeos, pierW, pH, pierD, wx, wyBase + pH * 0.5, wz, 0, faceAngle);
+      }
+    }
+  } else {
+    for (let i = 0; i <= bayCount; i += 1) {
+      const u = -len * 0.5 + (i / bayCount) * len;
+      const [wx, wz] = localToWorld(u, pierD * 0.35);
+      const totalH = floors * floorH;
+      pushBox(pierGeos, pierW, totalH, pierD, wx, totalH * 0.5, wz, 0, faceAngle);
+    }
   }
 
-  // 2F–5F 白色平滑窗下墙裙（1F 直接落在深灰水刷石勒脚上）
+  // 2F–顶层白色平滑窗下墙裙（1F 直接落在深灰水刷石勒脚上）
+  const spandrelD = pierBetweenWindowsOnly ? 0.22 : 0.16;
+  const spandrelOff = pierBetweenWindowsOnly ? 0.15 : 0.14;
   for (let f = Math.max(1, startFloor); f < floors; f += 1) {
     const sy = f * floorH;
-    const [wx, wz] = localToWorld(0, 0.14);
-    pushBox(spandrelGeos, len - 0.16, spandrelH, 0.16, wx, sy + spandrelH * 0.5 + 0.02, wz, 0, faceAngle);
+    const [wx, wz] = localToWorld(0, spandrelOff);
+    pushBox(spandrelGeos, len - 0.08, spandrelH, spandrelD, wx, sy + spandrelH * 0.5 + 0.02, wz, 0, faceAngle);
   }
 
   // 分格金属窗带
   const baySpan = len / bayCount;
   for (let f = 0; f < floors; f += 1) {
     const wyBase = f === 0 ? plinthH : f * floorH + spandrelH;
-    const actualWinH = f === 0 ? Math.min(winH + 0.25, floorH - plinthH - 0.22) : winH;
+    const wyTop = (f + 1) * floorH - slabH * 0.5;
+    const actualWinH = pierBetweenWindowsOnly
+      ? Math.max(0.9, wyTop - wyBase)
+      : (f === 0 ? Math.min(winH + 0.25, floorH - plinthH - 0.22) : winH);
     const targetWin = (winMat5FGeos && f === floors - 1) ? winMat5FGeos : winGeos;
     for (let bi = 0; bi < bayCount; bi += 1) {
       const u = -len * 0.5 + (bi + 0.5) * baySpan;
       const [wx, wz] = localToWorld(u, winBaseOffset);
-      pushBox(targetWin, Math.max(1.2, baySpan - pierW - 0.16), actualWinH, 0.12, wx, wyBase + actualWinH * 0.5, wz, 0, faceAngle);
+      pushBox(targetWin, Math.max(1.2, baySpan - pierW - 0.10), actualWinH, 0.12, wx, wyBase + actualWinH * 0.5, wz, 0, faceAngle);
     }
   }
 }
@@ -162,17 +179,21 @@ function outwardSignForEdge(x1, z1, x2, z2, refX, refZ) {
 // 一、瘦西湖校区（3 座）
 // =========================================================================
 
-// 1. 瘦西湖 056商经楼（数学科学学院）—— 严格对照 056商经楼（数学科学院）.jpg、sxxy 官网正立面/中庭多角度实景照及官方 2.5D 底图
-// 构成：主东西向 5F 条楼（灰褐水刷石勒脚/柱墩/挑眉板 + 乳白窗下墙裙 + 1F–4F 银灰窗/5F 深灰窗）
-//       + 西南突出 5F 入口翼楼（白石 4 柱 3 跨内凹玻璃门厅 + 3 级宽石阶 + 2F–5F 连续外挑阳台栏板 + 竖牌“数学科学学院” + “数”“科”“院”绿底金字方匾 + 7 块金色荣誉铜牌）
-//       + 东侧 4F 错层附楼（估算高度 14.0m）
+// 1. 瘦西湖 056商经楼（数学科学学院）—— 严格对照 056商经楼_数学科学学院_正面_01.jpg、17_商经楼_阳台外立面侧影.jpg、中心湖庭院_北侧楼群_航拍_01.jpg、敬文图书馆_屋顶俯视_航拍_01.jpg 与 仰师亭_01.jpg
+// 构成：主东西向 6F 条楼（灰褐水刷石勒脚/挑眉板/窗间柱墩 + 连续乳白水平窗下墙裙 + 白框明窗；北立面与东端附楼无近景实拍，按南立面同模数估算）
+//       + 西立面实景构图：南半段（西南翼西侧）通高 6F 洁白平整无窗实墙 + 底部 1m 水刷石勒脚 + 白色挑檐；北半段（主楼西端至西北白角柱前）通高 6F 宽幅浅蓝灰玻璃幕墙楼梯间（4 竖跨银白楼层横梁与竖梃）
+//       + 西南突出 6F 入口翼楼（白石 4 柱 3 跨内凹玻璃门厅 + 3 级宽石阶 + 2F–6F 冷灰混凝土额缘与东西侧折返栏板外挑阳台 + 竖牌“数学科学学院” + “数”“科”“院”方匾 + 7 块金色荣誉铜牌）
+//       + 屋顶构造：西南翼宽幅白框多窗采光亭配浅银灰四坡顶 + 主楼沿南檐白色镂空混凝土花架廊 + 东北角梯间机房
+//       + 东侧 4F 退台附楼（估算高度 14.4m）
 export function buildShouxiShangjing056(bGroup, ring, obb, mats, darkPortalMat, stoneBump) {
   const H = 21.6; // 实景 6F 现代教学科研楼（每层 3.6m，估算）
   const eastH = 14.4; // 东侧 4F 退台附楼（估算）
   const plinthH = 1.05;
 
-  const whiteWallMat = getCachedSolidMat('#ece8e0', 0.80);
-  const creamSpandrelMat = getCachedSolidMat('#f0ece4', 0.78);
+  const whiteWallMat = getCachedSolidMat('#eeebe4', 0.78);
+  const creamSpandrelMat = getCachedSolidMat('#f2eee6', 0.76);
+  const balconyGrayMat = getCachedSolidMat('#969ba1', 0.78);
+  const curtainFrameMat = getCachedSolidMat('#e4e8ec', 0.40, 0.22);
   const marblePierMat = new THREE.MeshStandardMaterial({
     map: getStoneTexture('#eae6de'),
     bumpMap: stoneBump,
@@ -187,7 +208,7 @@ export function buildShouxiShangjing056(bGroup, ring, obb, mats, darkPortalMat, 
     roughness: 0.88,
   });
   const eyebrowSlabMat = getCachedSolidMat('#8a8176', 0.82);
-  const roofDeckMat = getCachedSnowRoofMat('#d0cec8', 0.86);
+  const roofDeckMat = getCachedSnowRoofMat('#babcb8', 0.88);
   const winBrightMat = new THREE.MeshStandardMaterial({
     map: getReflectiveWindowTexture('#6c8ea4', '#f0f2f4'),
     color: '#dcebf4',
@@ -197,9 +218,16 @@ export function buildShouxiShangjing056(bGroup, ring, obb, mats, darkPortalMat, 
   });
   const acBoxMat = getCachedSolidMat('#eaede8', 0.65, 0.12);
   const spireRoofMat = applyRoofSnow(new THREE.MeshStandardMaterial({
-    map: getCrispTileRoofTexture('#6e7680'), roughness: 0.76,
+    map: getCrispTileRoofTexture('#b8bab6'), roughness: 0.72,
   }), { minUp: 0.42, maxUp: 0.82, strength: 0.94 });
-  const stairGlassMat = getCachedSolidMat('#5a86a0', 0.14, 0.50, 1.85);
+  const stairGlassMat = new THREE.MeshStandardMaterial({
+    color: '#7fa6bd',
+    emissive: '#35566b',
+    emissiveIntensity: 0.16,
+    roughness: 0.10,
+    metalness: 0.54,
+    envMapIntensity: 2.15,
+  });
   const stepMat = getCachedSolidMat('#c4c2bc', 0.76);
   const goldAwardMat = getCachedSolidMat('#d4a644', 0.30, 0.75);
   const sconceMat = new THREE.MeshStandardMaterial({ color: '#f5e2a8', emissive: '#ffcf70', emissiveIntensity: 0.6, roughness: 0.3 });
@@ -212,7 +240,7 @@ export function buildShouxiShangjing056(bGroup, ring, obb, mats, darkPortalMat, 
   const eastAnnex = addUvBox(bGroup, 161.0, -122.5, 3.25, 6.2, 0, eastH, whiteWallMat, roofDeckMat, pebbleBrownMat);
   const highlightMeshes = [mainBody, swWing, eastAnnex];
 
-  // 2) 合批主东西翼 6F 灰褐水刷石勒脚、柱墩、逐层出挑眉板、乳白窗下墙裙及统一明亮白框窗带 + 空调外机
+  // 2) 合批主东西翼 6F 灰褐水刷石勒脚、窗间柱墩、逐层出挑眉板、连续乳白窗下墙裙及白框窗带 + 西立面实墙/幕墙 + 空调外机
   const pierGeos = [];
   const slabGeos = [];
   const spandrelGeos = [];
@@ -220,25 +248,63 @@ export function buildShouxiShangjing056(bGroup, ring, obb, mats, darkPortalMat, 
   const acGeos = [];
   const parapetGeos = [];
   const stairGeos = [];
+  const curtainFrameGeos = [];
 
+  // 四周水刷石勒脚（西立面南段白墙、西北白角柱与西南翼东墙分别贴合对应墙面；北/东侧无近景实拍按南侧高度估算）
   pushBox(pierGeos, 41.9, plinthH, 0.32, 138.8, plinthH * 0.5, -113.28);
   pushBox(pierGeos, 57.6, plinthH, 0.32, 130.8, plinthH * 0.5, -132.92);
-  pushBox(pierGeos, 0.32, plinthH, 19.8, 101.68, plinthH * 0.5, -123.15);
   pushBox(pierGeos, 0.32, plinthH, 19.2, 159.72, plinthH * 0.5, -123.10);
-  pushBox(pierGeos, 16.6, plinthH, 0.32, 109.68, plinthH * 0.5, -113.45);
+  pushBox(pierGeos, 0.22, plinthH, 7.6, 117.98, plinthH * 0.5, -109.6);
+  pushBox(pierGeos, 0.22, plinthH, 12.65, 101.36, plinthH * 0.5, -111.875);
+  pushBox(pierGeos, 0.22, plinthH, 2.70, 101.40, plinthH * 0.5, -131.65);
+  pushBox(pierGeos, 0.24, 0.45, 12.15, 101.60, 0.225, -124.275);
 
+  // 南主翼（实拍验证：连续不断裂乳白窗裙 + 仅落于窗间的灰褐柱墩 + 挑眉板）
   addRibbonEdgeDetail(pierGeos, slabGeos, spandrelGeos, winGeos, 118.2, -113.3, 159.6, -113.2, {
-    floors: 6, floorH: 3.6, bayW: 4.1, outwardSign: 1, plinthH,
+    floors: 6, floorH: 3.6, bayW: 4.1, pierW: 0.56, pierD: 0.28, slabH: 0.30, spandrelH: 1.08,
+    outwardSign: 1, plinthH, pierBetweenWindowsOnly: true,
   });
+  // 北立面（无实景近照，按南立面同模数估算）
   addRibbonEdgeDetail(pierGeos, slabGeos, spandrelGeos, winGeos, 159.4, -132.9, 102.0, -133.0, {
-    floors: 6, floorH: 3.6, bayW: 4.1, outwardSign: 1, plinthH,
+    floors: 6, floorH: 3.6, bayW: 4.1, pierW: 0.56, pierD: 0.28, slabH: 0.30, spandrelH: 1.08,
+    outwardSign: 1, plinthH, pierBetweenWindowsOnly: true,
   });
-  addRibbonEdgeDetail(pierGeos, slabGeos, spandrelGeos, winGeos, 101.7, -132.8, 101.65, -113.5, {
-    floors: 6, floorH: 3.6, bayW: 3.9, outwardSign: 1, plinthH,
-  });
+  // 东侧 4F 退台附楼（无近景实拍，按 4F 估算）
   addRibbonEdgeDetail(slabGeos, slabGeos, spandrelGeos, winGeos, 162.6, -125.2, 162.6, -119.6, {
-    floors: 4, floorH: 3.6, bayW: 2.8, pierW: 0.25, slabProj: 0.25, outwardSign: -1, plinthH: 0.9,
+    floors: 4, floorH: 3.6, bayW: 2.8, pierW: 0.28, pierD: 0.24, slabProj: 0.25, spandrelH: 1.05,
+    outwardSign: -1, plinthH: 0.9, pierBetweenWindowsOnly: true,
   });
+
+  // 西立面精准实景重构（对照 中心湖庭院_北侧楼群_航拍_01.jpg、敬文图书馆_屋顶俯视_航拍_01.jpg、仰师亭_01.jpg 与 17_商经楼）：
+  // 1) 南半段（z∈[-118.20, -105.52]，宽约 12.7m）：通高 6F 洁白平整无窗实墙（无缝收口至西南转角）+ 转角白色落水管
+  pushBox(parapetGeos, 0.62, H, 12.68, 101.69, H * 0.5, -111.86);
+  pushBox(curtainFrameGeos, 0.11, H - 0.4, 0.11, 101.32, H * 0.5, -105.75);
+  // 2) 西北角窄白边框实体角柱（z∈[-132.95, -130.35]，宽 2.6m）
+  pushBox(parapetGeos, 0.56, H, 2.60, 101.68, H * 0.5, -131.65);
+  // 3) 北半段（z∈[-130.35, -118.20]，宽 12.15m）：通高 6F 浅蓝灰玻璃幕墙楼梯间（4 大跨 8 细格 + 逐层银白水平楼层横梁与竖梃）
+  const westCwStartZ = -118.20;
+  const westCwEndZ = -130.35;
+  const westCwSpan = westCwStartZ - westCwEndZ;
+  const westCwMidZ = (westCwStartZ + westCwEndZ) * 0.5;
+  pushBox(stairGeos, 0.14, H - 0.55, westCwSpan, 101.64, 0.42 + (H - 0.55) * 0.5, westCwMidZ);
+  for (let f = 1; f <= 5; f += 1) {
+    pushBox(curtainFrameGeos, 0.28, 0.44, westCwSpan + 0.08, 101.54, f * 3.6, westCwMidZ);
+  }
+  pushBox(curtainFrameGeos, 0.26, 0.24, westCwSpan + 0.08, 101.55, 0.52, westCwMidZ);
+  pushBox(curtainFrameGeos, 0.26, 0.26, westCwSpan + 0.08, 101.55, H - 0.14, westCwMidZ);
+  for (let f = 0; f < 6; f += 1) {
+    pushBox(curtainFrameGeos, 0.14, 0.09, westCwSpan, 101.56, f * 3.6 + 1.82, westCwMidZ);
+  }
+  const westCwBays = 4;
+  for (let i = 0; i <= westCwBays; i += 1) {
+    const mz = westCwStartZ - (i / westCwBays) * westCwSpan;
+    pushBox(curtainFrameGeos, 0.26, H - 0.25, 0.18, 101.54, H * 0.5, mz);
+    if (i < westCwBays) {
+      const subZ = westCwStartZ - ((i + 0.5) / westCwBays) * westCwSpan;
+      pushBox(curtainFrameGeos, 0.16, H - 0.35, 0.09, 101.56, H * 0.5, subZ);
+    }
+  }
+
   // 南主翼各层眉板整齐空调室外机
   for (let f = 1; f < 6; f += 1) {
     for (let bi = 0; bi < 8; bi += 1) {
@@ -247,35 +313,54 @@ export function buildShouxiShangjing056(bGroup, ring, obb, mats, darkPortalMat, 
     }
   }
 
-  // 平屋顶女儿墙 + 主翼全长白色镂空混凝土花架廊
+  // 平屋顶女儿墙 + 西立面贯通白色挑檐 + 东北角梯间机房
   pushBox(parapetGeos, 58.2, 0.72, 0.42, 130.7, H + 0.36, -132.85);
   pushBox(parapetGeos, 42.0, 0.72, 0.42, 138.8, H + 0.36, -113.45);
-  pushBox(parapetGeos, 0.42, 0.72, 27.3, 101.62, H + 0.36, -119.4);
+  pushBox(parapetGeos, 0.42, 0.72, 27.3, 101.52, H + 0.36, -119.4);
+  pushBox(parapetGeos, 0.72, 0.36, 27.5, 101.34, H + 0.06, -119.4);
   pushBox(parapetGeos, 0.42, 0.72, 19.6, 159.55, H + 0.36, -123.1);
   pushBox(parapetGeos, 16.9, 0.72, 0.42, 109.68, H + 0.36, -105.95);
   pushBox(parapetGeos, 0.42, 0.72, 7.6, 117.85, H + 0.36, -109.6);
   pushBox(parapetGeos, 3.4, 0.55, 6.4, 161.0, eastH + 0.27, -122.5);
-  addRooftopBox(parapetGeos, 148.5, -122.8, 7.4, 2.2, 5.2, H);
+  addRooftopBox(parapetGeos, 149.5, -127.8, 7.2, 2.2, 4.8, H);
 
-  // 主翼全长白色镂空混凝土花架廊（x=108..156, z=-123, y=21.6..23.8）
-  for (let px = 108; px <= 156; px += 6.0) {
-    pushBox(parapetGeos, 0.38, 2.2, 0.38, px, H + 1.1, -126.2);
-    pushBox(parapetGeos, 0.38, 2.2, 0.38, px, H + 1.1, -119.8);
+  // 主翼沿南檐白色镂空混凝土花架廊（对照两幅航拍：靠南侧屋檐全长排布，x=118..158, z∈[-120.8, -114.6]）
+  for (let px = 118; px <= 158; px += 5.0) {
+    pushBox(parapetGeos, 0.36, 2.35, 0.36, px, H + 1.175, -120.8);
+    pushBox(parapetGeos, 0.36, 2.35, 0.36, px, H + 1.175, -114.6);
   }
-  pushBox(parapetGeos, 48.6, 0.28, 0.38, 132.0, H + 2.25, -126.2);
-  pushBox(parapetGeos, 48.6, 0.28, 0.38, 132.0, H + 2.25, -119.8);
-  for (let rx = 108; rx <= 156; rx += 2.0) {
-    pushBox(parapetGeos, 0.22, 0.22, 6.8, rx, H + 2.42, -123.0);
+  pushBox(parapetGeos, 40.8, 0.30, 0.36, 138.0, H + 2.38, -120.8);
+  pushBox(parapetGeos, 40.8, 0.30, 0.36, 138.0, H + 2.38, -114.6);
+  for (let rx = 118; rx <= 158; rx += 2.0) {
+    pushBox(parapetGeos, 0.22, 0.24, 6.8, rx, H + 2.58, -117.7);
   }
 
-  // SW 入口翼楼屋顶：方形玻璃采光亭 + 浅灰四坡尖顶
-  addRooftopBox(parapetGeos, 109.7, -109.6, 6.2, 0.75, 5.2, H);
-  pushBox(stairGeos, 5.8, 1.9, 4.8, 109.7, H + 1.7, -109.6);
-  const swSpire = createHipRoof(7.0, 6.0, 2.4, spireRoofMat);
-  swSpire.position.set(109.7, H + 2.65, -109.6);
+  // SW 入口翼楼屋顶：宽幅白框多窗采光亭（8.8×7.2m）+ 白色出挑檐口 + 浅银灰四坡尖顶
+  const pavX = 109.7;
+  const pavZ = -110.2;
+  addRooftopBox(parapetGeos, pavX, pavZ, 8.8, 0.85, 7.2, H);
+  pushBox(winGeos, 8.3, 2.25, 6.7, pavX, H + 0.85 + 1.125, pavZ);
+  for (const sx of [-4.18, 4.18]) {
+    for (const sz of [-3.38, 3.38]) {
+      pushBox(parapetGeos, 0.48, 2.38, 0.48, pavX + sx, H + 0.85 + 1.19, pavZ + sz);
+    }
+  }
+  for (const ix of [-1.42, 1.42]) {
+    for (const sz of [-3.40, 3.40]) {
+      pushBox(parapetGeos, 0.34, 2.38, 0.32, pavX + ix, H + 0.85 + 1.19, pavZ + sz);
+    }
+  }
+  for (const sx of [-4.20, 4.20]) {
+    for (const iz of [-1.12, 1.12]) {
+      pushBox(parapetGeos, 0.32, 2.38, 0.34, pavX + sx, H + 0.85 + 1.19, pavZ + iz);
+    }
+  }
+  pushBox(parapetGeos, 9.5, 0.28, 7.9, pavX, H + 3.24, pavZ);
+  const swSpire = createHipRoof(9.6, 8.0, 2.35, spireRoofMat);
+  swSpire.position.set(pavX, H + 3.38, pavZ);
   bGroup.add(swSpire);
 
-  // 3) 西南入口翼楼（6F 4 白石柱 + 3 跨玻璃门厅 + 2F–6F 外挑阳台 + 全部匾额）
+  // 3) 西南入口翼楼（6F 4 白石柱 + 3 跨玻璃门厅 + 2F–6F 冷灰额缘/东西折返栏板外挑阳台 + 全部匾额）
   const swFrontZ = -105.77;
   const swCenterX = 109.68;
   const swWidth = 16.56;
@@ -315,19 +400,34 @@ export function buildShouxiShangjing056(bGroup, ring, obb, mats, darkPortalMat, 
   const balWinGeos = [];
   for (let f = 1; f <= 5; f += 1) {
     const fy = f * 3.6;
-    pushBox(balSlabGeos, swWidth + 0.15, 0.28, 1.48, 0, fy + 0.14, 0.68);
-    pushBox(balRailGeos, swWidth + 0.12, 0.14, 0.16, 0, fy + 1.16, 1.32);
-    pushBox(balRailGeos, swWidth + 0.12, 0.52, 0.14, 0, fy + 0.52, 1.32);
+    const fasciaH = f === 1 ? 0.50 : 0.28;
+    const fasciaY = f === 1 ? fy + 0.04 : fy + 0.14;
+    pushBox(balSlabGeos, swWidth + 0.18, fasciaH, 1.48, 0, fasciaY, 0.68);
+    // 冷灰混凝土栏杆顶扶手与 7 根立柱（含两端角柱）
+    pushBox(balSlabGeos, swWidth + 0.14, 0.12, 0.14, 0, fy + 1.16, 1.32);
     for (let bi = -3; bi <= 3; bi += 1) {
-      pushBox(balRailGeos, 0.20, 0.96, 0.18, bi * 2.42, fy + 0.76, 1.32);
+      pushBox(balSlabGeos, 0.18, 0.98, 0.16, bi * 2.72, fy + 0.72, 1.32);
+    }
+    // 浅米白实心栏板（上下留通透空隙）
+    pushBox(balRailGeos, swWidth - 0.12, 0.56, 0.12, 0, fy + 0.60, 1.31);
+    // 西、东两端垂直折返侧栏板与顶扶手（对照 17_商经楼_阳台外立面侧影.jpg）
+    for (const sideX of [-8.18, 8.18]) {
+      pushBox(balSlabGeos, 0.14, 0.12, 1.34, sideX, fy + 1.16, 0.66);
+      pushBox(balSlabGeos, 0.18, 0.98, 0.18, sideX, fy + 0.72, 0.04);
+      pushBox(balRailGeos, 0.12, 0.56, 1.16, sideX, fy + 0.60, 0.66);
     }
     for (const wx of [-4.55, 0, 4.55]) {
       pushBox(balWinGeos, 3.65, 2.15, 0.14, wx, fy + 1.68, -0.02);
     }
   }
-  pushBox(slabGeos, swWidth + 0.45, 0.34, 1.62, swCenterX, H + 0.05, swFrontZ + 0.65);
+  // 6F 顶层西南翼白色挑檐（置于 swGroup 内与各层阳台保持完全同倾角，并与西立面白色挑檐交圈）
+  const swRoofEave = new THREE.Mesh(new THREE.BoxGeometry(swWidth + 0.55, 0.34, 1.82), whiteWallMat);
+  swRoofEave.position.set(0, H + 0.06, 0.64);
+  swRoofEave.castShadow = true;
+  swRoofEave.receiveShadow = true;
+  swGroup.add(swRoofEave);
 
-  addMerged(swGroup, balSlabGeos, eyebrowSlabMat);
+  addMerged(swGroup, balSlabGeos, balconyGrayMat);
   addMerged(swGroup, balRailGeos, creamSpandrelMat);
   addMerged(swGroup, balWinGeos, winBrightMat);
 
@@ -335,20 +435,15 @@ export function buildShouxiShangjing056(bGroup, ring, obb, mats, darkPortalMat, 
   vertPlaque.position.set(-6.85, 2.12, 0.84);
   swGroup.add(vertPlaque);
   for (const [bx, ch] of [[-5.1, '数'], [0, '科'], [5.1, '院']]) {
-    const sq = createSignMesh(ch, 'square_green_gold', 0.92, 0.92, { transparent: false });
-    sq.position.set(bx, 3.6 + 0.76, 1.43);
+    const sq = createSignMesh(ch, 'square_green_gold', 0.88, 0.88, { transparent: false });
+    sq.position.set(bx, 3.6 + 0.78, 1.43);
     swGroup.add(sq);
   }
   const awardGeos = [];
   for (let ai = -3; ai <= 3; ai += 1) {
-    pushBox(awardGeos, 0.62, 0.40, 0.06, ai * 1.48, 3.40, 1.38);
+    pushBox(awardGeos, 0.60, 0.34, 0.06, ai * 1.48, 3.64, 1.45);
   }
   addMerged(swGroup, awardGeos, goldAwardMat);
-
-  // SW 翼西侧强化通高蓝灰玻璃楼梯间井道
-  pushBox(stairGeos, 0.52, H - 1.4, 3.8, 101.28, H * 0.52, -111.2);
-  pushBox(parapetGeos, 0.60, H - 1.0, 0.24, 101.26, H * 0.52, -113.15);
-  pushBox(parapetGeos, 0.60, H - 1.0, 0.24, 101.26, H * 0.52, -109.25);
 
   // 前庭草坪（x=123..148, z=-109.5..-105.8）+ 2.6m 浅灰太湖石与朱红篆印“數” + 4 株摄影级枝叶卡垂枝雪松
   const fLawn = new THREE.Mesh(new THREE.BoxGeometry(25.0, 0.14, 3.7), lawnMat);
@@ -412,6 +507,7 @@ export function buildShouxiShangjing056(bGroup, ring, obb, mats, darkPortalMat, 
     [acGeos, acBoxMat],
     [parapetGeos, whiteWallMat],
     [stairGeos, stairGlassMat],
+    [curtainFrameGeos, curtainFrameMat],
   ]) {
     const m = buildMerged(geos, mat);
     if (m) bGroup.add(m);

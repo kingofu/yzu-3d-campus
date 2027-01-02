@@ -1,6 +1,15 @@
-// 场景模块：渲染器、渐变天空穹顶、动态 PMREM 环境反射、五时段光照系统、阴影与轻量后处理。
+// 场景模块：渲染器、渐变天空穹顶、24小时太阳/月光星空系统、动态 PMREM 环境反射、阴影与轻量后处理。
 import * as THREE from 'three';
-import { LIGHTING_PRESETS, SEASON_PRESETS, WEATHER_PRESETS } from './config.js';
+import {
+  LIGHTING_PRESETS,
+  SEASON_PRESETS,
+  SOLAR_PRESET_HOURS,
+  WEATHER_PRESETS,
+  evaluateSolarPreset,
+  getSnowTier,
+  isPeacefulNightPreset,
+  resolveWeatherPref,
+} from './config.js';
 import { createPostProcessor } from './postprocess.js';
 import {
   isHdriEnabled,
@@ -33,6 +42,8 @@ function createSkyDome(radius = 2800, enableClouds = true) {
       sunDir: { value: new THREE.Vector3(0.5, 0.6, 0.4).normalize() },
       sunColor: { value: new THREE.Color('#fff0d0') },
       sunBoost: { value: 1.0 },
+      uStarIntensity: { value: 0.0 },
+      uMoonIntensity: { value: 0.0 },
       uTime: { value: 0.0 },
       uCloudDensity: { value: enableClouds ? 0.48 : 0.0 },
       uCloudSpeed: { value: 1.0 },
@@ -60,6 +71,8 @@ function createSkyDome(radius = 2800, enableClouds = true) {
       uniform vec3 sunDir;
       uniform vec3 sunColor;
       uniform float sunBoost;
+      uniform float uStarIntensity;
+      uniform float uMoonIntensity;
       uniform float uTime;
       uniform float uCloudDensity;
       uniform float uCloudSpeed;
@@ -121,13 +134,19 @@ function createSkyDome(radius = 2800, enableClouds = true) {
         vec3 col = mix(horizonColor, midColor, smoothstep(0.0, 0.24, h));
         col = mix(col, topColor, smoothstep(0.18, 0.82, h));
 
-        // 柔和瑞利/米氏散射太阳晕光
+        // 柔和瑞利/米氏散射太阳晕光（夜间由银月盘与月晕接管）
         float sunAmt = max(dot(dir, sunDir), 0.0);
         col += sunColor * pow(sunAmt, 6.0) * 0.14 * sunBoost * (1.0 - smoothstep(0.35, 0.95, h));
         col += sunColor * pow(sunAmt, 24.0) * 0.28 * sunBoost;
         col += sunColor * pow(sunAmt, 360.0) * 1.05 * sunBoost;
+        if (uMoonIntensity > 0.02) {
+          float moonDisc = smoothstep(0.9986, 0.9994, sunAmt);
+          float moonHalo = pow(sunAmt, 42.0) * 0.18 + pow(sunAmt, 10.0) * 0.06;
+          col += vec3(0.84, 0.91, 1.0) * (moonDisc * 1.15 + moonHalo) * uMoonIntensity;
+        }
 
         // 程序化缓慢飘动的蓬松立体感云层
+        float cloudVis = 0.0;
         if (uCloudDensity > 0.01 && dir.y > 0.015) {
           vec2 wind = vec2(uTime * 0.0085 * uCloudSpeed, uTime * 0.0032 * uCloudSpeed);
           vec2 cuv = dir.xz / (dir.y + 0.24) * 1.15 + wind;
@@ -147,10 +166,40 @@ function createSkyDome(radius = 2800, enableClouds = true) {
           float litN = uCloudLow < 0.5 ? fbm(cuv + sunStep) : fbmLow(cuv + sunStep);
           float shade = clamp(0.42 + (shape - litN) * 2.1 + pow(sunAmt, 5.0) * 0.45, 0.0, 1.0);
           vec3 cloudCol = mix(uCloudShadowColor, uCloudColor, shade);
-          cloudCol += sunColor * pow(sunAmt, 10.0) * 0.35 * (1.0 - cloudMask * 0.55);
+          cloudCol += sunColor * pow(sunAmt, 10.0) * 0.35 * sunBoost * (1.0 - cloudMask * 0.55);
 
           float horizonFade = smoothstep(0.015, 0.24, dir.y) * (1.0 - smoothstep(0.88, 1.0, dir.y) * 0.15);
-          col = mix(col, cloudCol, cloudMask * horizonFade * 0.86);
+          cloudVis = cloudMask * horizonFade * 0.86;
+          col = mix(col, cloudCol, cloudVis);
+        }
+
+        // 晴夜程序化星穹（双层闪烁星点，自动避开低空雾层并受云量遮蔽）
+        if (uStarIntensity > 0.01 && dir.y > 0.04) {
+          vec2 suv1 = dir.xz / (dir.y + 0.32) * 58.0;
+          vec2 cell1 = floor(suv1);
+          vec2 f1 = fract(suv1) - 0.5;
+          float r1 = hash21(cell1);
+          float star1 = 0.0;
+          if (r1 > 0.945) {
+            vec2 off1 = vec2(hash21(cell1 + 17.3) - 0.5, hash21(cell1 + 31.7) - 0.5) * 0.58;
+            float d1 = length(f1 - off1);
+            float tw = 0.68 + 0.32 * sin(uTime * (1.4 + fract(r1 * 47.0) * 2.2) + r1 * 90.0);
+            star1 = smoothstep(0.14, 0.02, d1) * tw;
+          }
+          vec2 suv2 = dir.xz / (dir.y + 0.44) * 116.0;
+          vec2 cell2 = floor(suv2);
+          vec2 f2 = fract(suv2) - 0.5;
+          float r2 = hash21(cell2 + 91.1);
+          float star2 = 0.0;
+          if (r2 > 0.968) {
+            vec2 off2 = vec2(hash21(cell2 + 43.1) - 0.5, hash21(cell2 + 12.9) - 0.5) * 0.56;
+            float d2 = length(f2 - off2);
+            star2 = smoothstep(0.13, 0.02, d2) * 0.65;
+          }
+          float starAltFade = smoothstep(0.05, 0.30, dir.y);
+          float skyClear = 1.0 - clamp(cloudVis * 1.12, 0.0, 0.96);
+          vec3 starCol = mix(vec3(0.84, 0.90, 1.0), vec3(1.0, 0.95, 0.85), fract(r1 * 23.0));
+          col += starCol * (star1 + star2) * starAltFade * skyClear * uStarIntensity * 0.95;
         }
 
         // 实拍 2K 全景云层天空混合（地平线自然溶入大气雾色，水面倒影同步呈现真实云层）
@@ -228,8 +277,8 @@ function createSkyEnvMap(pmremGenerator, renderer, preset, presetKey) {
 
   const extraDisposables = [groundGeo, groundMat, sunCardGeo, sunCardMat];
 
-  // 夜间/暮色在低仰角补入冷暖点状反射卡，令湿润沥青与枪械边缘呈现出丰富双色高光
-  if (presetKey === 'dawn' || presetKey === 'apocalypse' || presetKey === 'dusk') {
+  // 夜间/暮色在低仰角补入冷暖点状反射卡，令湿润沥青、玻璃幕墙与水面呈现出柔和夜景高光
+  if (presetKey === 'dawn' || presetKey === 'apocalypse' || presetKey === 'dusk' || presetKey === 'night') {
     const accentCards = presetKey === 'dawn'
       ? [
           { dir: [1, 0.28, 0.8], col: '#ffad5c', mul: 2.2, size: 7.5 },
@@ -243,10 +292,16 @@ function createSkyEnvMap(pmremGenerator, renderer, preset, presetKey) {
             { dir: [-1, 0.3, -0.5], col: '#d45a3a', mul: 1.8, size: 8.5 },
             { dir: [0.2, 0.4, -1], col: '#8fa3b8', mul: 1.1, size: 8.0 },
           ]
-        : [
-            { dir: [-1, 0.22, 0.4], col: '#ffae66', mul: 2.0, size: 9.0 },
-            { dir: [0.8, 0.32, -0.7], col: '#8faee0', mul: 1.2, size: 8.5 },
-          ];
+        : presetKey === 'night'
+          ? [
+              { dir: [0.9, 0.20, 0.7], col: '#ffbc6b', mul: 1.8, size: 7.5 },
+              { dir: [-0.9, 0.22, -0.6], col: '#ffca7a', mul: 1.4, size: 7.5 },
+              { dir: [-0.3, 0.55, 0.8], col: '#6d94c8', mul: 1.3, size: 9.5 },
+            ]
+          : [
+              { dir: [-1, 0.22, 0.4], col: '#ffae66', mul: 2.0, size: 9.0 },
+              { dir: [0.8, 0.32, -0.7], col: '#8faee0', mul: 1.2, size: 8.5 },
+            ];
     for (const c of accentCards) {
       const g = new THREE.PlaneGeometry(c.size, c.size * 0.55);
       const m = new THREE.MeshBasicMaterial({
@@ -306,8 +361,8 @@ export function createScene(container, campusCenter = { x: -48, z: 15 }, span = 
 
   const pmremGenerator = new THREE.PMREMGenerator(renderer);
   const envCache = new Map();
-  // 首屏稳定后按空闲帧分批预热常用时段 PMREM，消除首次点击霞光/午夜/凌晨的同步烘培卡顿
-  const prewarmQueue = ['dusk', 'apocalypse', 'dawn', 'morning'];
+  // 首屏稳定后按空闲帧分批预热常用时段 PMREM，消除首次切夜色/霞光/午夜/凌晨的同步烘培卡顿
+  const prewarmQueue = ['dusk', 'night', 'apocalypse', 'dawn', 'morning'];
   const scheduleIdle = typeof window.requestIdleCallback === 'function'
     ? (fn) => window.requestIdleCallback(fn, { timeout: 2500 })
     : (fn) => window.setTimeout(fn, 240);
@@ -373,6 +428,7 @@ export function createScene(container, campusCenter = { x: -48, z: 15 }, span = 
   let currentLightOffset = [260, 340, 220];
   let currentPresetKey = 'afternoon';
   let currentPreset = LIGHTING_PRESETS.afternoon;
+  let currentSolarHour = SOLAR_PRESET_HOURS.afternoon;
   let currentSeasonKey = 'summer';
   let currentWeatherKey = 'clear';
   let atmosphereOverride = null;
@@ -392,8 +448,10 @@ export function createScene(container, campusCenter = { x: -48, z: 15 }, span = 
     let p = currentPreset || LIGHTING_PRESETS.afternoon;
     const s = SEASON_PRESETS[currentSeasonKey];
     const isCombatTime = currentPresetKey === 'apocalypse' || currentPresetKey === 'dawn';
+    const isNightDark = !isCombatTime && isPeacefulNightPreset(currentPresetKey, p);
+    const isDusk = !isCombatTime && currentPresetKey === 'dusk';
     if (s && s.mixStrength && !isCombatTime) {
-      const amt = s.mixStrength * (currentPresetKey === 'dusk' ? 0.55 : 1.0);
+      const amt = s.mixStrength * (isNightDark ? 0.22 : isDusk ? 0.55 : 1.0);
       p = {
         ...p,
         skyTop: blendHex(p.skyTop, s.skyTopTint, amt),
@@ -407,62 +465,77 @@ export function createScene(container, campusCenter = { x: -48, z: 15 }, span = 
         fogScale: p.fogScale ? [p.fogScale[0] * (s.fogMul || 1), p.fogScale[1] * (s.fogMul || 1)] : p.fogScale,
       };
     }
+    const snowTier = getSnowTier(currentWeatherKey);
     if (!isCombatTime && currentWeatherKey === 'rain') {
-      const isDusk = currentPresetKey === 'dusk';
-      const rainAmt = isDusk ? 0.52 : 1.0;
+      const rainAmt = isNightDark ? 0.78 : isDusk ? 0.52 : 1.0;
       p = {
         ...p,
-        skyTop: blendHex(p.skyTop, '#526578', 0.72 * rainAmt),
-        skyMid: blendHex(p.skyMid, '#788b9c', 0.76 * rainAmt),
-        skyHorizon: blendHex(p.skyHorizon, '#a4b4bf', 0.80 * rainAmt),
-        fogColor: blendHex(p.fogColor, '#9baab5', 0.82 * rainAmt),
-        sunColor: blendHex(p.sunColor, '#c4d2de', 0.78 * rainAmt),
-        sunIntensity: p.sunIntensity * (isDusk ? 0.48 : 0.28),
-        hemiSky: blendHex(p.hemiSky, '#94a8b8', 0.68 * rainAmt),
-        hemiGround: blendHex(p.hemiGround, '#4a5856', 0.55 * rainAmt),
-        hemiIntensity: (p.hemiIntensity ?? 0.5) * (isDusk ? 1.10 : 1.28),
-        gradeTint: blendHex(p.gradeTint || '#ffffff', '#d2dee8', 0.64 * rainAmt),
-        exposure: (p.exposure ?? 1.04) * (isDusk ? 0.96 : 0.88),
+        skyTop: blendHex(p.skyTop, isNightDark ? '#070d16' : '#526578', 0.72 * rainAmt),
+        skyMid: blendHex(p.skyMid, isNightDark ? '#0f1b2a' : '#788b9c', 0.76 * rainAmt),
+        skyHorizon: blendHex(p.skyHorizon, isNightDark ? '#1c2b3c' : '#a4b4bf', 0.80 * rainAmt),
+        fogColor: blendHex(p.fogColor, isNightDark ? '#142232' : '#9baab5', 0.82 * rainAmt),
+        sunColor: blendHex(p.sunColor, isNightDark ? '#6f89a6' : '#c4d2de', 0.78 * rainAmt),
+        sunIntensity: p.sunIntensity * (isNightDark ? 0.55 : isDusk ? 0.48 : 0.28),
+        hemiSky: blendHex(p.hemiSky, isNightDark ? '#2c4158' : '#94a8b8', 0.68 * rainAmt),
+        hemiGround: blendHex(p.hemiGround, isNightDark ? '#101820' : '#4a5856', 0.55 * rainAmt),
+        hemiIntensity: (p.hemiIntensity ?? 0.5) * (isNightDark ? 1.05 : isDusk ? 1.10 : 1.28),
+        gradeTint: blendHex(p.gradeTint || '#ffffff', isNightDark ? '#cadcf0' : '#d2dee8', 0.64 * rainAmt),
+        exposure: (p.exposure ?? 1.04) * (isNightDark ? 0.96 : isDusk ? 0.96 : 0.88),
         cloudDensity: Math.max(0.90, p.cloudDensity || 0.5),
-        cloudColor: isDusk ? '#848da0' : '#b4c2cc',
+        cloudColor: isNightDark ? '#1b2c40' : isDusk ? '#848da0' : '#b4c2cc',
+        cloudShadowColor: isNightDark ? '#070f1a' : p.cloudShadowColor,
         fogScale: p.fogScale ? [p.fogScale[0] * 0.42, p.fogScale[1] * 0.38] : [0.64, 1.52],
+        starIntensity: 0.0,
+        moonIntensity: (p.moonIntensity ?? 0) * 0.15,
         rain: true,
       };
     } else if (!isCombatTime && currentWeatherKey === 'fog') {
-      const isDusk = currentPresetKey === 'dusk';
-      const fogTint = isDusk ? '#b8a9ae' : '#dce6ea';
-      const horTint = isDusk ? '#ccb4aa' : '#e3ecee';
+      const fogTint = isNightDark ? '#1b2a3c' : isDusk ? '#b8a9ae' : '#dce6ea';
+      const horTint = isNightDark ? '#26374b' : isDusk ? '#ccb4aa' : '#e3ecee';
       p = {
         ...p,
-        skyMid: blendHex(p.skyMid, isDusk ? '#9b8d9c' : '#cad9e0', 0.42),
+        skyMid: blendHex(p.skyMid, isNightDark ? '#192738' : isDusk ? '#9b8d9c' : '#cad9e0', 0.42),
         skyHorizon: blendHex(p.skyHorizon, horTint, 0.66),
         fogColor: blendHex(p.fogColor, fogTint, 0.72),
         sunIntensity: p.sunIntensity * 0.84,
-        // 薄雾：仅放宽鸟瞰雾距（旧值 0.40/0.34 倍会把雾距压到俯瞰相机距离以内导致整屏发白）；
-        // 人视沿用原 [16,170] 近景雾感
+        starIntensity: (p.starIntensity ?? 0) * 0.18,
+        moonIntensity: (p.moonIntensity ?? 0) * 0.35,
+        // 薄雾：仅放宽鸟瞰雾距，人视沿用近景雾感
         fogScale: [0.82, 2.15],
         fpFog: [16, 170],
       };
-    } else if (!isCombatTime && (currentWeatherKey === 'overcast' || currentWeatherKey === 'snow')) {
-      // 阴天/降雪：厚重云层 + 柔和漫射天光（不改雾距离与降雨逻辑；降雪雪面反光更亮）
-      const isDusk = currentPresetKey === 'dusk';
-      const isSnow = currentWeatherKey === 'snow';
-      const amt = isDusk ? 0.5 : 0.82;
+    } else if (!isCombatTime && (currentWeatherKey === 'overcast' || snowTier > 0)) {
+      // 阴天与小雪/中雪/大雪分级大气：夜间保持深蓝灰夜云，白昼按雪量阶梯压缩能见度与天光
+      const isSnow = snowTier > 0;
+      const tierAmt = isSnow ? (snowTier === 1 ? 0.42 : snowTier === 2 ? 0.68 : 0.96) : 0.82;
+      const amt = isNightDark ? tierAmt * 0.86 : isDusk ? tierAmt * 0.62 : tierAmt;
+      const fogMulNear = isSnow ? (snowTier === 1 ? 0.88 : snowTier === 2 ? 0.68 : 0.34) : 0.68;
+      const fogMulFar = isSnow ? (snowTier === 1 ? 0.86 : snowTier === 2 ? 0.64 : 0.32) : 0.64;
+      const cloudMin = isSnow ? (snowTier === 1 ? 0.68 : snowTier === 2 ? 0.84 : 0.98) : 0.88;
+      const sunMul = isNightDark
+        ? (isSnow && snowTier === 3 ? 0.65 : 0.82)
+        : isDusk
+          ? (isSnow ? (snowTier === 3 ? 0.54 : 0.76) : 0.76)
+          : (isSnow ? (snowTier === 1 ? 0.84 : snowTier === 2 ? 0.66 : 0.40) : 0.58);
+      const starMul = isSnow ? (snowTier === 1 ? 0.22 : snowTier === 2 ? 0.05 : 0.0) : 0.06;
       p = {
         ...p,
-        skyTop: blendHex(p.skyTop, isDusk ? '#5a6478' : '#7f8e9d', amt * 0.86),
-        skyMid: blendHex(p.skyMid, isDusk ? '#7d8494' : '#a8b5c0', amt * 0.9),
-        skyHorizon: blendHex(p.skyHorizon, isDusk ? '#a79da4' : '#c8d2d8', amt * 0.92),
-        fogColor: blendHex(p.fogColor, isDusk ? '#9a949b' : '#c2ccd2', amt * (isSnow ? 0.72 : 0.84)),
-        sunColor: blendHex(p.sunColor, isSnow ? '#eef3f8' : '#d8e0e6', 0.55),
-        sunIntensity: p.sunIntensity * (isDusk ? 0.76 : (isSnow ? 0.64 : 0.58)),
-        hemiSky: blendHex(p.hemiSky, isSnow ? '#cfdae4' : '#b9c5cf', 0.45),
-        hemiIntensity: (p.hemiIntensity ?? 0.5) * (isSnow ? 1.2 : 1.12),
-        cloudDensity: Math.max(isSnow ? 0.9 : 0.88, p.cloudDensity || 0.5),
-        cloudColor: isDusk ? '#8d93a2' : (isSnow ? '#d9e1e7' : '#c5ced5'),
-        cloudShadowColor: isDusk ? '#3e4150' : '#8f9ca8',
-        bloomStrength: (p.bloomStrength ?? 0.22) * 0.85,
-        fogScale: p.fogScale ? [p.fogScale[0] * 0.68, p.fogScale[1] * 0.64] : p.fogScale,
+        skyTop: blendHex(p.skyTop, isNightDark ? '#0b1424' : isDusk ? '#5a6478' : (snowTier === 3 ? '#9eafbe' : '#7f8e9d'), amt * 0.86),
+        skyMid: blendHex(p.skyMid, isNightDark ? '#162438' : isDusk ? '#7d8494' : (snowTier === 3 ? '#c6d2dc' : '#a8b5c0'), amt * 0.9),
+        skyHorizon: blendHex(p.skyHorizon, isNightDark ? '#28394f' : isDusk ? '#a79da4' : (snowTier === 3 ? '#e2e9ef' : '#c8d2d8'), amt * 0.92),
+        fogColor: blendHex(p.fogColor, isNightDark ? '#1c2b3e' : isDusk ? '#9a949b' : (snowTier === 3 ? '#dde5ec' : '#c2ccd2'), amt * (isSnow ? 0.88 : 0.84)),
+        sunColor: blendHex(p.sunColor, isNightDark ? '#9bb2cc' : (isSnow ? '#eef3f8' : '#d8e0e6'), isSnow ? (snowTier * 0.22) : 0.55),
+        sunIntensity: p.sunIntensity * sunMul,
+        hemiSky: blendHex(p.hemiSky, isNightDark ? '#3a4f69' : (isSnow ? '#d8e2eb' : '#b9c5cf'), 0.50 * Math.min(1, tierAmt + 0.15)),
+        hemiIntensity: (p.hemiIntensity ?? 0.5) * (isNightDark ? 1.08 : (isSnow ? (1.06 + snowTier * 0.10) : 1.12)),
+        cloudDensity: Math.max(cloudMin, p.cloudDensity || 0.5),
+        cloudColor: isNightDark ? '#24364e' : isDusk ? '#8d93a2' : (snowTier === 3 ? '#e8eef3' : isSnow ? '#d9e1e7' : '#c5ced5'),
+        cloudShadowColor: isNightDark ? '#0d1828' : isDusk ? '#3e4150' : (snowTier === 3 ? '#aebbc7' : '#8f9ca8'),
+        bloomStrength: (p.bloomStrength ?? 0.22) * (snowTier === 3 ? 0.94 : 0.85),
+        fogScale: p.fogScale ? [p.fogScale[0] * fogMulNear, p.fogScale[1] * fogMulFar] : p.fogScale,
+        ...(snowTier === 3 ? { fpFog: [16, 145] } : {}),
+        starIntensity: (p.starIntensity ?? 0) * starMul,
+        moonIntensity: (p.moonIntensity ?? 0) * (snowTier === 1 ? 0.45 : 0.14),
       };
     }
     if (atmosphereOverride && !isCombatTime) {
@@ -618,23 +691,29 @@ export function createScene(container, campusCenter = { x: -48, z: 15 }, span = 
 
   // 统一环境反射强度：按当前时段实拍 HDRI 系数校准，提供清晰天空云层反射
   function envIntensityFor(preset) {
-    const hdriActive = isHdriEnabled() && isHdriPreset(currentPresetKey) && Boolean(getHdriEnvTarget(currentPresetKey));
-    return (preset.envIntensity ?? 0.7) * qualityEnvScale * (hdriActive ? getHdriEnvScale(currentPresetKey) : 1);
+    const envKey = preset?.envBucket || currentPresetKey;
+    const hdriActive = isHdriEnabled() && isHdriPreset(envKey) && Boolean(getHdriEnvTarget(envKey));
+    return (preset.envIntensity ?? 0.7) * qualityEnvScale * (hdriActive ? getHdriEnvScale(envKey) : 1);
   }
 
-  function resolvePhotoSkyKey() {
+  function resolvePhotoSkyKey(effectivePreset = null) {
     if (!isHdriEnabled()) return null;
     if (currentPresetKey === 'dawn' || currentPresetKey === 'apocalypse') return null;
     if (atmosphereOverride?.forceProceduralSky) return null;
-    if (currentWeatherKey === 'overcast' || currentWeatherKey === 'rain' || currentWeatherKey === 'snow') {
+    const p = effectivePreset || getEffectivePreset();
+    if (isPeacefulNightPreset(currentPresetKey, p) || (p.photoMix ?? 0.94) <= 0.04) return null;
+    const snowTier = getSnowTier(currentWeatherKey);
+    if (currentWeatherKey === 'overcast' || currentWeatherKey === 'rain' || snowTier >= 2) {
       return 'overcast';
     }
+    if (p.envBucket === 'morning' || p.envBucket === 'dusk') return p.envBucket;
     return currentPresetKey === 'morning' || currentPresetKey === 'dusk' ? currentPresetKey : 'afternoon';
   }
 
-  function syncSkyDomePhoto() {
+  function syncSkyDomePhoto(effectivePreset = null) {
     const u = skyDome.material.uniforms;
-    const skyKey = resolvePhotoSkyKey();
+    const p = effectivePreset || getEffectivePreset();
+    const skyKey = resolvePhotoSkyKey(p);
     if (!skyKey) {
       u.uSkyTexMix.value = 0.0;
       return;
@@ -642,15 +721,18 @@ export function createScene(container, campusCenter = { x: -48, z: 15 }, span = 
     const tex = getSkyTexture(skyKey);
     const rotByKey = { afternoon: 1.05, morning: -0.65, dusk: 2.35, overcast: 0.4 };
     const expByKey = { afternoon: 1.32, morning: 1.18, dusk: 1.04, overcast: 0.96 };
+    const snowTier = getSnowTier(currentWeatherKey);
     const tintByKey = {
-      afternoon: currentWeatherKey === 'fog' ? '#e2e8ee' : '#fff7ec',
-      morning: '#fafcff',
+      afternoon: currentWeatherKey === 'fog' ? '#e2e8ee' : snowTier === 1 ? '#e8eef3' : '#fff7ec',
+      morning: snowTier === 1 ? '#eaf0f6' : '#fafcff',
       dusk: '#ffead8',
-      overcast: currentWeatherKey === 'rain' ? '#a6b4c2' : '#d2dce4',
+      overcast: currentWeatherKey === 'rain' ? '#a6b4c2' : snowTier === 3 ? '#dde6ee' : '#d2dce4',
     };
+    const basePhotoMix = p.photoMix ?? 0.94;
+    const weatherMix = currentWeatherKey === 'fog' ? 0.55 : snowTier === 1 ? 0.78 : 1.0;
     if (tex) {
       u.uSkyTex.value = tex;
-      u.uSkyTexMix.value = currentWeatherKey === 'fog' ? 0.55 : 0.94;
+      u.uSkyTexMix.value = basePhotoMix * weatherMix;
       u.uSkyRotY.value = rotByKey[skyKey] ?? 0.0;
       u.uSkyExposure.value = expByKey[skyKey] ?? 1.0;
       u.uSkyTint.value.set(tintByKey[skyKey] || '#ffffff');
@@ -666,6 +748,7 @@ export function createScene(container, campusCenter = { x: -48, z: 15 }, span = 
     const key = currentPresetKey;
     const rawPreset = currentPreset || LIGHTING_PRESETS.afternoon;
     const p = getEffectivePreset();
+    const envKey = p.envBucket || key;
 
     scene.background.set(p.fogColor);
     scene.fog.color.set(p.fogColor);
@@ -696,20 +779,23 @@ export function createScene(container, campusCenter = { x: -48, z: 15 }, span = 
     u.horizonColor.value.set(p.skyHorizon);
     u.sunColor.value.set(p.sunColor);
     u.sunDir.value.set(ox, oy, oz).normalize();
+    u.sunBoost.value = p.sunBoost ?? 1.0;
+    u.uStarIntensity.value = p.starIntensity ?? 0.0;
+    u.uMoonIntensity.value = p.moonIntensity ?? 0.0;
     u.uCloudDensity.value = p.cloudDensity ?? 0.45;
     u.uCloudSpeed.value = p.cloudSpeed ?? 1.0;
     u.uCloudColor.value.set(p.cloudColor || '#ffffff');
     u.uCloudShadowColor.value.set(p.cloudShadowColor || '#8ba9cc');
-    syncSkyDomePhoto();
+    syncSkyDomePhoto(p);
 
-    // PMREM 按时段缓存复用，切换四季不重烘培，保持零卡顿
-    // 实拍 HDRI（午后 / 晨光 / 霞光）：按时段加载并烘焙一次 PMREM，未就绪或关闭（?hdri=0）时无缝回退程序化 PMREM
+    // PMREM 按代表性时段桶缓存复用，连续拖动 24 小时或切换四季零重烘培、零卡顿
     let envRt = null;
-    if (isHdriEnabled() && isHdriPreset(key)) {
-      envRt = getHdriEnvTarget(key);
+    if (isHdriEnabled() && isHdriPreset(envKey)) {
+      envRt = getHdriEnvTarget(envKey);
       if (!envRt) {
-        preloadHdriEnv(pmremGenerator, key).then((rt) => {
-          if (rt && currentPresetKey === key) {
+        preloadHdriEnv(pmremGenerator, envKey).then((rt) => {
+          const curEnvKey = (currentPreset?.envBucket) || currentPresetKey;
+          if (rt && curEnvKey === envKey) {
             scene.environment = rt.texture;
             scene.environmentIntensity = envIntensityFor(getEffectivePreset());
           }
@@ -717,10 +803,11 @@ export function createScene(container, campusCenter = { x: -48, z: 15 }, span = 
       }
     }
     if (!envRt) {
-      envRt = envCache.get(key);
+      envRt = envCache.get(envKey);
       if (!envRt) {
-        envRt = createSkyEnvMap(pmremGenerator, renderer, rawPreset, key);
-        envCache.set(key, envRt);
+        const bakePreset = LIGHTING_PRESETS[envKey] || rawPreset;
+        envRt = createSkyEnvMap(pmremGenerator, renderer, bakePreset, envKey);
+        envCache.set(envKey, envRt);
       }
     }
     scene.environment = envRt.texture;
@@ -766,10 +853,28 @@ export function createScene(container, campusCenter = { x: -48, z: 15 }, span = 
   }
 
   function setTimeOfDay(presetKey) {
+    if (Object.prototype.hasOwnProperty.call(SOLAR_PRESET_HOURS, presetKey)) {
+      const h = SOLAR_PRESET_HOURS[presetKey];
+      currentSolarHour = h;
+      currentPreset = evaluateSolarPreset(h);
+      currentPresetKey = presetKey;
+      applyLightingAndSeason();
+      return;
+    }
     const key = LIGHTING_PRESETS[presetKey] ? presetKey : 'afternoon';
+    currentSolarHour = null;
     currentPresetKey = key;
     currentPreset = LIGHTING_PRESETS[key];
     applyLightingAndSeason();
+  }
+
+  function setSolarTime(hourFloat) {
+    const preset = evaluateSolarPreset(hourFloat);
+    currentSolarHour = preset.hour;
+    currentPresetKey = preset.phaseKey;
+    currentPreset = preset;
+    applyLightingAndSeason();
+    return preset;
   }
 
   function setSeason(seasonKey) {
@@ -781,29 +886,40 @@ export function createScene(container, campusCenter = { x: -48, z: 15 }, span = 
   }
 
   function setWeather(weatherKey) {
-    const key = WEATHER_PRESETS[weatherKey] ? weatherKey : 'clear';
+    const key = resolveWeatherPref(weatherKey);
     currentWeatherKey = key;
     applyLightingAndSeason();
     for (const cb of weatherListeners) cb(key);
     return key;
   }
 
-  function setAtmosphere({ presetKey, seasonKey, weatherKey } = {}) {
-    if (presetKey && LIGHTING_PRESETS[presetKey]) {
+  function setAtmosphere({ presetKey, solarHour, seasonKey, weatherKey } = {}) {
+    if (Number.isFinite(Number(solarHour))) {
+      const preset = evaluateSolarPreset(Number(solarHour));
+      currentSolarHour = preset.hour;
+      currentPresetKey = preset.phaseKey;
+      currentPreset = preset;
+    } else if (presetKey && Object.prototype.hasOwnProperty.call(SOLAR_PRESET_HOURS, presetKey)) {
+      const h = SOLAR_PRESET_HOURS[presetKey];
+      currentSolarHour = h;
+      currentPresetKey = presetKey;
+      currentPreset = evaluateSolarPreset(h);
+    } else if (presetKey && LIGHTING_PRESETS[presetKey]) {
+      currentSolarHour = null;
       currentPresetKey = presetKey;
       currentPreset = LIGHTING_PRESETS[presetKey];
     }
     if (seasonKey && SEASON_PRESETS[seasonKey]) {
       currentSeasonKey = seasonKey;
     }
-    if (weatherKey && WEATHER_PRESETS[weatherKey]) {
-      currentWeatherKey = weatherKey;
+    if (weatherKey) {
+      currentWeatherKey = resolveWeatherPref(weatherKey);
     }
     applyLightingAndSeason();
     if (seasonKey && SEASON_PRESETS[seasonKey]) {
       for (const cb of seasonListeners) cb(currentSeasonKey);
     }
-    if (weatherKey && WEATHER_PRESETS[weatherKey]) {
+    if (weatherKey) {
       for (const cb of weatherListeners) cb(currentWeatherKey);
     }
   }
@@ -899,11 +1015,9 @@ export function createScene(container, campusCenter = { x: -48, z: 15 }, span = 
     return programAnchors.size;
   }
 
-  // 分批预热：按材质把当前可见对象分组，逐批用 renderer.compile 检查材质程序是否命中缓存（不绘制场景），
-  // 只有确实编译出新程序时才整套渲染该批并重绘阴影（顺带编译深度程序），把新增程序的同步编译摊到多帧。
-  // 切校区时程序已被 retainShaderPrograms 保留，绝大多数批次命中缓存：跳过整套渲染，仅按组批量渲染一次，
-  // 把首绘的几何/纹理上传与 GPU 管线创建摊到多帧（避免全部堆到收尾单帧）。
-  function createWarmUpBatcher({ maxNewPrograms = 2, maxFrameMs = 120 } = {}) {
+  // 分批预热：按材质分块执行 renderer.compile 预编译着色器，仅在发现全新阴影深度签名时重绘一次阴影，
+  // 跳过逐批冗余整场渲染，把原本数十秒的冷启动材质预热压缩至数秒内且保持加载动画流畅出帧。
+  function createWarmUpBatcher({ maxNewPrograms = 8, maxFrameMs = 85 } = {}) {
     const batches = [];
     const byMaterial = new Map();
     const tracked = [];
@@ -961,35 +1075,8 @@ export function createScene(container, campusCenter = { x: -48, z: 15 }, span = 
     for (const obj of tracked) obj.visible = false;
     let cursor = 0;
     let done = false;
-    // 命中缓存的批次不逐套整套渲染（逐批 render 的遍历/状态开销即切换耗时主因），但首次绘制仍会上传
-    // 几何/纹理并创建 GPU 管线，因此按组批量放出可见渲染一次，把首绘成本摊到多帧
-    const GROUP_SIZE = 16;
-    let group = [];
     const shadowWarmed = new Set();
-    const flushGroup = () => {
-      if (group.length === 0) return;
-      // 组内有尚未预热过的深度签名才重绘阴影，否则仅绘制颜色通道
-      const pendingSigs = [];
-      for (const batch of group) {
-        for (const sig of batch.shadowSigs) {
-          if (!shadowWarmed.has(sig)) pendingSigs.push(sig);
-        }
-      }
-      const needShadow = pendingSigs.length > 0;
-      for (const batch of group) {
-        for (const obj of batch.objects) obj.visible = true;
-      }
-      postProcessor.warmUpSceneOnly(scene, camera, { shadow: needShadow });
-      if (needShadow) {
-        for (const sig of pendingSigs) shadowWarmed.add(sig);
-      }
-      for (const batch of group) {
-        for (const obj of batch.objects) obj.visible = false;
-      }
-      group = [];
-    };
     const restore = () => {
-      flushGroup();
       for (const obj of tracked) obj.visible = true;
       done = true;
     };
@@ -1003,21 +1090,24 @@ export function createScene(container, campusCenter = { x: -48, z: 15 }, span = 
           const batch = batches[cursor];
           const before = renderer.info.programs ? renderer.info.programs.length : 0;
           postProcessor.warmUpCompile(scene, camera, batch.root);
-          const afterCheck = renderer.info.programs ? renderer.info.programs.length : 0;
+          const after = renderer.info.programs ? renderer.info.programs.length : 0;
           cursor += 1;
-          if (afterCheck > before) {
-            // 确实新增了程序：整套渲染该批并重绘阴影（同步编译深度程序），模拟真实首帧路径
+          // 仅在首次遇到新的阴影深度签名时做单批阴影预热（全校通常仅 3–5 种签名，大幅消除重复渲染耗时）
+          let hasNewShadowSig = false;
+          for (const sig of batch.shadowSigs) {
+            if (!shadowWarmed.has(sig)) {
+              hasNewShadowSig = true;
+              shadowWarmed.add(sig);
+            }
+          }
+          if (hasNewShadowSig) {
             for (const obj of batch.objects) obj.visible = true;
-            postProcessor.warmUpSceneOnly(scene, camera);
-            for (const sig of batch.shadowSigs) shadowWarmed.add(sig);
+            postProcessor.warmUpSceneOnly(scene, camera, { shadow: true });
             for (const obj of batch.objects) obj.visible = false;
-            const after = renderer.info.programs ? renderer.info.programs.length : 0;
-            newPrograms += Math.max(0, after - before);
+          }
+          if (after > before) {
+            newPrograms += after - before;
             if (newPrograms >= maxNewPrograms) break;
-          } else {
-            // 程序命中缓存：攒组，不单独整套渲染
-            group.push(batch);
-            if (group.length >= GROUP_SIZE) flushGroup();
           }
           if (performance.now() - t0 >= maxFrameMs) break;
         }
@@ -1158,6 +1248,8 @@ export function createScene(container, campusCenter = { x: -48, z: 15 }, span = 
       weatherListeners.clear();
     },
     setTimeOfDay,
+    setSolarTime,
+    getSolarHour: () => currentSolarHour,
     setSeason,
     setWeather,
     setAtmosphere,

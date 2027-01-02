@@ -1,6 +1,7 @@
 // 降雪粒子：GPU 点精灵雪幕，围绕镜头在包围盒内取模环绕（零 CPU 每帧顶点循环）。
-// 仅负责粒子与开关；积雪覆地/屋顶由 environment.js 复用冬季 uniform 实现。
+// 支持小雪 / 中雪 / 大雪三档独立粒子密度、雪花尺寸、飘落速度与风偏；极端暴雪演练可按需覆写。
 import * as THREE from 'three';
+import { getSnowTier, isPeacefulNightPreset } from './config.js';
 
 export function createSnowfallSystem(group) {
   const snowGroup = new THREE.Group();
@@ -9,7 +10,7 @@ export function createSnowfallSystem(group) {
   snowGroup.userData.noMerge = true;
   group.add(snowGroup);
 
-  const MAX_FLAKES = 1400;
+  const MAX_FLAKES = 2800;
   // 估算：雪幕包围盒 46m × 24m × 46m，随镜头无缝取模环绕
   const BOX_W = 46;
   const BOX_H = 24;
@@ -55,6 +56,7 @@ export function createSnowfallSystem(group) {
       uOpacity: { value: 0.82 },
       uDpr: { value: dpr },
       uFallSpeed: { value: 2.6 },
+      uSizeScale: { value: 1.0 },
     },
     vertexShader: [
       '#include <common>',
@@ -67,6 +69,7 @@ export function createSnowfallSystem(group) {
       'uniform vec3 uWind;',
       'uniform float uDpr;',
       'uniform float uFallSpeed;',
+      'uniform float uSizeScale;',
       'varying float vSoft;',
       'void main() {',
       '  float speed = aMeta.y;',
@@ -83,7 +86,7 @@ export function createSnowfallSystem(group) {
       '  vec4 mvPosition = viewMatrix * vec4(worldPos, 1.0);',
       '  gl_Position = projectionMatrix * mvPosition;',
       '  float dist = max(1.0, -mvPosition.z);',
-      '  gl_PointSize = clamp(aMeta.x * 780.0 * uDpr / dist, 1.4, 26.0);',
+      '  gl_PointSize = clamp(aMeta.x * uSizeScale * 780.0 * uDpr / dist, 1.2, 28.0);',
       '  vSoft = (1.0 - smoothstep(20.0, 30.0, dist)) * smoothstep(1.0, 2.4, dist);',
       '  #include <logdepthbuf_vertex>',
       '}',
@@ -114,8 +117,15 @@ export function createSnowfallSystem(group) {
   let quality = 'high';
   let extremeSnow = null;
 
+  const SNOW_TIER_SPECS = {
+    1: { low: 100, medium: 220, high: 380, opacity: 0.60, fallSpeed: 1.55, sizeScale: 0.72, wind: [0.55, 0, -0.22] },
+    2: { low: 280, medium: 660, high: 1100, opacity: 0.78, fallSpeed: 2.55, sizeScale: 1.05, wind: [1.45, 0, -0.55] },
+    3: { low: 620, medium: 1650, high: MAX_FLAKES, opacity: 0.94, fallSpeed: 3.85, sizeScale: 1.62, wind: [3.20, 0, -1.40] },
+  };
+
   function refreshState() {
-    const active = weatherKey === 'snow' || Boolean(extremeSnow);
+    const tier = getSnowTier(weatherKey);
+    const active = tier > 0 || Boolean(extremeSnow);
     snowGroup.visible = active;
     if (!active) return;
     if (extremeSnow) {
@@ -125,15 +135,19 @@ export function createSnowfallSystem(group) {
       const w = extremeSnow.wind || [6.2, 0, -2.6];
       mat.uniforms.uWind.value.set(w[0], w[1], w[2]);
       mat.uniforms.uFallSpeed.value = extremeSnow.fallSpeed ?? 4.8;
+      mat.uniforms.uSizeScale.value = extremeSnow.sizeScale ?? 1.32;
       return;
     }
-    const count = quality === 'low' ? 320 : quality === 'medium' ? 760 : MAX_FLAKES;
+    const spec = SNOW_TIER_SPECS[tier] || SNOW_TIER_SPECS[2];
+    const count = quality === 'low' ? spec.low : quality === 'medium' ? spec.medium : spec.high;
     geo.setDrawRange(0, count);
     const isDusk = modeKey === 'dusk';
-    const isNight = modeKey === 'apocalypse' || modeKey === 'dawn';
-    mat.uniforms.uOpacity.value = isDusk ? 0.72 : isNight ? 0.5 : 0.82;
-    mat.uniforms.uWind.value.set(isDusk ? 1.6 : 1.1, 0, isDusk ? 0.6 : -0.45);
-    mat.uniforms.uFallSpeed.value = 2.6;
+    const isNight = modeKey === 'apocalypse' || modeKey === 'dawn' || isPeacefulNightPreset(modeKey);
+    const visMul = isNight ? 0.66 : isDusk ? 0.86 : 1.0;
+    mat.uniforms.uOpacity.value = spec.opacity * visMul;
+    mat.uniforms.uWind.value.set(spec.wind[0] * (isDusk ? 1.15 : 1.0), spec.wind[1], spec.wind[2]);
+    mat.uniforms.uFallSpeed.value = spec.fallSpeed;
+    mat.uniforms.uSizeScale.value = spec.sizeScale;
   }
 
   return {

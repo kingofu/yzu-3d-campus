@@ -58,7 +58,7 @@ import {
   loadStaticPbrTexture,
 } from './textures.js';
 import { ringBounds, ringCenter } from './data.js';
-import { SCENIC_WALK_VIEWS } from './config.js';
+import { SCENIC_WALK_VIEWS, getSnowTier, isPeacefulLitPreset, isPeacefulNightPreset, resolveWeatherPref } from './config.js';
 import { GLOBAL_SNOW_UNIFORM, GLOBAL_GROUND_SNOW_UNIFORM, GLOBAL_LAWN_COLOR_UNIFORM, applyRoofSnow, applySignNightGlow } from './hero-helpers.js';
 import { createSnowfallSystem } from './snowfall.js';
 import { createCampusAtmosphere } from './atmosphere.js';
@@ -218,6 +218,10 @@ function smoothShapeFromRing(ring) {
 function pointNearBridges(x, z, bridges, extraLat = 2.4, extraLen = 1.6) {
   if (!bridges || bridges.length === 0) return false;
   for (const br of bridges) {
+    if (br.kind === 'circle') {
+      if (Math.hypot(x - br.cx, z - br.cz) <= (br.radius || 4) + extraLat) return true;
+      continue;
+    }
     const vx = x - br.x0;
     const vz = z - br.z0;
     const proj = vx * br.dx + vz * br.dz;
@@ -2474,8 +2478,9 @@ function addWatersAndPavilion(group, data, pickables, waterUniforms, foliageWind
       if (heroWater.material?.uniforms?.size) heroWater.material.uniforms.size.value = 2.8;
       heroWater.rotation.x = -Math.PI / 2;
       heroWater.position.y = planarBaseY;
-      // 高画质 768 HDR 镜面反射：Layer 1 仅反射天空/建筑/桥梁/乔木 + 相机智能降频（移动 4 帧/静止 24 帧）
-      heroWater.userData.reflectionInterval = 4;
+      // 高画质 768 HDR 镜面反射：Layer 1 仅反射天空/建筑/桥梁/乔木；移动/转向逐帧零延迟更新，静止 12 帧复用
+      heroWater.userData.reflectionInterval = 1;
+      heroWater.userData.stationaryReflectionInterval = 12;
       heroWater.userData._reflectionPhase = 0;
       heroWater.userData.reflectionLayer = 1;
       heroWater.userData.skipWaterReflection = true;
@@ -2506,7 +2511,8 @@ function addWatersAndPavilion(group, data, pickables, waterUniforms, foliageWind
       if (extraWater.material?.uniforms?.size) extraWater.material.uniforms.size.value = 2.8;
       extraWater.rotation.x = -Math.PI / 2;
       extraWater.position.y = 0.295;
-      extraWater.userData.reflectionInterval = 4;
+      extraWater.userData.reflectionInterval = 1;
+      extraWater.userData.stationaryReflectionInterval = 12;
       extraWater.userData._reflectionPhase = 2;
       extraWater.userData.reflectionLayer = 1;
       extraWater.userData.skipWaterReflection = true;
@@ -3431,7 +3437,8 @@ function addWatersAndPavilion(group, data, pickables, waterUniforms, foliageWind
         island.receiveShadow = true;
         lpGroup.add(island);
         const rockGeos = [];
-        const rockOffsets = [[-4.8, 0.82, 3.2, 1.55], [4.5, 0.92, 2.8, 1.40], [-3.6, 0.96, -4.1, 1.48], [3.8, 0.88, -3.5, 1.32], [0.5, 0.80, 5.4, 1.24]];
+        // 太湖石假山布置于岛西/东/北三侧草坡，完整让开南向双桥登岛与东南/西南登亭石阶廊道
+        const rockOffsets = [[-5.6, 0.82, 0.4, 1.32], [5.5, 0.88, 0.3, 1.28], [-3.8, 0.96, -4.3, 1.48], [3.9, 0.88, -3.8, 1.32], [0.0, 0.86, -5.2, 1.22]];
         rockOffsets.forEach(([rx, ry, rz, rr], rIdx) => {
           // 叠石嶙峋太湖假山峰（主峰 + 斜倚副石，低细分棱角微扰动，告别光滑圆丘）
           for (let sub = 0; sub < 2; sub += 1) {
@@ -3512,14 +3519,14 @@ function addWatersAndPavilion(group, data, pickables, waterUniforms, foliageWind
           mountBlenderGroup(lpGroup, blPav.group, [0, baseY + 0.72, 0]);
         }
 
-        // 5 段 90° 直角折转汉白玉九曲桥（镂空栏板 + 莲花望柱 + 桥墩，连通湖心岛与东南 6×5m 亲水方形石台）
+        // 5 段 90° 直角折转汉白玉九曲桥（镂空栏板 + 莲花望柱 + 桥墩，连通湖心岛与东南 6×5m 亲水方形石台并直落东南干岸）
         const bridgePts = [
           [lx, lz + 7],
           [lx, lz + 12],
           [lx + 9, lz + 12],
           [lx + 9, lz + 7],
           [lx + 18, lz + 7],
-          [lx + 18, lz + 17],
+          [lx + 18, lz + 19.2],
         ];
         const bGeos = [];
         for (let bi = 0; bi < bridgePts.length - 1; bi += 1) {
@@ -3574,28 +3581,72 @@ function addWatersAndPavilion(group, data, pickables, waterUniforms, foliageWind
               bal.translate(rcx + ux * (f * rLen), 1.24, rcz + uz * (f * rLen));
               bGeos.push(bal);
             }
+            // 望柱置于栏杆拐角/端点外侧（绝不挡在桥面中央）
+            const startPost = new THREE.BoxGeometry(0.24, 1.04, 0.24);
+            startPost.translate(rcx - ux * (rLen * 0.5), 1.22, rcz - uz * (rLen * 0.5));
+            bGeos.push(startPost);
+            if (bi === bridgePts.length - 2) {
+              const endPost = new THREE.BoxGeometry(0.24, 1.04, 0.24);
+              endPost.translate(rcx + ux * (rLen * 0.5), 1.22, rcz + uz * (rLen * 0.5));
+              bGeos.push(endPost);
+            }
           }
-          const post = new THREE.BoxGeometry(0.28, 1.08, 0.28);
-          post.translate(x1, 1.24, z1);
-          bGeos.push(post);
           const pier = new THREE.BoxGeometry(0.55, 0.9, 0.55);
           pier.translate(x1, 0.32, z1);
           bGeos.push(pier);
         }
-        // 终节点柱墩 + 东南岸 6×5m 亲水方形石台（北侧留出 2.2m 桥口畅通不横封）
+        // 终节点柱墩 + 东南岸 6×5m 亲水方形石台（北侧留出 2.2m 桥口畅通不横封）+ 南侧 4 级下岸汉白玉石阶（顺落至东南干岸步道 z≈+4.65）
         const [ex, ez] = bridgePts[bridgePts.length - 1];
         const endPier = new THREE.BoxGeometry(0.55, 0.9, 0.55); endPier.translate(ex, 0.32, ez); bGeos.push(endPier);
         const terraceG = new THREE.BoxGeometry(6.0, 0.86, 5.0);
-        terraceG.translate(lx + 18, 0.43, lz + 18.5);
+        terraceG.translate(lx + 18, 0.43, lz + 20.7);
         bGeos.push(terraceG);
         for (const [rx, rz, rw, rd] of [
-          [lx + 15.05, lz + 18.5, 0.14, 5.0],
-          [lx + 20.95, lz + 18.5, 0.14, 5.0],
-          [lx + 15.65, lz + 16.05, 1.30, 0.14],
-          [lx + 20.35, lz + 16.05, 1.30, 0.14],
+          [lx + 15.05, lz + 20.7, 0.14, 5.0],
+          [lx + 20.95, lz + 20.7, 0.14, 5.0],
+          [lx + 15.65, lz + 18.25, 1.30, 0.14],
+          [lx + 20.35, lz + 18.25, 1.30, 0.14],
         ]) {
           const rTop = new THREE.BoxGeometry(rw, 0.12, rd); rTop.translate(rx, 1.48, rz); bGeos.push(rTop);
           const rBot = new THREE.BoxGeometry(rw, 0.42, rd); rBot.translate(rx, 1.08, rz); bGeos.push(rBot);
+        }
+        // 亲水方形石台南侧下岸 4 级石阶（z = lz+23.2 = +3.2 向下稳落东南干岸步道 z = +4.85）
+        for (const [stepZ, stepTop] of [
+          [lz + 23.45, 0.70],
+          [lz + 23.85, 0.52],
+          [lz + 24.25, 0.34],
+          [lz + 24.65, 0.18],
+        ]) {
+          const sh = stepTop + 0.12;
+          const sg = new THREE.BoxGeometry(3.2, sh, 0.42);
+          sg.translate(lx + 18, (stepTop - 0.12) * 0.5, stepZ);
+          bGeos.push(sg);
+        }
+        // 九曲桥北端（P0）接湖心岛 2 级抬升石阶（y=0.86 → 岛顶 y=1.325）
+        for (const [stepZ, stepTop] of [
+          [lz + 6.45, 1.02],
+          [lz + 5.95, 1.20],
+        ]) {
+          const sh = stepTop + 0.10;
+          const sg = new THREE.BoxGeometry(2.3, sh, 0.52);
+          sg.translate(lx, (stepTop - 0.10) * 0.5, stepZ);
+          bGeos.push(sg);
+        }
+        // 湖心亭东南/西南两处无坐凳敞开拱门（±30° 方向，正好分别对准九曲桥与南侧拱桥）各设 3 级汉白玉登亭石阶（岛顶 y=1.325 → 亭台面 y=2.07）
+        for (const stairAng of [-Math.PI / 6, Math.PI / 6]) {
+          const sxDir = Math.sin(stairAng);
+          const szDir = Math.cos(stairAng);
+          for (const [rDist, stepTop] of [
+            [4.55, 1.54],
+            [4.10, 1.76],
+            [3.66, 1.96],
+          ]) {
+            const sh = stepTop - 1.10;
+            const sg = new THREE.BoxGeometry(2.3, sh, 0.48);
+            sg.rotateY(stairAng);
+            sg.translate(lx + sxDir * rDist, 1.10 + sh * 0.5, lz + szDir * rDist);
+            bGeos.push(sg);
+          }
         }
         const bridgeMesh = new THREE.Mesh(mergeSimpleGeometries(bGeos), marbleMat);
         bridgeMesh.castShadow = true;
@@ -3615,22 +3666,108 @@ function addWatersAndPavilion(group, data, pickables, waterUniforms, foliageWind
           mountBlenderGroup(hBrHolder, blHuxinBr.group, [0, 0, 0], [1.92, 0.90, 0.92]);
           const hApronGeos = [];
           const southStepDefs = [
-            { zOff: 7.62, top: 0.76 },
-            { zOff: 7.83, top: 0.56 },
-            { zOff: 8.04, top: 0.36 },
+            { zWorld: 7.62, top: 0.76 },
+            { zWorld: 7.83, top: 0.56 },
+            { zWorld: 8.04, top: 0.36 },
           ];
           for (const sd of southStepDefs) {
             const hBox = sd.top + 0.10;
-            const g = new THREE.BoxGeometry(2.40, hBox, 0.21);
-            g.translate(lx - 3.8, (sd.top - 0.10) * 0.5, lz + sd.zOff);
+            const g = new THREE.BoxGeometry(2.40, hBox, 0.22);
+            g.translate(lx - 3.8, (sd.top - 0.10) * 0.5, sd.zWorld);
             hApronGeos.push(g);
           }
-          const hApronMesh = new THREE.Mesh(mergeSimpleGeometries(hApronGeos), marbleMat);
+          const archStepMat = getSharedEnvMat('jyn_arch_step_granite', () => applyRoofSnow(new THREE.MeshStandardMaterial({
+            color: '#c8bfb0',
+            bumpMap: getStoneBumpMap(),
+            bumpScale: 0.04,
+            roughness: 0.84,
+          }), { minUp: 0.45, maxUp: 0.84, strength: 0.85 }));
+          const hApronMesh = new THREE.Mesh(mergeSimpleGeometries(hApronGeos), archStepMat);
           hApronMesh.castShadow = true;
           hApronMesh.receiveShadow = true;
           hApronMesh.userData.noMerge = true;
           group.add(hApronMesh);
         }
+
+        // 将九曲桥（5 段 + 东南方石台与下岸石阶 + 岛端上阶）、南侧江南拱桥、湖心岛与湖心亭台面全部写入 bridges，
+        // 让玩家可从东南九曲桥或南侧拱桥顺畅步行登岛并直接步入湖心亭内部。
+        const pushWalkSeg = (x0, z0, x1, z1, halfWidth, fullHalfWidth, getDeckY) => {
+          const ddx = x1 - x0;
+          const ddz = z1 - z0;
+          const segL = Math.hypot(ddx, ddz);
+          if (segL < 0.05) return;
+          const ux = ddx / segL;
+          const uz = ddz / segL;
+          bridges.push({
+            x0, z0, x1, z1,
+            dx: ux, dz: uz,
+            rx: -uz, rz: ux,
+            nx: -uz, nz: ux,
+            len: segL,
+            halfWidth,
+            fullHalfWidth,
+            kind: 'footbridge',
+            getDeckY,
+          });
+        };
+        // 1) 九曲桥 5 段（deck y = 0.86）
+        for (let bi = 0; bi < bridgePts.length - 1; bi += 1) {
+          const [bx0, bz0] = bridgePts[bi];
+          const [bx1, bz1] = bridgePts[bi + 1];
+          pushWalkSeg(bx0, bz0, bx1, bz1, 1.28, 1.35, () => 0.86);
+        }
+        // 2) 九曲桥东南亲水方形石台（z ∈ [-1.0, +3.2], x ∈ [-113, -107]）+ 南侧下岸石阶（z ∈ [+3.2, +5.2] 接干岸步道）
+        pushWalkSeg(lx + 18, lz + 19.0, lx + 18, lz + 23.2, 2.95, 3.15, () => 0.86);
+        pushWalkSeg(lx + 18, lz + 23.2, lx + 18, lz + 25.2, 1.85, 2.0, (u) => 0.86 - (0.86 - 0.14) * u);
+        // 3) 九曲桥北端登岛石阶（z = -13.0 → -14.4）
+        pushWalkSeg(lx, lz + 7.0, lx, lz + 5.6, 1.28, 1.4, (u) => 0.86 + (1.325 - 0.86) * u);
+        // 4) 南侧江南景观拱桥（中心 z = lz+16.8 = -3.2，北接岛坡 z = -14.2，南落干岸 z = +8.4）
+        if (blHuxinBr) {
+          const archCenterZ = lz + 16.8;
+          pushWalkSeg(lx - 3.8, archCenterZ - 11.0, lx - 3.8, archCenterZ + 11.6, 1.30, 1.55, (u) => {
+            const zCur = (archCenterZ - 11.0) + u * 22.6;
+            const localX = (zCur - archCenterZ) / 1.92;
+            if (localX >= -5.0 && localX <= 5.0) {
+              return 1.06 + 0.90 * 1.30 * Math.pow(Math.max(0, Math.cos((localX / 5.0) * Math.PI * 0.5)), 1.15);
+            }
+            if (localX < -5.0) {
+              // 北端嵌入岛坡（z = -12.8 → -14.2，y = 1.06 → 1.325）
+              const tN = Math.max(0, Math.min(1, (-12.8 - zCur) / 1.4));
+              return 1.06 + (1.325 - 1.06) * tN;
+            }
+            // 南端 GLB 踏步 + 3 级落岸石阶（z = +6.4 → +8.4，y = 1.06 → 0.16）
+            const tS = Math.max(0, Math.min(1, (zCur - 6.4) / 2.0));
+            return 1.06 - (1.06 - 0.16) * tS;
+          });
+        }
+        // 5) 湖心亭东南/西南两处登亭石阶（±30° 对齐敞开拱门，岛顶 y=1.325 → 六角亭台面 y=2.07）
+        for (const stairAng of [-Math.PI / 6, Math.PI / 6]) {
+          const sxDir = Math.sin(stairAng);
+          const szDir = Math.cos(stairAng);
+          pushWalkSeg(
+            lx + sxDir * 4.95, lz + szDir * 4.95,
+            lx + sxDir * 3.15, lz + szDir * 3.15,
+            1.35, 1.45,
+            (u) => 1.325 + (2.07 - 1.325) * u
+          );
+        }
+        // 6) 湖心岛圆形可行走草坪（r = 7.5m）+ 湖心亭六角石台内圈（r = 3.45m, y = 2.07）
+        bridges.push({
+          kind: 'circle',
+          cx: lx,
+          cz: lz,
+          radius: 7.5,
+          fullHalfWidth: 8.2,
+          getDeckY: (dist) => (dist <= 6.6 ? 1.325 : Math.max(1.04, 1.325 - ((dist - 6.6) / 1.1) * 0.28)),
+        });
+        bridges.push({
+          kind: 'circle',
+          cx: lx,
+          cz: lz,
+          radius: 3.45,
+          fullHalfWidth: 3.8,
+          getDeckY: () => 2.07,
+        });
 
         // 0.65m 天然灰岩块石驳岸（密排棱角景石，替代白色圆扁球）
         const lakeObj = (data.水系 || []).find((w) => (w.名称 || '').includes('湖心'));
@@ -3652,8 +3789,9 @@ function addWatersAndPavilion(group, data, pickables, waterUniforms, foliageWind
               const f = ri / nRock;
               const rx = x1 + (x2 - x1) * f;
               const rz = z1 + (z2 - z1) * f;
-              // 景观拱桥南北落岸与桥位廊道内不铺方驳岸石，由桥台实体墙与石阶直接接地，避免石块顶穿踏步
-              if (Math.abs(rx - (lx - 3.8)) < 2.3 && rz > -14.2 && rz < 8.3) continue;
+              // 景观拱桥与九曲桥东南方石台下岸石阶廊道内不铺方驳岸石，保持登桥口完全畅通
+              if (Math.abs(rx - (lx - 3.8)) < 2.3 && rz > -14.2 && rz < 8.5) continue;
+              if (Math.abs(rx - (lx + 18)) < 3.4 && rz > lz + 20.5 && rz < lz + 26.5) continue;
               const szR = 0.72 + ((li * 7 + ri * 13) % 5) * 0.12;
               const rg = new THREE.BoxGeometry(szR * 1.45, 0.62 + ((ri * 3) % 3) * 0.16, szR * 1.05);
               rg.rotateY(Math.atan2(x2 - x1, z2 - z1) + ((ri % 3) - 1) * 0.25);
@@ -8300,20 +8438,22 @@ function addSpecialLandmarks(group, data, pickables, envUniforms = null) {
     ring.position.y = 0.22;
     markerGroup.add(ring);
 
-    const gemGeo = item.类型 === 'lamp'
-      ? new THREE.SphereGeometry(1.15, 16, 16)
-      : new THREE.OctahedronGeometry(1.35, 0);
-    const gemMat = new THREE.MeshStandardMaterial({
-      color: accent,
-      emissive: accent,
-      emissiveIntensity: item.类型 === 'lamp' ? 0.65 : 0.35,
-      roughness: 0.25,
-      metalness: 0.3,
-    });
-    const gem = new THREE.Mesh(gemGeo, gemMat);
-    gem.position.y = 4.6;
-    gem.castShadow = true;
-    markerGroup.add(gem);
+    // 亭顶/建筑上方悬浮菱形已移除；仅灯位保留发光球标（当前无 lamp 数据）
+    let gem = null;
+    if (item.类型 === 'lamp') {
+      const gemGeo = new THREE.SphereGeometry(1.15, 16, 16);
+      const gemMat = new THREE.MeshStandardMaterial({
+        color: accent,
+        emissive: accent,
+        emissiveIntensity: 0.65,
+        roughness: 0.25,
+        metalness: 0.3,
+      });
+      gem = new THREE.Mesh(gemGeo, gemMat);
+      gem.position.y = 4.6;
+      gem.castShadow = true;
+      markerGroup.add(gem);
+    }
 
     const pole = new THREE.Mesh(
       new THREE.CylinderGeometry(0.12, 0.16, 3.2, 8),
@@ -8322,7 +8462,8 @@ function addSpecialLandmarks(group, data, pickables, envUniforms = null) {
     pole.position.y = 1.6;
     markerGroup.add(pole);
 
-    gem.userData.pickMeta = {
+    const pickTarget = gem || pole;
+    pickTarget.userData.pickMeta = {
       kind: 'landmark',
       id: `landmark/${item.名称}`,
       name: item.名称,
@@ -8333,8 +8474,8 @@ function addSpecialLandmarks(group, data, pickables, envUniforms = null) {
       topY: 7.5,
       span: 24,
     };
-    pickables.push(gem);
-    animatedMarkers.push({ mesh: gem, baseY: 4.6, phase: lx * 0.05 + lz * 0.03 });
+    pickables.push(pickTarget);
+    if (gem) animatedMarkers.push({ mesh: gem, baseY: 4.6, phase: lx * 0.05 + lz * 0.03 });
     group.add(markerGroup);
   }
 
@@ -11335,15 +11476,21 @@ function addStreetFurniture(group, data, bounds, junctions = [], bridges = [], t
     emissiveIntensity: 0.08,
     roughness: 0.32,
   });
+  const unlitLampGlassMat = new THREE.MeshStandardMaterial({
+    color: '#8f9aa6',
+    roughness: 0.36,
+    metalness: 0.08,
+  });
   const graniteMat = new THREE.MeshStandardMaterial({ color: '#c4c1b8', roughness: 0.72, metalness: 0.05 });
   const benchLegMat = new THREE.MeshStandardMaterial({ color: '#7a7d80', roughness: 0.85 });
   const signPostMat = new THREE.MeshStandardMaterial({ color: '#39464d', roughness: 0.55, metalness: 0.4 });
   const signBoardMat = new THREE.MeshStandardMaterial({ color: '#1f644c', roughness: 0.45 });
   const zebraMat = new THREE.MeshBasicMaterial({ color: '#eef0ec', transparent: true, opacity: 0.72, depthWrite: false });
   const scalable = [];
-  // 仅路灯成对实例：深夜自动时钟下按比例减少点亮/保留的路灯数量（树干、石球、长凳、导视牌不受影响）
-  const lampScalables = [];
+  // 深夜自动熄灯仅切换灯头亮灭（灯杆始终按画质全量保留立于原地，不凭空消失）
+  const lampHeadPairs = [];
   const lampDisasterGroups = [];
+  const _offMatTmp = new THREE.Matrix4();
   let lampDisasterDirty = false;
   let lampQualityTier = 'high';
   let lampPresetKey = 'afternoon';
@@ -11351,12 +11498,21 @@ function addStreetFurniture(group, data, bounds, junctions = [], bridges = [], t
   let lampNightAuto = false;
   function applyStreetCounts() {
     const qRatio = lampQualityTier === 'low' ? 0.35 : lampQualityTier === 'medium' ? 0.70 : 1.0;
-    const timeRatio = (lampNightAuto && lampPresetKey === 'dusk') ? lampNightRatio : 1;
+    const timeRatio = (lampNightAuto && isPeacefulLitPreset(lampPresetKey)) ? lampNightRatio : 1;
     for (const item of scalable) {
       item.mesh.count = Math.max(1, Math.round(item.full * qRatio));
     }
-    for (const item of lampScalables) {
-      item.mesh.count = Math.max(1, Math.round(item.full * qRatio * timeRatio));
+    for (const pair of lampHeadPairs) {
+      const totalVis = Math.max(1, Math.round(pair.full * qRatio));
+      const litCount = Math.max(1, Math.min(totalVis, Math.round(totalVis * timeRatio)));
+      pair.litInst.count = litCount;
+      const offCount = Math.max(0, totalVis - litCount);
+      for (let k = 0; k < offCount; k += 1) {
+        pair.litInst.getMatrixAt(litCount + k, _offMatTmp);
+        pair.offInst.setMatrixAt(k, _offMatTmp);
+      }
+      pair.offInst.count = offCount;
+      if (offCount > 0) pair.offInst.instanceMatrix.needsUpdate = true;
     }
     syncStreetCollisions();
   }
@@ -11379,8 +11535,11 @@ function addStreetFurniture(group, data, bounds, junctions = [], bridges = [], t
     ];
     const blMagPole = getCachedBlenderSubmeshGeometrySync('lego', 'lamp_magnolia', 'pole');
     const blMagGlobe = getCachedBlenderSubmeshGeometrySync('lego', 'lamp_magnolia', 'globes');
+    const globeGeoFinal = blMagPole && blMagGlobe ? blMagGlobe : mergeSimpleGeometries(globeParts);
     const poleInst = new THREE.InstancedMesh(blMagPole && blMagGlobe ? blMagPole : mergeSimpleGeometries(poleParts), whitePoleMat, n);
-    const globeInst = new THREE.InstancedMesh(blMagPole && blMagGlobe ? blMagGlobe : mergeSimpleGeometries(globeParts), lampGlobeMat, n);
+    const globeInst = new THREE.InstancedMesh(globeGeoFinal, lampGlobeMat, n);
+    const offGlobeInst = new THREE.InstancedMesh(globeGeoFinal, unlitLampGlassMat, n);
+    offGlobeInst.count = 0;
     poleInst.castShadow = true;
     magnoliaLamps.forEach((l, idx) => {
       dummy.position.set(l.x, 0, l.z);
@@ -11389,12 +11548,14 @@ function addStreetFurniture(group, data, bounds, junctions = [], bridges = [], t
       dummy.updateMatrix();
       poleInst.setMatrixAt(idx, dummy.matrix);
       globeInst.setMatrixAt(idx, dummy.matrix);
+      offGlobeInst.setMatrixAt(idx, dummy.matrix);
     });
     poleInst.instanceMatrix.needsUpdate = true;
     globeInst.instanceMatrix.needsUpdate = true;
-    streetGroup.add(poleInst, globeInst);
-    scalable.push({ mesh: poleInst, full: n }, { mesh: globeInst, full: n });
-    lampScalables.push({ mesh: poleInst, full: n }, { mesh: globeInst, full: n });
+    offGlobeInst.instanceMatrix.needsUpdate = true;
+    streetGroup.add(poleInst, globeInst, offGlobeInst);
+    scalable.push({ mesh: poleInst, full: n });
+    lampHeadPairs.push({ litInst: globeInst, offInst: offGlobeInst, full: n });
     lampDisasterGroups.push({ list: magnoliaLamps, poleInst, headInst: globeInst });
   }
 
@@ -11409,8 +11570,11 @@ function addStreetFurniture(group, data, bounds, junctions = [], bridges = [], t
     lanternGeo.translate(0, 3.84, 0);
     const blPalFrame = getCachedBlenderSubmeshGeometrySync('lego', 'lamp_palace', 'frame');
     const blPalGlass = getCachedBlenderSubmeshGeometrySync('lego', 'lamp_palace', 'glass');
+    const glassGeoFinal = blPalFrame && blPalGlass ? blPalGlass : lanternGeo;
     const frameInst = new THREE.InstancedMesh(blPalFrame && blPalGlass ? blPalFrame : mergeSimpleGeometries(frameParts), darkIronMat, n);
-    const glassInst = new THREE.InstancedMesh(blPalFrame && blPalGlass ? blPalGlass : lanternGeo, lanternGlassMat, n);
+    const glassInst = new THREE.InstancedMesh(glassGeoFinal, lanternGlassMat, n);
+    const offGlassInst = new THREE.InstancedMesh(glassGeoFinal, unlitLampGlassMat, n);
+    offGlassInst.count = 0;
     frameInst.castShadow = true;
     palaceLamps.forEach((l, idx) => {
       dummy.position.set(l.x, 0, l.z);
@@ -11419,12 +11583,14 @@ function addStreetFurniture(group, data, bounds, junctions = [], bridges = [], t
       dummy.updateMatrix();
       frameInst.setMatrixAt(idx, dummy.matrix);
       glassInst.setMatrixAt(idx, dummy.matrix);
+      offGlassInst.setMatrixAt(idx, dummy.matrix);
     });
     frameInst.instanceMatrix.needsUpdate = true;
     glassInst.instanceMatrix.needsUpdate = true;
-    streetGroup.add(frameInst, glassInst);
-    scalable.push({ mesh: frameInst, full: n }, { mesh: glassInst, full: n });
-    lampScalables.push({ mesh: frameInst, full: n }, { mesh: glassInst, full: n });
+    offGlassInst.instanceMatrix.needsUpdate = true;
+    streetGroup.add(frameInst, glassInst, offGlassInst);
+    scalable.push({ mesh: frameInst, full: n });
+    lampHeadPairs.push({ litInst: glassInst, offInst: offGlassInst, full: n });
     lampDisasterGroups.push({ list: palaceLamps, poleInst: frameInst, headInst: glassInst });
   }
 
@@ -11439,8 +11605,11 @@ function addStreetFurniture(group, data, bounds, junctions = [], bridges = [], t
     headGeo.translate(0, 4.86, 0.78);
     const blModPole = getCachedBlenderSubmeshGeometrySync('lego', 'lamp_modern', 'pole');
     const blModHead = getCachedBlenderSubmeshGeometrySync('lego', 'lamp_modern', 'head');
+    const headGeoFinal = blModPole && blModHead ? blModHead : headGeo;
     const mPoleInst = new THREE.InstancedMesh(blModPole && blModHead ? blModPole : mergeSimpleGeometries(mPoleParts), darkIronMat, n);
-    const mHeadInst = new THREE.InstancedMesh(blModPole && blModHead ? blModHead : headGeo, lampGlobeMat, n);
+    const mHeadInst = new THREE.InstancedMesh(headGeoFinal, lampGlobeMat, n);
+    const offHeadInst = new THREE.InstancedMesh(headGeoFinal, unlitLampGlassMat, n);
+    offHeadInst.count = 0;
     mPoleInst.castShadow = true;
     modernLamps.forEach((l, idx) => {
       dummy.position.set(l.x, 0, l.z);
@@ -11449,12 +11618,14 @@ function addStreetFurniture(group, data, bounds, junctions = [], bridges = [], t
       dummy.updateMatrix();
       mPoleInst.setMatrixAt(idx, dummy.matrix);
       mHeadInst.setMatrixAt(idx, dummy.matrix);
+      offHeadInst.setMatrixAt(idx, dummy.matrix);
     });
     mPoleInst.instanceMatrix.needsUpdate = true;
     mHeadInst.instanceMatrix.needsUpdate = true;
-    streetGroup.add(mPoleInst, mHeadInst);
-    scalable.push({ mesh: mPoleInst, full: n }, { mesh: mHeadInst, full: n });
-    lampScalables.push({ mesh: mPoleInst, full: n }, { mesh: mHeadInst, full: n });
+    offHeadInst.instanceMatrix.needsUpdate = true;
+    streetGroup.add(mPoleInst, mHeadInst, offHeadInst);
+    scalable.push({ mesh: mPoleInst, full: n });
+    lampHeadPairs.push({ litInst: mHeadInst, offInst: offHeadInst, full: n });
     lampDisasterGroups.push({ list: modernLamps, poleInst: mPoleInst, headInst: mHeadInst });
   }
 
@@ -11677,11 +11848,10 @@ function addStreetFurniture(group, data, bounds, junctions = [], bridges = [], t
   let solidCircleSink = null;
   function collectVisibleStreetCircles() {
     const qRatio = lampQualityTier === 'low' ? 0.35 : lampQualityTier === 'medium' ? 0.70 : 1.0;
-    const timeRatio = (lampNightAuto && lampPresetKey === 'dusk') ? lampNightRatio : 1;
     const circles = [];
     const addLamps = (list, radius) => {
       if (list.length === 0) return;
-      const n = Math.max(1, Math.min(list.length, Math.round(list.length * qRatio * timeRatio)));
+      const n = Math.max(1, Math.min(list.length, Math.round(list.length * qRatio)));
       for (let i = 0; i < n; i += 1) circles.push([list[i].x, list[i].z, radius]);
     };
     addLamps(magnoliaLamps, 0.22);
@@ -11725,7 +11895,15 @@ function addStreetFurniture(group, data, bounds, junctions = [], bridges = [], t
     },
     setLightingPreset(presetKey) {
       lampPresetKey = presetKey || 'afternoon';
-      const nightGlow = presetKey === 'dawn' ? 2.9 : presetKey === 'dusk' ? 2.4 : presetKey === 'apocalypse' ? 2.2 : 0.06;
+      const nightGlow = presetKey === 'dawn'
+        ? 2.9
+        : isPeacefulNightPreset(presetKey)
+          ? 2.75
+          : presetKey === 'dusk'
+            ? 2.4
+            : presetKey === 'apocalypse'
+              ? 2.2
+              : 0.06;
       lampGlobeMat.emissiveIntensity = nightGlow;
       lanternGlassMat.emissiveIntensity = nightGlow * 1.15;
       applyStreetCounts();
@@ -11748,7 +11926,7 @@ function addStreetFurniture(group, data, bounds, junctions = [], bridges = [], t
       syncStreetCollisions();
     },
     getLampCounts() {
-      return lampScalables.map((item) => ({ count: item.mesh.count, full: item.full }));
+      return lampHeadPairs.map((pair) => ({ count: pair.litInst.count, offCount: pair.offInst.count, full: pair.full }));
     },
     setLampDisaster(opts = null) {
       if (!opts) {
@@ -11874,14 +12052,15 @@ function createAmbientParticles(group, data, bounds) {
   const _pc = new THREE.Color();
 
   function getActiveCount() {
-    if (seasonKey === 'winter') return quality === 'low' ? 100 : quality === 'medium' ? 240 : 480;
+    if (isPeacefulNightPreset(modeKey)) return 0;
+    // 冬季晴/阴不生成飘雪粒子；降雪统一由 snowSystem 按小雪/中雪/大雪三档天气驱动
+    if (seasonKey === 'winter') return 0;
     if (seasonKey === 'autumn') return quality === 'low' ? 0 : quality === 'medium' ? 130 : 260;
     if (seasonKey === 'spring') return quality === 'low' ? 0 : quality === 'medium' ? 120 : 240;
     return quality === 'low' ? 0 : quality === 'medium' ? 75 : 150;
   }
 
   function applyParticleStyle() {
-    const isCombatNight = modeKey === 'dawn' || modeKey === 'apocalypse';
     const activeCount = getActiveCount();
     geo.setDrawRange(0, activeCount);
     points.visible = activeCount > 0 && modeKey !== 'dawn';
@@ -11896,10 +12075,6 @@ function createAmbientParticles(group, data, bounds) {
       pal = ['#ff7245', '#ff985c'];
       mat.opacity = 0.72;
       mat.size = 0.44;
-    } else if (seasonKey === 'winter') {
-      pal = ['#ffffff', '#eaf4ff', '#dcecff'];
-      mat.opacity = modeKey === 'dusk' ? 0.78 : 0.90;
-      mat.size = 0.56;
     } else if (seasonKey === 'spring') {
       pal = ['#ffd0e0', '#ffe8f0', '#f8b4cc', '#fff6f8'];
       mat.opacity = modeKey === 'dusk' ? 0.62 : 0.80;
@@ -11908,7 +12083,7 @@ function createAmbientParticles(group, data, bounds) {
       pal = ['#eab640', '#d88432', '#c85432', '#f2cc58'];
       mat.opacity = modeKey === 'dusk' ? 0.68 : 0.82;
       mat.size = 0.58;
-    } else if (modeKey === 'morning') {
+    } else if (modeKey === 'morning' || modeKey === 'sunrise') {
       pal = ['#ffeef2'];
       mat.opacity = 0.56;
       mat.size = 0.38;
@@ -11920,9 +12095,6 @@ function createAmbientParticles(group, data, bounds) {
       pal = campusId === 'wenhuilu' || campusId === 'shouxi' ? ['#e6be62'] : ['#eef5e6'];
       mat.opacity = 0.48;
       mat.size = 0.36;
-    }
-    if (!isCombatNight && seasonKey === 'winter' && modeKey === 'dusk') {
-      pal = ['#e6effa', '#ffdcc4'];
     }
     for (let i = 0; i < MAX_PARTICLES; i += 1) {
       _pc.set(pal[i % pal.length]);
@@ -12076,7 +12248,8 @@ function createNightLightPools(group, data, junctions = []) {
   let poolNightAuto = false;
 
   function syncVisibility() {
-    const activeNight = modeKey === 'dawn' || modeKey === 'apocalypse' || modeKey === 'dusk';
+    const isPeaceLit = isPeacefulLitPreset(modeKey);
+    const activeNight = modeKey === 'dawn' || modeKey === 'apocalypse' || isPeaceLit;
     poolGroup.visible = activeNight;
     if (!activeNight) {
       for (const pl of pointLights) {
@@ -12105,6 +12278,16 @@ function createNightLightPools(group, data, junctions = []) {
       warmHaloMat.opacity = 0.24;
       coolHaloMat.opacity = 0.18;
       baseLightIntensity = 20;
+    } else if (isPeacefulNightPreset(modeKey)) {
+      warmDecalMat.color.set('#ffc172');
+      coolDecalMat.color.set('#f5b870');
+      warmHaloMat.color.set('#ffca82');
+      coolHaloMat.color.set('#f6c07d');
+      warmDecalMat.opacity = 0.25;
+      coolDecalMat.opacity = 0.20;
+      warmHaloMat.opacity = 0.22;
+      coolHaloMat.opacity = 0.18;
+      baseLightIntensity = 18;
     } else {
       warmDecalMat.color.set('#ffbc70');
       coolDecalMat.color.set('#f5b46e');
@@ -12122,8 +12305,9 @@ function createNightLightPools(group, data, junctions = []) {
 
   function updateLights(focusPos) {
     if (!poolGroup.visible) return;
+    const isPeaceLit = isPeacefulLitPreset(modeKey);
     const baseCount = quality === 'low' ? 0 : quality === 'medium' ? 2 : MAX_POOL_LIGHTS;
-    const nightRatio = (poolNightAuto && modeKey === 'dusk') ? poolNightRatio : 1;
+    const nightRatio = (poolNightAuto && isPeaceLit) ? poolNightRatio : 1;
     const activeCount = baseCount === 0 ? 0 : Math.max(1, Math.min(baseCount, Math.round(baseCount * nightRatio)));
     if (activeCount === 0 || anchors.length === 0) {
       for (const pl of pointLights) {
@@ -12148,9 +12332,11 @@ function createNightLightPools(group, data, junctions = []) {
         pl.position.set(pick.x, pick.height, pick.z);
         const colHex = modeKey === 'apocalypse'
           ? (pick.tone === 'cool' ? '#e8683a' : '#ff8c4a')
-          : (pick.tone === 'cool' ? '#56cef5' : '#ffad58');
+          : isPeaceLit
+            ? '#ffb662'
+            : (pick.tone === 'cool' ? '#56cef5' : '#ffad58');
         pl.color.set(colHex);
-        pl.intensity = baseLightIntensity * (modeKey === 'dusk' ? (0.55 + 0.45 * nightRatio) : 1);
+        pl.intensity = baseLightIntensity * (isPeaceLit ? (0.55 + 0.45 * nightRatio) : 1);
       } else {
         pl.intensity = 0;
       }
@@ -12431,8 +12617,9 @@ function createNightRainSystem(group) {
         return;
       }
       const isDawn = modeKey === 'dawn';
+      const isNightDark = isPeacefulNightPreset(modeKey);
       const isDusk = modeKey === 'dusk';
-      rainMat.uniforms.uOpacity.value = isDawn ? 0.44 : isDusk ? 0.42 : 0.50;
+      rainMat.uniforms.uOpacity.value = isDawn ? 0.44 : isNightDark ? 0.36 : isDusk ? 0.42 : 0.50;
       if (isDawn) rainMat.uniforms.uWind.value.set(2.8, -21.0, 1.6);
       else rainMat.uniforms.uWind.value.set(1.4, -17.5, 0.8);
       const count = quality === 'medium' ? Math.floor(MAX_DROPS * 0.5) : MAX_DROPS;
@@ -12499,6 +12686,41 @@ export async function buildEnvironment(parentGroup, data, bounds, pickables) {
   addUndergroundGarages(envGroup, data, pickables);
   await yieldFrame();
   const { junctions, bridges, bridgeLampMats } = addRoads(envGroup, data, wettableSurfaces);
+  // 广场/道路铺装积雪 uniform（仅在中雪轻覆 / 大雪厚覆时平滑浮现，零额外 DrawCall）
+  const pavingSnowUniform = { value: 0.0 };
+  const boundPavingMats = new Set();
+  for (const item of wettableSurfaces) {
+    const m = item.mat;
+    if (!m || boundPavingMats.has(m)) continue;
+    boundPavingMats.add(m);
+    if (m.userData?.pavingSnowUniform) {
+      m.userData.pavingSnowUniform.value = 0.0;
+      continue;
+    }
+    m.userData = m.userData || {};
+    m.userData.pavingSnowUniform = pavingSnowUniform;
+    m.customProgramCacheKey = () => 'yzu_paving_snow_v1';
+    m.onBeforeCompile = (shader) => {
+      shader.uniforms.uPavingSnow = m.userData.pavingSnowUniform;
+      shader.vertexShader = shader.vertexShader
+        .replace('#include <common>', '#include <common>\nvarying vec3 vPaveWorld;')
+        .replace('#include <worldpos_vertex>', '#include <worldpos_vertex>\nvPaveWorld = (modelMatrix * vec4(transformed, 1.0)).xyz;');
+      shader.fragmentShader = shader.fragmentShader
+        .replace('#include <common>', '#include <common>\nuniform float uPavingSnow;\nvarying vec3 vPaveWorld;')
+        .replace(
+          '#include <color_fragment>',
+          `#include <color_fragment>
+          if (uPavingSnow > 0.005) {
+            vec2 pwp = vPaveWorld.xz;
+            float pPatch = 0.5 + 0.34 * sin(pwp.x * 0.08 + cos(pwp.y * 0.07) * 1.4) * cos(pwp.y * 0.09)
+              + 0.16 * sin(pwp.x * 0.27 - pwp.y * 0.23);
+            float snowAmt = clamp((uPavingSnow * 1.18 - 0.12) + (pPatch - 0.5) * 0.38, 0.0, 0.94) * smoothstep(0.0, 0.18, uPavingSnow);
+            vec3 pSnow = mix(vec3(0.84, 0.89, 0.94), vec3(0.96, 0.98, 1.00), clamp(pPatch, 0.0, 1.0));
+            diffuseColor.rgb = mix(diffuseColor.rgb, pSnow, snowAmt);
+          }`
+        );
+    };
+  }
   await yieldFrame();
   const { lakeMaterials, lakeSurfaces, rippleBump, heroWaterCtrl, lotusControls, parkNightMats } = addWatersAndPavilion(envGroup, data, pickables, waterUniforms, envUniforms.uTime, bridges);
   await yieldFrame();
@@ -12548,10 +12770,11 @@ export async function buildEnvironment(parentGroup, data, bounds, pickables) {
       w.userData._reflectionCounter = 0;
       w.userData._reflectionEverDone = false;
       const u = w.material.uniforms;
+      const isNightPeace = isPeacefulNightPreset(lastPresetKey, lastPreset);
       u.sunDirection.value.copy(envUniforms.uSunDir.value).normalize();
-      u.sunColor.value.set(lastPresetKey === 'dusk' ? '#ffb46e' : lastPresetKey === 'apocalypse' ? '#c86a42' : '#ffe8c2');
+      u.sunColor.value.set(isNightPeace ? '#89a8ce' : lastPresetKey === 'dusk' ? '#ffb46e' : lastPresetKey === 'apocalypse' ? '#c86a42' : '#ffe8c2');
       u.waterColor.value.set(
-        lastPresetKey === 'dusk' ? '#2c4252' : lastPresetKey === 'apocalypse' ? '#1c2024' : currentSeasonKey === 'winter' ? '#465e6b' : '#445e60'
+        isNightPeace ? '#122234' : lastPresetKey === 'dusk' ? '#2c4252' : lastPresetKey === 'apocalypse' ? '#1c2024' : currentSeasonKey === 'winter' ? '#465e6b' : '#445e60'
       );
     }
   }
@@ -12561,6 +12784,7 @@ export async function buildEnvironment(parentGroup, data, bounds, pickables) {
     const isDayRain = !isRainNight && currentWeatherKey === 'rain';
     const isRainNow = isRainNight || isDayRain;
     const isDampNight = presetKey === 'apocalypse';
+    const isPeaceNight = isPeacefulNightPreset(presetKey, preset);
     const isDusk = presetKey === 'dusk';
     const isOvercast = !isRainNow && currentWeatherKey === 'overcast';
     const isSnowing = !isRainNow && climateState.snowing;
@@ -12594,6 +12818,14 @@ export async function buildEnvironment(parentGroup, data, bounds, pickables) {
         m.metalness = 0.07;
         m.envMapIntensity = 1.25;
         m.color.set('#c4beb8');
+      } else if (isPeaceNight) {
+        m.roughnessMap = item.dryRough;
+        m.bumpMap = item.dryBump;
+        m.bumpScale = item.dryBumpScale;
+        m.roughness = 0.88;
+        m.metalness = 0.03;
+        m.envMapIntensity = 0.72;
+        m.color.set(item.dryColor || '#dfe6ee');
       } else if (isDusk) {
         m.roughnessMap = item.dryRough;
         m.bumpMap = item.dryBump;
@@ -12603,7 +12835,7 @@ export async function buildEnvironment(parentGroup, data, bounds, pickables) {
         m.envMapIntensity = 0.92;
         m.color.set(item.dryColor || '#f5ede6');
       } else {
-        // 阴天保持干燥路面，仅略降反光与色温；其余晴天/四季沿用原参数
+        // 晴朗冬季保持干燥清爽路面，雪天随雪量阶梯提亮；阴天柔和哑光
         m.roughnessMap = item.dryRough;
         m.bumpMap = item.dryBump;
         m.bumpScale = item.dryBumpScale;
@@ -12614,8 +12846,6 @@ export async function buildEnvironment(parentGroup, data, bounds, pickables) {
           m.color.set(item.kind === 'road' ? '#e6ecf1' : '#f3f6f8');
         } else if (isOvercast) {
           m.color.set(item.kind === 'road' ? '#e4e9ed' : '#f0f2f3');
-        } else if (currentSeasonKey === 'winter') {
-          m.color.set(item.kind === 'road' ? '#ced6de' : '#edf2f6');
         } else {
           m.color.set(item.dryColor || '#ffffff');
         }
@@ -12629,16 +12859,16 @@ export async function buildEnvironment(parentGroup, data, bounds, pickables) {
       if (preset.sunOffset) envUniforms.uSunDir.value.set(...preset.sunOffset).normalize();
       if (preset.fogColor) envUniforms.uHorizonBlend.value.set(preset.fogColor);
       if (terrainCtrl?.hillMat) {
-        if ((preset.darkTheme || isDusk || isRainNight || isDampNight) && preset.fogColor) {
+        if ((preset.darkTheme || isPeaceNight || isDusk || isRainNight || isDampNight) && preset.fogColor) {
           terrainCtrl.hillMat.color.set(preset.fogColor).multiplyScalar(0.75);
         } else {
           terrainCtrl.hillMat.color.set(lastSeasonHillColor);
         }
       }
-      envUniforms.uCloudShadow.value = (isRainNight || isDampNight) ? 0.03 : isDusk ? 0.08 : 0.12;
+      envUniforms.uCloudShadow.value = (isRainNight || isDampNight || isPeaceNight) ? 0.03 : isDusk ? 0.08 : 0.12;
       const winterWater = climateState.visualSeason === 'winter';
-      if (preset.waterShallow) waterUniforms.uShallowColor.value.set(winterWater && !isRainNight && !isDampNight ? '#6c92a8' : preset.waterShallow);
-      if (preset.waterDeep) waterUniforms.uDeepColor.value.set(winterWater && !isRainNight && !isDampNight ? '#2c4e68' : preset.waterDeep);
+      if (preset.waterShallow) waterUniforms.uShallowColor.value.set(winterWater && !isPeaceNight && !isDusk && !isRainNight && !isDampNight ? '#5c8296' : preset.waterShallow);
+      if (preset.waterDeep) waterUniforms.uDeepColor.value.set(winterWater && !isPeaceNight && !isDusk && !isRainNight && !isDampNight ? '#2a4a62' : preset.waterDeep);
       if (preset.skyTop) waterUniforms.uSkyTop.value.set(preset.skyTop);
       if (preset.skyMid) waterUniforms.uSkyMid.value.set(preset.skyMid);
       if (preset.skyHorizon) waterUniforms.uSkyHorizon.value.set(preset.skyHorizon);
@@ -12648,43 +12878,47 @@ export async function buildEnvironment(parentGroup, data, bounds, pickables) {
 
     // 叶片/树皮天气与四季联动 Uniform（uSkyFillColor 采用线性空间 RGB，与原天光包裹漫射量级一致）
     envUniforms.uRain.value = isRainNow ? 1.0 : 0.0;
-    const baseWindBoost = isRainNow ? 1.85 : isSnowing ? 1.50 : isOvercast ? 1.25 : 1.0;
+    const baseWindBoost = isRainNow ? 1.85 : isSnowing ? (1.15 + climateState.snowTier * 0.25) : isOvercast ? 1.25 : 1.0;
     envUniforms.uWindBoost.value = extremeEnv?.windBoost != null ? extremeEnv.windBoost : baseWindBoost;
     const isWinterVis = climateState.visualSeason === 'winter';
     const skyFillRgb = (isRainNight || isDampNight)
       ? [0.03, 0.045, 0.065]
-      : isDusk
-        ? (isWinterVis ? [0.15, 0.20, 0.26] : [0.22, 0.16, 0.13])
-        : isDayRain
-          ? [0.15, 0.20, 0.23]
-          : isSnowing || (isOvercast && isWinterVis)
-            ? [0.25, 0.31, 0.37]
-            : isOvercast
-              ? [0.20, 0.24, 0.25]
-              : climateState.visualSeason === 'spring'
-                ? [0.26, 0.34, 0.26]
-                : climateState.visualSeason === 'autumn'
-                  ? [0.32, 0.25, 0.16]
-                  : climateState.visualSeason === 'winter'
-                    ? [0.28, 0.34, 0.40]
-                    : [0.24, 0.32, 0.25];
+      : isPeaceNight
+        ? [0.055, 0.082, 0.12]
+        : isDusk
+          ? (isWinterVis ? [0.15, 0.20, 0.26] : [0.22, 0.16, 0.13])
+          : isDayRain
+            ? [0.15, 0.20, 0.23]
+            : isSnowing || (isOvercast && isWinterVis)
+              ? [0.25, 0.31, 0.37]
+              : isOvercast
+                ? [0.20, 0.24, 0.25]
+                : climateState.visualSeason === 'spring'
+                  ? [0.26, 0.34, 0.26]
+                  : climateState.visualSeason === 'autumn'
+                    ? [0.32, 0.25, 0.16]
+                    : climateState.visualSeason === 'winter'
+                      ? [0.24, 0.29, 0.34]
+                      : [0.24, 0.32, 0.25];
     envUniforms.uSkyFillColor.value.setRGB(skyFillRgb[0], skyFillRgb[1], skyFillRgb[2]);
 
-    // 随昼夜五时段与四季联动更新 PBR 湖面色温与天空倒影强度（暖阳/晨光明澈碧蓝，冬季冰清淡蓝，霞光金紫反光，午夜/凌晨静谧夜水）
+    // 随昼夜连续时段与四季联动更新 PBR 湖面色温与天空倒影强度
     const lakeTint = isRainNight
       ? '#44687d'
       : isDampNight
         ? '#584e4c'
-        : isDayRain
-          ? '#9cb0bc'
-          : isDusk
-            ? (currentSeasonKey === 'winter' ? '#8ea6bc' : '#8ba2bd')
-            : isSnowing
-              ? '#9bb2c4'
-              : isOvercast
-                ? (currentSeasonKey === 'winter' ? '#9cb2c2' : '#bccad4')
-                : (currentSeasonKey === 'winter' ? '#9cb4c6' : '#ffffff');
-    const lakeEnv = isDusk ? 2.65 : (isRainNight || isDampNight) ? 2.2 : (isDryMuted ? 1.75 : (currentSeasonKey === 'winter' ? 2.35 : 2.05));
+        : isPeaceNight
+          ? '#3b5670'
+          : isDayRain
+            ? '#9cb0bc'
+            : isDusk
+              ? (currentSeasonKey === 'winter' ? '#8ea6bc' : '#8ba2bd')
+              : isSnowing
+                ? '#9bb2c4'
+                : isOvercast
+                  ? (currentSeasonKey === 'winter' ? '#9cb2c2' : '#bccad4')
+                  : (currentSeasonKey === 'winter' ? '#a6bccb' : '#ffffff');
+    const lakeEnv = isDusk ? 2.65 : (isRainNight || isDampNight || isPeaceNight) ? 2.15 : (isDryMuted ? 1.75 : (currentSeasonKey === 'winter' ? 2.15 : 2.05));
     const finalLakeTint = preset?.lakeTint || lakeTint;
     for (const lm of lakeMaterials || []) {
       lm.color.set(finalLakeTint);
@@ -12696,30 +12930,32 @@ export async function buildEnvironment(parentGroup, data, bounds, pickables) {
   let extremeEnv = null;
   let powerFlickerMul = 1.0;
 
-  // ===== 统一环境状态：季节(物候) × 天气(降水/大气) 的唯一派生入口 =====
-  // 规则（积雪固定强度，暂不分档）：
-  // 1) 降雪天气：全程覆雪（地面 0.86 / 屋顶 0.92）；非冬季的物候视觉按冬季霜化呈现（树冠/垂柳/草地/隐藏荷花/收落花落叶）；
-  // 2) 冬季：默认全量积雪；冬季下雨关闭地面积雪、屋顶仅保留薄雪 0.35；
-  // 3) 其他：无积雪；降雨湿面由 applySurfaceWetness 控制，人物/音效读取 season+weather。
-  const CLIMATE_SNOW_GROUND = 0.86;
-  const CLIMATE_SNOW_ROOF = 0.92;
-  const CLIMATE_SNOW_ROOF_RAIN = 0.35;
-  let climateState = { season: 'summer', weather: 'clear', snowing: false, raining: false, groundSnow: 0, roofSnow: 0, visualSeason: 'summer' };
+  // ===== 统一环境状态：季节(物候) × 天气(降水/积雪量级) 彻底解耦 =====
+  // 规则：
+  // 1) 季节（春/夏/秋/冬）仅控制物候色彩、落叶枯草、荷花、行人着装与生物活跃度；冬季本身无积雪、无飘雪；
+  // 2) 天气独立控制降雪与积雪深度：小雪(ground 0.18 / roof 0.28 / paving 0)、中雪(0.44 / 0.50 / 0.22)、大雪(0.94 / 0.98 / 0.78)；
+  // 3) 晴/阴/雾/雨天气均无积雪（极端灾害演练可按需覆写）。
+  const SNOW_GROUND_BY_TIER = [0, 0.18, 0.44, 0.94];
+  const SNOW_ROOF_BY_TIER = [0, 0.28, 0.50, 0.98];
+  const SNOW_PAVING_BY_TIER = [0, 0.0, 0.22, 0.78];
+  let climateState = { season: 'summer', weather: 'clear', snowTier: 0, snowing: false, raining: false, groundSnow: 0, roofSnow: 0, pavingSnow: 0, visualSeason: 'summer' };
 
   function deriveClimate(seasonKey = 'summer', weatherKey = 'clear') {
     const season = (seasonKey === 'spring' || seasonKey === 'summer' || seasonKey === 'autumn' || seasonKey === 'winter') ? seasonKey : 'summer';
-    const weather = (weatherKey === 'rain' || weatherKey === 'fog' || weatherKey === 'overcast' || weatherKey === 'snow') ? weatherKey : 'clear';
-    const snowing = weather === 'snow';
+    const weather = resolveWeatherPref(weatherKey);
+    const snowTier = getSnowTier(weather);
+    const snowing = snowTier > 0;
     const raining = weather === 'rain';
-    const winter = season === 'winter';
     return {
       season,
       weather,
+      snowTier,
       snowing,
       raining,
-      groundSnow: snowing || (winter && !raining) ? CLIMATE_SNOW_GROUND : 0,
-      roofSnow: snowing ? CLIMATE_SNOW_ROOF : winter ? (raining ? CLIMATE_SNOW_ROOF_RAIN : CLIMATE_SNOW_ROOF) : 0,
-      visualSeason: snowing ? 'winter' : season,
+      groundSnow: SNOW_GROUND_BY_TIER[snowTier] || 0,
+      roofSnow: SNOW_ROOF_BY_TIER[snowTier] || 0,
+      pavingSnow: SNOW_PAVING_BY_TIER[snowTier] || 0,
+      visualSeason: season,
     };
   }
 
@@ -12727,10 +12963,15 @@ export async function buildEnvironment(parentGroup, data, bounds, pickables) {
     climateState = deriveClimate(currentSeasonKey, currentWeatherKey);
     const gSnow = extremeEnv?.groundSnow != null ? extremeEnv.groundSnow : climateState.groundSnow;
     const rSnow = extremeEnv?.roofSnow != null ? extremeEnv.roofSnow : climateState.roofSnow;
+    const pSnow = extremeEnv?.groundSnow != null ? Math.max(0, (extremeEnv.groundSnow - 0.25) * 1.15) : climateState.pavingSnow;
     envUniforms.uSnowBlend.value = gSnow;
     envUniforms.uRoofSnow.value = rSnow;
     GLOBAL_SNOW_UNIFORM.value = rSnow;
     GLOBAL_GROUND_SNOW_UNIFORM.value = gSnow;
+    pavingSnowUniform.value = pSnow;
+    for (const m of boundPavingMats) {
+      if (m.userData?.pavingSnowUniform) m.userData.pavingSnowUniform.value = pSnow;
+    }
     return climateState;
   }
 
@@ -12738,14 +12979,14 @@ export async function buildEnvironment(parentGroup, data, bounds, pickables) {
     const actualSeason = seasonKey === 'spring' || seasonKey === 'autumn' || seasonKey === 'winter' ? seasonKey : 'summer';
     currentSeasonKey = actualSeason;
     applyClimate();
-    // 物候视觉季节：降雪期间按冬季霜化呈现（不改实际季节选择与 UI）
     const sk = climateState.visualSeason;
+    // 冬季采用真实枯黄冬草、深黛常绿与枯枝基底（无雪时清爽干燥；降雪时由 uSnowBlend 按小/中/大雪覆白）
     const tPal = sk === 'spring'
       ? { outer: '#a2b09e', campus: '#9cb66e', lawn: '#94b262', forest: '#749254', axisLawn: '#a2bc72', axisSide: '#5b7a44', vine: '#588a4c', wisteria: '#8d66b0', hedge: '#527c4a', hill: '#aebec4', groves: ['#6c8862', '#78946c', '#627e58', '#ba8c9b'], back: '#2d3b14' }
       : sk === 'autumn'
         ? { outer: '#a8a496', campus: '#a29a6c', lawn: '#9c925e', forest: '#7e764a', axisLawn: '#a69c68', axisSide: '#6e643a', vine: '#8c6a34', wisteria: '#8a6c48', hedge: '#666038', hill: '#b4b0a8', groves: ['#9e7630', '#8f562a', '#a8863c', '#6c7848'], back: '#382608' }
         : sk === 'winter'
-          ? { outer: '#cfd8df', campus: '#dbe2e8', lawn: '#d6dfe6', forest: '#c4d0d8', axisLawn: '#dee6ec', axisSide: '#9eaeb8', vine: '#7d8a90', wisteria: '#b2bcc4', hedge: '#667872', hill: '#aebcc8', groves: ['#aebbc4', '#9aaab4', '#c2ccd4', '#4a5c56'], back: '#1e2c3a' }
+          ? { outer: '#9c9888', campus: '#9e977a', lawn: '#948d6d', forest: '#74745a', axisLawn: '#a09978', axisSide: '#6d6c55', vine: '#6e6956', wisteria: '#8c8374', hedge: '#465c4a', hill: '#a6b3be', groves: ['#6d6856', '#5e5d4e', '#7c735d', '#3a5244'], back: '#263038' }
           : { outer: '#9ca898', campus: '#94aa66', lawn: '#89a35c', forest: '#6c884c', axisLawn: '#96ae66', axisSide: '#577242', vine: '#4d7a4a', wisteria: '#7c5d9e', hedge: '#4a704c', hill: '#aebdc6', groves: ['#6a8064', '#748a6c', '#5e745a', '#7c9072'], back: '#2e3e12' };
 
     if (terrainCtrl?.outerMat) terrainCtrl.outerMat.color.set(tPal.outer);
@@ -12753,7 +12994,7 @@ export async function buildEnvironment(parentGroup, data, bounds, pickables) {
     for (const hm of terrainCtrl?.hedgeMats || []) hm.color.set(tPal.hedge);
     lastSeasonHillColor = tPal.hill;
     if (terrainCtrl?.hillMat) {
-      if (lastPreset && (lastPreset.darkTheme || lastPresetKey === 'dusk' || lastPresetKey === 'dawn' || lastPresetKey === 'apocalypse') && lastPreset.fogColor) {
+      if (lastPreset && (lastPreset.darkTheme || isPeacefulNightPreset(lastPresetKey, lastPreset) || lastPresetKey === 'dusk' || lastPresetKey === 'dawn' || lastPresetKey === 'apocalypse') && lastPreset.fogColor) {
         terrainCtrl.hillMat.color.set(lastPreset.fogColor).multiplyScalar(0.75);
       } else {
         terrainCtrl.hillMat.color.set(tPal.hill);
@@ -12772,8 +13013,8 @@ export async function buildEnvironment(parentGroup, data, bounds, pickables) {
     if (plazaCtrl?.vineLeafMat) plazaCtrl.vineLeafMat.color.set(tPal.vine);
     if (plazaCtrl?.wisteriaMat) plazaCtrl.wisteriaMat.color.set(tPal.wisteria);
     syncWisteriaCardSeason(tPal.vine, tPal.wisteria);
-    //  heroes 庭院草坪季节色（与广场草坪共享同一物候视觉季节）
-    GLOBAL_LAWN_COLOR_UNIFORM.value.set(sk === 'spring' ? '#5f9148' : sk === 'autumn' ? '#8a7a44' : sk === 'winter' ? '#d6dfe6' : '#4f7c42');
+    // heroes 庭院草坪季节色（冬季为枯黄草坪基底，降雪时由积雪 uniform 覆白）
+    GLOBAL_LAWN_COLOR_UNIFORM.value.set(sk === 'spring' ? '#5f9148' : sk === 'autumn' ? '#8a7a44' : sk === 'winter' ? '#8c8668' : '#4f7c42');
     envUniforms.uBacklightColor.value.set(tPal.back);
     envUniforms.uSeasonShift.value = sk === 'summer' ? 0.0 : sk === 'spring' ? 0.82 : sk === 'autumn' ? 0.92 : 0.96;
     envUniforms.uWinterFactor.value = sk === 'winter' ? 1.0 : 0.0;
@@ -12858,17 +13099,20 @@ export async function buildEnvironment(parentGroup, data, bounds, pickables) {
   function applyLampIntensity() {
     const presetKey = lastPresetKey;
     const lampBoost = lastPreset?.lampGlow != null ? Math.max(0, lastPreset.lampGlow) : 0;
-    const nightActive = Boolean(nightSchedule) && presetKey === 'dusk';
+    const isPeaceLit = isPeacefulLitPreset(presetKey, lastPreset);
+    const isPeaceNight = isPeacefulNightPreset(presetKey, lastPreset);
+    const nightActive = Boolean(nightSchedule) && isPeaceLit;
     const lampRatio = nightActive ? nightSchedule.ratio : 1;
     streetCtrl.setNightLightRatio?.(lampRatio, nightActive);
-    streetCtrl.setLightingPreset?.(lampBoost >= 0.65 && presetKey !== 'dusk' ? 'dusk' : presetKey);
+    streetCtrl.setLightingPreset?.(isPeaceNight ? 'night' : (lampBoost >= 0.35 && presetKey !== 'dawn' && presetKey !== 'apocalypse' ? 'dusk' : presetKey));
+    atmosphere.setNightSchedule?.(nightActive ? nightSchedule : null);
     const lampFactor = (nightActive ? (0.35 + 0.65 * lampRatio) : 1) * powerFlickerMul;
-    const baseBridge = presetKey === 'dusk' ? 3.0 : (presetKey === 'dawn' || presetKey === 'apocalypse') ? 2.6 : (lampBoost > 0.2 ? 2.5 * lampBoost : 0.06);
+    const baseBridge = isPeaceNight ? 3.2 : presetKey === 'dusk' ? 3.0 : (presetKey === 'dawn' || presetKey === 'apocalypse') ? 2.6 : (lampBoost > 0.15 ? 2.8 * lampBoost : 0.06);
     for (const m of bridgeLampMats) m.emissiveIntensity = baseBridge * lampFactor;
-    const baseFlood = presetKey === 'dusk' ? 3.4 : (presetKey === 'dawn' || presetKey === 'apocalypse') ? 3.2 : (lampBoost > 0.2 ? 2.4 * lampBoost : 0.14);
+    const baseFlood = isPeaceNight ? 3.6 : presetKey === 'dusk' ? 3.4 : (presetKey === 'dawn' || presetKey === 'apocalypse') ? 3.2 : (lampBoost > 0.15 ? 2.6 * lampBoost : 0.14);
     for (const m of floodlightMats) m.emissiveIntensity = baseFlood * (nightActive ? (0.45 + 0.55 * lampRatio) : 1) * powerFlickerMul;
     for (const entry of parkNightMats || []) {
-      const base = presetKey === 'dusk' ? entry.dusk : (presetKey === 'dawn' || presetKey === 'apocalypse') ? entry.dusk * 0.78 : (lampBoost > 0.2 ? entry.dusk * Math.min(1, lampBoost) : entry.day);
+      const base = isPeaceNight ? entry.dusk * 1.08 : presetKey === 'dusk' ? entry.dusk : (presetKey === 'dawn' || presetKey === 'apocalypse') ? entry.dusk * 0.78 : (lampBoost > 0.15 ? entry.dusk * Math.min(1, lampBoost) : entry.day);
       entry.mat.emissiveIntensity = base * lampFactor;
     }
   }
@@ -12945,26 +13189,19 @@ export async function buildEnvironment(parentGroup, data, bounds, pickables) {
     setSolidCircleSink: (sink) => streetCtrl.setSolidCircleSink?.(sink),
     setSeason: applySeason,
     setWeather(weatherKey = 'clear') {
-      const next = (weatherKey === 'rain' || weatherKey === 'fog' || weatherKey === 'overcast' || weatherKey === 'snow') ? weatherKey : 'clear';
-      const snowVisualChanged = (next === 'snow') !== (currentWeatherKey === 'snow');
-      currentWeatherKey = next;
+      currentWeatherKey = resolveWeatherPref(weatherKey);
       applyClimate();
       rainSystem.setWeather?.(currentWeatherKey);
       snowSystem.setWeather?.(currentWeatherKey);
       atmosphere.setWeather?.(currentWeatherKey);
-      if (snowVisualChanged) {
-        // 降雪进出时重新套用物候视觉季节（冬季霜化 <-> 实际季节）
-        applySeason(currentSeasonKey);
-      } else {
-        applySurfaceWetness(lastPresetKey, lastPreset);
-      }
+      applySurfaceWetness(lastPresetKey, lastPreset);
     },
     setNightSchedule(schedule = null) {
       nightSchedule = schedule && Number(schedule.ratio) > 0 ? schedule : null;
     },
     getNightStats() {
       return {
-        nightActive: Boolean(nightSchedule) && lastPresetKey === 'dusk',
+        nightActive: Boolean(nightSchedule) && isPeacefulLitPreset(lastPresetKey, lastPreset),
         bridgeLampEm: bridgeLampMats[0]?.emissiveIntensity ?? null,
         floodEm: floodlightMats[0]?.emissiveIntensity ?? null,
         lamps: streetCtrl.getLampCounts?.() || [],
@@ -12973,11 +13210,13 @@ export async function buildEnvironment(parentGroup, data, bounds, pickables) {
     setLightingPreset(presetKey, preset = null) {
       lastPresetKey = presetKey;
       lastPreset = preset;
-      const nightActive = Boolean(nightSchedule) && presetKey === 'dusk';
+      const isPeaceLit = isPeacefulLitPreset(presetKey, preset);
+      const isPeaceNight = isPeacefulNightPreset(presetKey, preset);
+      const nightActive = Boolean(nightSchedule) && isPeaceLit;
       applyLampIntensity();
       particles.setLightingPreset(presetKey);
       lightPools.setNightLightRatio?.(nightActive ? nightSchedule.pointRatio : 1, nightActive);
-      lightPools.setLightingPreset(preset?.lampGlow >= 0.65 && presetKey !== 'dusk' ? 'dusk' : presetKey);
+      lightPools.setLightingPreset(isPeaceNight ? 'night' : (isPeaceLit ? 'dusk' : presetKey));
       rainSystem.setLightingPreset(presetKey);
       snowSystem.setLightingPreset(presetKey);
       atmosphere.setLightingPreset?.(presetKey);

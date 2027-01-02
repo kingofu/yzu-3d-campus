@@ -18,6 +18,7 @@ import {
   loadDawnStash,
   saveDawnStash,
 } from './dawn-data.js';
+import { getCampusPerks } from './campus-progress.js';
 
 // 章节、军械库与局外仓库的共享定义已拆到 dawn-data.js（供首屏 UI 静态引用，本引擎模块按需动态加载）
 export {
@@ -254,9 +255,10 @@ export function createDawnRaidMode({ scene, camera, campus, controls, data = {},
   }
 
   function getSpeedMultiplier() {
-    if (state.yogurtSurgeTimer > 0) return 1.24;
+    const perkMove = state.perkSpeedMult || 1.0;
+    if (state.yogurtSurgeTimer > 0) return +(1.24 * perkMove).toFixed(2);
     const excess = Math.max(0, getTotalWeight() - 4.5);
-    return Math.max(0.72, +(1.0 - excess * 0.036).toFixed(2));
+    return Math.max(0.72, +((1.0 - excess * 0.036) * perkMove).toFixed(2));
   }
 
   function syncSpeed() {
@@ -499,7 +501,7 @@ export function createDawnRaidMode({ scene, camera, campus, controls, data = {},
     const hitZombie = zombieHits.find((zh) => zh.distance < wallDist && zh.object.userData.zombieInfo);
     if (hitZombie) {
       const { pedId, isHead } = hitZombie.object.userData.zombieInfo;
-      const dmg = isHead ? dmgHead : dmgBody;
+      const dmg = Math.round((isHead ? dmgHead : dmgBody) * (state.perkDmgMult || 1.0));
       const knockDir = raycaster.ray.direction.clone().setY(0).normalize();
       const res = campus.life.damageZombie(pedId, dmg, knockDir, {
         knockDist,
@@ -570,7 +572,7 @@ export function createDawnRaidMode({ scene, camera, campus, controls, data = {},
         if (wallHits.length > 0 && wallHits[0].distance < dist - 0.3) continue;
 
         const isHead = Math.abs(camera.rotation.x) < 0.16 && Math.random() < 0.35;
-        const dmg = isHead ? def.dmgHead : def.dmgBody;
+        const dmg = Math.round((isHead ? def.dmgHead : def.dmgBody) * (state.perkDmgMult || 1.0));
         const res = campus.life.damageZombie(ped.id, dmg, new THREE.Vector3(dx, 0, dz).normalize(), { knockDist: def.knock, playerPos: { x: camera.position.x, z: camera.position.z } });
         if (res.hit) {
           hitAny = true;
@@ -650,16 +652,20 @@ export function createDawnRaidMode({ scene, camera, campus, controls, data = {},
 
   function resetStats() {
     const stash = loadDawnStash();
+    const perks = getCampusPerks();
     const eq = new Set(stash.equipped || []);
+    state.perkSpeedMult = perks.moveSpeedMult || 1.0;
+    state.perkDmgMult = perks.combatDmgMult || 1.0;
     state.hasSuppressor = eq.has('suppressor');
     if (rifleVm.suppressor) rifleVm.suppressor.visible = state.hasSuppressor;
     state.maxBagSlots = eq.has('bigPack') ? 12 : 8;
     state.maxSafeSlots = eq.has('bigPack') ? 3 : 2;
     state.dmgTakenMult = eq.has('vest') ? 0.88 : 1.0;
-    state.maxHp = eq.has('medKit') ? 125 : 100;
+    state.maxHp = (eq.has('medKit') ? 125 : 100) + (perks.combatMaxHpBonus || 0);
     state.hp = state.maxHp;
     state.shield = eq.has('vest') ? 45 : 0;
-    state.tacticalCharges = eq.has('medKit') ? 3 : 2;
+    state.tacticalCharges = (eq.has('medKit') ? 3 : 2) + (perks.combatExtraTactical || 0);
+    state.tacticalMax = state.tacticalCharges;
     state.tacticalRecharge = 0;
 
     weapons.rifle.ammo = WEAPON_DEFS.rifle.magBase;

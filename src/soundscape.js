@@ -5,6 +5,8 @@
 // - 空间感知联动：人视漫步靠近湖泊水岸自动淡入水波涟漪声，靠近球场/操场淡入轻柔远景运动脉动，靠近林荫草地增强鸟鸣
 // 默认开启（若受浏览器自动播放策略限制，首次点击或按键后自动恢复发声），点击界面“环境音效”按钮可关闭，随光照时段与空间位置自动平滑过渡。
 
+import { isPeacefulNightPreset, isSnowWeather } from './config.js';
+
 function distPointToRing(x, z, ring) {
   let minD = Infinity;
   let inside = false;
@@ -211,8 +213,8 @@ export function createCampusSoundscape() {
 
   function triggerBirdChirp() {
     if (!enabled || !ctx || ctx.state !== 'running') return;
-    if (seasonKey === 'winter' || weatherKey === 'rain' || weatherKey === 'snow') return;
-    if (presetKey !== 'afternoon' && presetKey !== 'morning' && presetKey !== 'dusk') return;
+    if (seasonKey === 'winter' || weatherKey === 'rain' || isSnowWeather(weatherKey)) return;
+    if (presetKey !== 'sunrise' && presetKey !== 'morning' && presetKey !== 'noon' && presetKey !== 'afternoon' && presetKey !== 'dusk') return;
 
     const now = ctx.currentTime;
     const osc = ctx.createOscillator();
@@ -242,7 +244,7 @@ export function createCampusSoundscape() {
 
   function triggerCourtPulse() {
     if (!enabled || !ctx || ctx.state !== 'running') return;
-    if (sportProx < 0.15 || (presetKey !== 'afternoon' && presetKey !== 'morning' && presetKey !== 'dusk')) return;
+    if (sportProx < 0.15 || (presetKey !== 'sunrise' && presetKey !== 'morning' && presetKey !== 'noon' && presetKey !== 'afternoon' && presetKey !== 'dusk')) return;
     const now = ctx.currentTime;
     const osc = ctx.createOscillator();
     const g = ctx.createGain();
@@ -262,8 +264,8 @@ export function createCampusSoundscape() {
   function triggerFrogCroak() {
     if (!enabled || !ctx || ctx.state !== 'running') return;
     if (seasonKey !== 'summer' || waterProx < 0.16) return;
-    if (weatherKey === 'rain' || weatherKey === 'snow') return;
-    if (presetKey !== 'dusk' && presetKey !== 'dawn') return;
+    if (weatherKey === 'rain' || isSnowWeather(weatherKey)) return;
+    if (presetKey !== 'dusk' && presetKey !== 'dawn' && !isPeacefulNightPreset(presetKey)) return;
     const now = ctx.currentTime;
     for (let k = 0; k < 2; k += 1) {
       const t0 = now + k * 0.16;
@@ -367,10 +369,12 @@ export function createCampusSoundscape() {
     const isRainStorm = presetKey === 'dawn';
     const isDrizzle = !isRainStorm && weatherKey === 'rain';
     const isApoc = presetKey === 'apocalypse';
-    const isSnow = weatherKey === 'snow';
+    const isPeaceNight = isPeacefulNightPreset(presetKey);
+    const isSnow = isSnowWeather(weatherKey);
     const isWinter = seasonKey === 'winter' || isSnow;
     const isQuietWater = isWinter || isDrizzle;
-    const isSummerDay = seasonKey === 'summer' && !isSnow && !isRainStorm && !isDrizzle && !isApoc && (presetKey === 'afternoon' || presetKey === 'morning');
+    const isSummerDay = seasonKey === 'summer' && !isSnow && !isRainStorm && !isDrizzle && !isApoc && !isPeaceNight
+      && (presetKey === 'noon' || presetKey === 'afternoon' || presetKey === 'morning');
     const targetMaster = enabled ? 0.34 : 0.0001;
     masterGain.gain.cancelScheduledValues(now);
     masterGain.gain.setTargetAtTime(targetMaster, now, 0.22);

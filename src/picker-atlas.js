@@ -16,31 +16,31 @@ export const CAMPUS_ATLAS_META = {
     num: '壹',
     code: 'YZU-01',
     seal: '瘦西湖',
-    note: '园林水系环抱，敬文图书馆临水而立，瘦西湖畔最宜晨读。'
+    note: '红瓦主楼与瘦西湖水系相映，敬文图书馆临池而立，最宜漫步晨读。'
   },
-  hehuachi: {
+  wenhuilu: {
     num: '贰',
     code: 'YZU-02',
+    seal: '文汇路',
+    note: '农牧古树参天，乳业源头所在，试验田四季常青。'
+  },
+  hehuachi: {
+    num: '叁',
+    code: 'YZU-03',
     seal: '荷花池',
     note: '行政中枢所在，荷风拂过鼎韵广场，四时花开不辍。'
   },
   jiangyangbei: {
-    num: '叁',
-    code: 'YZU-03',
+    num: '肆',
+    code: 'YZU-04',
     seal: '江阳北',
     note: '医学实验楼群次第排布，谨严楼宇间自有杏林气象。'
   },
   jiangyangnan: {
-    num: '肆',
-    code: 'YZU-04',
-    seal: '江阳南',
-    note: '水工百年薪火相传，大禹文脉在此绵延不息。'
-  },
-  wenhuilu: {
     num: '伍',
     code: 'YZU-05',
-    seal: '文汇路',
-    note: '农牧古树参天，乳业源头所在，试验田四季常青。'
+    seal: '江阳南',
+    note: '水工百年薪火相传，大禹文脉在此绵延不息。'
   },
   yangzijin: {
     num: '陆',

@@ -7,6 +7,7 @@
 import * as THREE from 'three';
 import { createCampusGltfLoader } from './gltf-loader.js';
 import { clone as cloneSkinned } from '../vendor/utils/SkeletonUtils.js';
+import { isSnowWeather } from './config.js';
 
 const PEOPLE_BASE = './assets/models/people';
 
@@ -90,9 +91,9 @@ function normalizeSeason(seasonKey) {
   return (seasonKey === 'spring' || seasonKey === 'summer' || seasonKey === 'autumn' || seasonKey === 'winter') ? seasonKey : 'summer';
 }
 
-// 统一环境状态：降雪天气的着装与围巾按冬季处理，其余按实际季节
+// 统一环境状态：降雪天气（小雪/中雪/大雪）的着装按冬季处理，其余按实际季节
 export function wearSeasonFor(seasonKey, weatherKey = 'clear') {
-  return weatherKey === 'snow' ? 'winter' : normalizeSeason(seasonKey);
+  return isSnowWeather(weatherKey) ? 'winter' : normalizeSeason(seasonKey);
 }
 
 // 确定性人物外观：同一 seed/模板/季节 → 稳定结果；换季节只改变服装配色，不改变肤色发色与是否带背包

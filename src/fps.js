@@ -2,6 +2,7 @@
 import * as THREE from 'three';
 import { disposeObject3D } from './scene.js';
 import { capForTier, computeRating, getTier } from './fps-progress.js';
+import { getCampusPerks } from './campus-progress.js';
 import {
   WEAPON_DEFS,
   buildRifleViewmodel,
@@ -614,8 +615,9 @@ export function createFPSMode({ scene, camera, campus, controls, data = {}, onRu
   }
 
   function resetStats() {
+    const perks = getCampusPerks();
     Object.assign(mods, {
-      dmgMult: 1.2,
+      dmgMult: +(1.2 * (perks.combatDmgMult || 1.0)).toFixed(2),
       fireRateMult: 1.0,
       reloadMult: 1.0,
       magBonusRifle: 0,
@@ -623,7 +625,7 @@ export function createFPSMode({ scene, camera, campus, controls, data = {}, onRu
       extraPellets: 0,
       knockBonus: 0,
       lifesteal: 0,
-      speedMult: 1.0,
+      speedMult: perks.moveSpeedMult || 1.0,
       boostSpeedTimer: 0,
       headshotBonus: 0,
       shockSec: 0,
@@ -642,17 +644,17 @@ export function createFPSMode({ scene, camera, campus, controls, data = {}, onRu
     state.lastEndlessBossKill = 0;
     state.settled = false;
     campus.life.refreshApocalypseForTier?.(state.tier);
-    campus.life.setCatCombatBoost?.(1.0, 1.0);
+    campus.life.setCatCombatBoost?.(perks.catCombatBoostMult || 1.0, 1.0);
     syncSpeed();
     clearTransientFx();
     bossSpawnedInStage = false;
     state.lastGrade = 'B';
-    state.maxHp = 140;
-    state.hp = 140;
+    state.maxHp = 140 + (perks.combatMaxHpBonus || 0);
+    state.hp = state.maxHp;
     state.shield = 40;
     state.maxShield = 80;
-    state.tacticalCharges = 3;
-    state.tacticalMax = 3;
+    state.tacticalCharges = 3 + (perks.combatExtraTactical || 0);
+    state.tacticalMax = 3 + (perks.combatExtraTactical || 0);
     state.tacticalRecharge = 0;
     state.weaponId = 'rifle';
     refillAllWeapons();
@@ -1423,6 +1425,10 @@ export function createFPSMode({ scene, camera, campus, controls, data = {}, onRu
     enterEndlessMode,
     resetStats,
     drinkYogurt,
+    setPaused(val) {
+      state.paused = Boolean(val);
+      syncPauseState();
+    },
     dispose() {
       clearCrates();
       clearTransientFx();

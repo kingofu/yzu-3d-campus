@@ -4,9 +4,15 @@ import {
   CATEGORY_META,
   LIGHTING_PRESETS,
   SEASON_PRESETS,
+  SOLAR_PRESET_HOURS,
   WEATHER_PRESETS,
-  getSystemLightKey,
+  formatHourClock,
+  getSolarHour,
+  getSolarPhaseMeta,
   getSystemSeasonKey,
+  isValidLightPref,
+  normalizeHour,
+  resolveLightHour,
   resolveLightPref,
   resolveSeasonPref,
   resolveWeatherPref,
@@ -24,9 +30,14 @@ import {
 import { exploreScore, getBoard, isRankAvailable, submitIfHigher } from './rank.js';
 import { EXTREME_GROUPS, EXTREME_SCENARIOS } from './extreme-demo-data.js';
 import { commitBestScore, getBestScore, getTier, settleScore, tierFromScore } from './fps-progress.js';
+import { awardCampusPoints, getCampusPerks, loadCampusCard, markDailyChallenge, onCampusCardChange } from './campus-progress.js';
+import { createActivityHub } from './activity-hub.js';
 
 const PASSPORT_STORAGE_KEY = 'yzu_roam_passport_v1';
 const QUALITY_STORAGE_KEY = 'yzu_quality_v1';
+const PLAZA_HINT_SEEN_KEY = 'yzu_plaza_hint_seen_v1';
+const BRIEFING_AUTO_MS = 2500;
+const SESSION_BRIEFED_MODES = new Set();
 const QUALITY_LABELS = { high: '画质 高', medium: '画质 中', low: '画质 低' };
 const ALL_YOGURT_FLAVORS = ['扬大原味酸奶', '扬大茉莉花酸奶', '扬大黄桃酸奶', '扬大研发限定酸奶', '扬大爆珠酸奶'];
 let pianoMelodyCursor = 0;
@@ -137,16 +148,22 @@ export function setupUI({
   controls,
   ebikes = null,
   collegeFx = null,
+  delivery = null,
+  rescue = null,
   ensureExtremeDemo = null,
   getExtremeDemo = null,
-  fps,
-  raid = null,
+  ensureFps = null,
+  ensureRaid = null,
+  fps: initialFps = null,
+  raid: initialRaid = null,
   soundscape = null,
   data,
   indexData = null,
   campusEntry = null,
   switchCampus = null,
+  onReturnHome = null,
   autoOpenDawnPrep = false,
+  getNow = () => new Date(),
   initialLightPref = 'auto',
   onLightPrefChange = null,
   initialSeasonPref = 'auto',
@@ -159,6 +176,9 @@ export function setupUI({
   onSeasonKeyChange = null,
   signal = null,
 }) {
+  let fps = initialFps;
+  let raid = initialRaid;
+  let combatSwitchBusy = false;
   const on = (el, ev, fn, extra = {}) => {
     if (!el) return;
     el.addEventListener(ev, fn, { ...(signal ? { signal } : {}), ...extra });
@@ -171,10 +191,24 @@ export function setupUI({
   const campusSelect = document.getElementById('校区切换');
   const floatingCampusSelect = document.getElementById('悬浮校区切换');
   const floatingOpenNavBtn = document.getElementById('悬浮展开导览');
+  const floatingHomeBtn = document.getElementById('悬浮回首页');
+  const drawerHomeBtn = document.getElementById('抽屉回首页');
   const soundBtn = document.getElementById('切换音效');
   const cinemaBtn = document.getElementById('纯粹观景');
   const exitCinemaBtn = document.getElementById('退出观景');
   const cruiseBtn = document.getElementById('巡航模式');
+  const helpOpenBtn = document.getElementById('打开操作指南');
+  const helpModalEl = document.getElementById('操作指南遮罩');
+  const helpCloseBtn = document.getElementById('关闭操作指南');
+  const modeBriefingModal = document.getElementById('玩法简报遮罩');
+  const modeBriefingBox = document.getElementById('玩法简报盒');
+  const modeBriefingBadge = document.getElementById('玩法简报徽标');
+  const modeBriefingTitle = document.getElementById('玩法简报标题');
+  const modeBriefingList = document.getElementById('玩法简报清单');
+  const modeBriefingBar = document.getElementById('玩法简报进度条');
+  const modeBriefingStartBtn = document.getElementById('玩法简报开始');
+  const modeBriefingCancelBtn = document.getElementById('玩法简报取消');
+  const modeBriefingCloseBtn = document.getElementById('玩法简报关闭');
   const moreMenuBtn = document.getElementById('更多菜单钮');
   const moreMenuEl = document.getElementById('更多菜单');
   const extremeBtn = document.getElementById('打开极端演示');
@@ -223,8 +257,6 @@ export function setupUI({
   const toastEl = document.getElementById('全局提示');
   const questGuideBtn = document.getElementById('委托导引条');
   const nearInteractBtn = document.getElementById('近身互动提示');
-  const quickRideBtn = document.getElementById('快捷骑车');
-  const quickRaceBtn = document.getElementById('快捷竞速');
   const wantedBarEl = document.getElementById('巡查星级栏');
   const wantedStarsEl = document.getElementById('巡查星级');
   const ebikeHudEl = document.getElementById('电瓶车仪表');
@@ -235,13 +267,17 @@ export function setupUI({
   const ebikeRaceBtn = document.getElementById('电瓶车竞速钮');
   const ebikeDismountBtn = document.getElementById('电瓶车下车钮');
 
-  // 底部光照与模式切换
+  // 底部漫游模式与天时弹层
   const modeOrbitBtn = document.getElementById('鸟瞰模式');
   const modeWalkBtn = document.getElementById('漫步模式');
-  const modeFpsBtn = document.getElementById('末日模式');
-  const modeDawnBtn = document.getElementById('凌晨模式');
   const lightGroup = document.getElementById('光照切换');
+  const atmosphereToggleBtn = document.getElementById('天时切换钮');
+  const atmosphereSummaryEl = document.getElementById('天时摘要');
+  const atmospherePopoverEl = document.getElementById('天时弹层');
+  const atmosphereCloseBtn = document.getElementById('关闭天时弹层');
   const lightSelect = document.getElementById('光照时段选择');
+  const hourSlider = document.getElementById('时刻滑条');
+  const hourReadoutEl = document.getElementById('时刻读数');
   const seasonSelect = document.getElementById('季节选择');
   const weatherSelect = document.getElementById('天气选择');
 
@@ -313,6 +349,11 @@ export function setupUI({
   const cancelDawnBtn = document.getElementById('取消凌晨整备');
   const fpsUpgradeModal = document.getElementById('FPS强化弹窗');
   const fpsUpgradeList = document.getElementById('FPS强化选项');
+  const fpsPauseTriggerBtn = document.getElementById('FPS暂停触发钮');
+  const fpsPauseModal = document.getElementById('FPS暂停遮罩');
+  const fpsPauseSubEl = document.getElementById('FPS暂停副题');
+  const fpsResumeBtn = document.getElementById('FPS继续战斗');
+  const fpsPauseExitBtn = document.getElementById('FPS暂停退出');
   const fpsGameOverEl = document.getElementById('末日阵亡遮罩');
   const fpsOverStats = document.getElementById('阵亡战绩');
   const fpsRetryBtn = document.getElementById('末日重开');
@@ -505,9 +546,10 @@ export function setupUI({
   let activeCollegeBuff = null;
 
   function syncEffectiveWalkSpeed() {
+    const perks = getCampusPerks();
     const yMult = yogurtBuffRemain > 0 ? yogurtSpeed : 1.0;
     const cMult = activeCollegeBuff && activeCollegeBuff.remain > 0 ? (activeCollegeBuff.walkMult || 1.0) : 1.0;
-    controls.setWalkSpeedMultiplier?.(Math.max(yMult, cMult));
+    controls.setWalkSpeedMultiplier?.(+(Math.max(yMult, cMult) * (perks.moveSpeedMult || 1.0)).toFixed(2));
   }
 
   function renderCollegeBuffPill() {
@@ -563,7 +605,7 @@ export function setupUI({
       const shortLabel = yogurtName.replace('扬大', '');
       yogurtBtn.innerHTML = yogurtBuffRemain > 0
         ? `${shortLabel}加速 ${yogurtBuffRemain.toFixed(0)}s`
-        : `${shortLabel} <strong>${yogurtCount}</strong>`;
+        : `${shortLabel} <strong>${yogurtCount}</strong> 瓶`;
       yogurtBtn.classList.toggle('加速中', yogurtBuffRemain > 0);
     }
   }
@@ -606,10 +648,11 @@ export function setupUI({
     } else if (curM === 'fps') {
       if (!fps?.drinkYogurt?.(yogurtName)) return;
     } else {
-      showToast(`饮用「${yogurtName}」：步行/漫步移速提升至 ${yogurtSpeed}x（持续 ${yogurtDuration} 秒）！`, 3600);
+      const dur = yogurtDuration + (getCampusPerks().yogurtDurationBonus || 0);
+      showToast(`饮用「${yogurtName}」：步行/漫步移速提升至 ${yogurtSpeed}x（持续 ${dur} 秒）！`, 3600);
     }
     yogurtCount -= 1;
-    yogurtBuffRemain = yogurtDuration;
+    yogurtBuffRemain = yogurtDuration + (getCampusPerks().yogurtDurationBonus || 0);
     passport.yogurtDrinks = (passport.yogurtDrinks || 0) + 1;
     passport.yogurtFlavors[yogurtName] = (passport.yogurtFlavors[yogurtName] || 0) + 1;
     syncInventory();
@@ -736,8 +779,9 @@ export function setupUI({
         }
       }
       syncPassportProgress();
+      const award = awardCampusPoints(45 * completed.length, '校园微委托达成');
       const names = completed.map((q) => `「${q.title}」(+${q.rewardFood}猫粮)`).join('、');
-      showToast(`委托达成：${names}`, 4200);
+      showToast(`委托达成：${names} · 校园积分 +${award.gained}`, 4200);
       return true;
     }
     return false;
@@ -814,7 +858,13 @@ export function setupUI({
         locBtn.textContent = q.status === 'active' ? `前往 ${q.targetAnchor}` : `前往 ${q.npcName.split(' ')[0]}`;
         locBtn.addEventListener('click', () => {
           const target = q.status === 'active' ? findMetaByName(q.targetAnchor) : findMetaByName(q.npcId);
-          focusMetaInOrbit(target);
+          if (!target) return;
+          const toastMsg = controls.getMode() === 'walk'
+            ? (target.kind === 'pedestrian'
+              ? `已漫步传送至 ${target.name} 身旁，按 E 对话`
+              : `已漫步传送至 ${target.name} 附近`)
+            : '';
+          navigateToMeta(target, { walkToast: toastMsg });
         });
         card.appendChild(locBtn);
         journalContentEl.appendChild(card);
@@ -893,6 +943,7 @@ export function setupUI({
         interactFeedback.hidden = false;
         if (res.ok) {
           unlockJournalTarget(meta);
+          awardCampusPoints(12, '投喂校园小猫');
           triggerQuestEvent({ type: 'feed_cat', catId: meta.id });
           persistLifeAffinity();
           renderJournal();
@@ -1126,7 +1177,7 @@ export function setupUI({
           const qBtn = document.createElement('button');
           qBtn.type = 'button';
           qBtn.className = '互动主钮';
-          qBtn.textContent = `接取委托（+${q.rewardFood}猫粮）`;
+          qBtn.textContent = `接取委托 +${q.rewardFood}猫粮`;
           qBtn.addEventListener('click', () => {
             const res = campus.life.acceptQuest(q.id);
             interactFeedback.textContent = res.message;
@@ -1143,11 +1194,11 @@ export function setupUI({
           goBtn.textContent = `定位目标：${q.targetAnchor}`;
           goBtn.addEventListener('click', () => {
             const target = findMetaByName(q.targetAnchor);
-            if (target) {
-              if (isCombat()) applyAppMode('orbit');
-              const keepWalk = controls.getMode() === 'walk';
-              selectMeta(target, true, keepWalk);
-            }
+            if (!target) return;
+            const toastMsg = controls.getMode() === 'walk'
+              ? `已漫步传送至 ${target.name} 附近`
+              : '';
+            navigateToMeta(target, { walkToast: toastMsg });
           });
           interactActions.appendChild(goBtn);
         }
@@ -1164,6 +1215,27 @@ export function setupUI({
         });
         interactActions.appendChild(actBtn);
       });
+      interactActions.hidden = false;
+    } else if (meta.kind === 'ebike' && ebikes) {
+      const rideBtn = document.createElement('button');
+      rideBtn.type = 'button';
+      rideBtn.className = '互动主钮';
+      rideBtn.textContent = '立即骑上这辆车';
+      rideBtn.addEventListener('click', () => {
+        if (isCombat()) applyAppMode('walk');
+        if (controls.getMode() !== 'walk') {
+          controls.setMode('walk');
+          syncModeButtons('walk');
+          syncTouchVisibility('walk');
+        }
+        const mounted = ebikes.mountBikeById?.(meta.id)
+          || ebikes.mountNearest?.(meta.center || controls.getPlayerPos(), controls.getYaw(), true);
+        if (mounted) {
+          controls.setExternalRide?.(true, { x: mounted.x, z: mounted.z, yaw: mounted.yaw });
+          selectMeta(null);
+        }
+      });
+      interactActions.appendChild(rideBtn);
       interactActions.hidden = false;
     } else if (meta.kind === 'facility' && meta.facilityAction) {
       const actBtn = document.createElement('button');
@@ -1210,8 +1282,7 @@ export function setupUI({
     }
     campus.setLandmarkHighlight?.(meta);
     campus.life?.setFocusedEntity((meta.kind === 'cat' || meta.kind === 'pedestrian' || meta.kind === 'animal') ? meta.id : null);
-    if (journalPanel) journalPanel.hidden = true;
-    journalBtn?.classList.remove('激活');
+    closeAllPanels();
     detailTitle.textContent = meta.name;
     const catInfo = meta.kind === 'pedestrian'
       ? { color: meta.isQuestNpc ? '#a84232' : '#4d605b', badge: '路人' }
@@ -1233,6 +1304,16 @@ export function setupUI({
     interactFeedback.hidden = true;
     interactFeedback.textContent = '';
     renderDetailInteractActions(meta);
+    if (detailWalkBtn) {
+      if (controls.getMode() === 'walk' && meta.center) {
+        const pPos = controls.getPlayerPos();
+        const dist = pPos ? Math.hypot(pPos.x - meta.center.x, pPos.z - meta.center.z) : Infinity;
+        const nearLim = meta.kind === 'building' ? Math.max(24, (meta.span || 28) * 0.72) : 8.5;
+        detailWalkBtn.textContent = dist <= nearLim ? '调整近景视角' : '漫步传送至此';
+      } else {
+        detailWalkBtn.textContent = '人视漫步至此';
+      }
+    }
     detailCard.hidden = false;
     syncDirActiveItem(meta.id);
 
@@ -1258,6 +1339,20 @@ export function setupUI({
     selectMeta(meta, true, false);
   }
 
+  function navigateToMeta(meta, { walkToast = '' } = {}) {
+    if (!meta) return;
+    if (controls.getMode() === 'walk') {
+      dismountActiveBike(true);
+      controls.walkNear(meta);
+      syncModeButtons('walk');
+      syncTouchVisibility('walk');
+      selectMeta(meta, false, true);
+      if (walkToast) showToast(walkToast, 2800);
+      return;
+    }
+    focusMetaInOrbit(meta);
+  }
+
   on(closeDetailBtn, 'click', () => {
     selectMeta(null);
     syncDirActiveItem(null);
@@ -1281,6 +1376,13 @@ export function setupUI({
   const directoryItems = campus.directory.filter(
     (item) => item.kind !== 'ancient_tree' && !DIRECTORY_HIDDEN_CATEGORIES.has(item.category)
   );
+  // 预匹配具备学院互动的建筑，供「学院」筛选与行内互动标签使用
+  const directoryGameMap = new Map();
+  for (const item of directoryItems) {
+    if (item.kind !== 'building') continue;
+    const g = findCollegeGameForBuilding(campusId, item.name);
+    if (g) directoryGameMap.set(item.id, g);
+  }
   // 只显示本校区计数 > 0 的分类标签（空分类自动隐藏），「全部」始终保留
   const directoryCategoryCounts = new Map();
   for (const item of directoryItems) {
@@ -1288,6 +1390,7 @@ export function setupUI({
   }
   const categories = [
     '全部',
+    ...(directoryGameMap.size > 0 ? ['学院互动'] : []),
     ...Object.keys(CATEGORY_META).filter(
       (cat) => !DIRECTORY_HIDDEN_CATEGORIES.has(cat) && (directoryCategoryCounts.get(cat) || 0) > 0
     ),
@@ -1298,7 +1401,7 @@ export function setupUI({
     const btn = document.createElement('button');
     btn.type = 'button';
     btn.className = `分类标签${cat === activeCategory ? ' 激活' : ''}`;
-    btn.textContent = cat === '全部' ? '全部' : CATEGORY_META[cat].badge;
+    btn.textContent = cat === '全部' ? '全部' : cat === '学院互动' ? '学院' : CATEGORY_META[cat].badge;
     btn.title = cat;
     btn.addEventListener('click', () => {
       activeCategory = cat;
@@ -1309,10 +1412,18 @@ export function setupUI({
     catBar.appendChild(btn);
   }
 
+  function navigateToDirectoryMeta(item) {
+    navigateToMeta(item);
+  }
+
   function renderDirectory() {
     const kw = (searchInput.value || '').trim().toLowerCase();
     const filtered = directoryItems.filter((item) => {
-      if (activeCategory !== '全部' && item.category !== activeCategory) return false;
+      if (activeCategory === '学院互动') {
+        if (!directoryGameMap.has(item.id)) return false;
+      } else if (activeCategory !== '全部' && item.category !== activeCategory) {
+        return false;
+      }
       if (kw && !item.name.toLowerCase().includes(kw) && !(item.description || '').toLowerCase().includes(kw)) {
         return false;
       }
@@ -1327,8 +1438,10 @@ export function setupUI({
       btn.className = `地物项${selectedMeta?.id === item.id ? ' 已选' : ''}`;
       btn.dataset.itemId = item.id;
       const catInfo = CATEGORY_META[item.category] || { color: '#4c8f83', badge: '' };
-      btn.innerHTML = `<i style="background:${catInfo.color}"></i><span>${item.name}</span><small>${catInfo.badge}</small>`;
-      btn.addEventListener('click', () => focusMetaInOrbit(item));
+      const game = directoryGameMap.get(item.id);
+      const gameTag = game ? `<em class="地物互动标" title="${game.collegeName} · ${game.title}">互动</em>` : '';
+      btn.innerHTML = `<i style="background:${catInfo.color}"></i><span>${item.name}</span>${gameTag}<small>${catInfo.badge}</small>`;
+      btn.addEventListener('click', () => navigateToDirectoryMeta(item));
       li.appendChild(btn);
       dirList.appendChild(li);
     }
@@ -1346,30 +1459,51 @@ export function setupUI({
     setNavCollapsed(!navDrawer.classList.contains('已收起'));
   });
   on(floatingOpenNavBtn, 'click', () => setNavCollapsed(false));
+  const triggerReturnHome = () => {
+    if (!onReturnHome || isCombat()) return;
+    closeAllPanels();
+    selectMeta(null);
+    setCinemaMode(false);
+    onReturnHome();
+  };
+  on(floatingHomeBtn, 'click', triggerReturnHome);
+  on(drawerHomeBtn, 'click', triggerReturnHome);
 
-  // --- 鸟瞰 / 漫步 / 午夜(FPS) / 凌晨(搜打撤) 模式与光照时段/四季切换 ---
+  // --- 鸟瞰 / 漫步 / 午夜(FPS) / 凌晨(搜打撤) 模式与 24 小时连续光照/四季/天气切换 ---
   const rawLightPref = initialLightPref ?? initialLightKey ?? 'auto';
-  let currentLightPref = (rawLightPref === 'morning' || rawLightPref === 'afternoon' || rawLightPref === 'dusk')
-    ? rawLightPref
-    : 'auto';
-  let currentLightKey = resolveLightPref(currentLightPref);
+  let currentLightPref = isValidLightPref(rawLightPref) ? rawLightPref : 'auto';
+  let currentSolarHour = resolveLightHour(currentLightPref, getNow());
+  let currentLightKey = resolveLightPref(currentLightPref, getNow());
   const rawSeasonPref = initialSeasonPref ?? initialSeasonKey ?? 'auto';
   let currentSeasonPref = (rawSeasonPref && SEASON_PRESETS[rawSeasonPref]) ? rawSeasonPref : 'auto';
-  let currentSeasonKey = resolveSeasonPref(currentSeasonPref);
+  let currentSeasonKey = resolveSeasonPref(currentSeasonPref, getNow());
   let currentWeatherPref = initialWeatherPref === 'live' ? 'live' : resolveWeatherPref(initialWeatherPref);
   let currentWeatherKey = resolveWeatherPref(initialWeatherPref === 'live' ? 'clear' : initialWeatherPref);
-  let modeBeforeFps = 'orbit';
+  let modeBeforeFps = 'walk';
   let navCollapsedBeforeFps = false;
+  let combatPointerLocked = false;
+  let combatPauseMenuOpen = false;
 
   function updateAutoOptionLabels() {
+    const nowD = getNow();
     const autoLightOpt = lightSelect?.querySelector('option[value="auto"]');
     if (autoLightOpt) {
-      const sysLight = getSystemLightKey();
-      autoLightOpt.textContent = `自动·${LIGHTING_PRESETS[sysLight].label.slice(-2)}`;
+      const sysHour = getSolarHour(nowD);
+      const phase = getSolarPhaseMeta(sysHour);
+      autoLightOpt.textContent = `自动 · ${formatHourClock(sysHour)} ${phase.shortLabel}`;
+    }
+    const customLightOpt = lightSelect?.querySelector('option[value="custom"]');
+    if (customLightOpt) {
+      const isCustom = typeof currentLightPref === 'string' && currentLightPref.startsWith('hour:');
+      customLightOpt.hidden = !isCustom;
+      if (isCustom) {
+        const phase = getSolarPhaseMeta(currentSolarHour);
+        customLightOpt.textContent = `自选 · ${formatHourClock(currentSolarHour)} ${phase.shortLabel}`;
+      }
     }
     const autoSeasonOpt = seasonSelect?.querySelector('option[value="auto"]');
     if (autoSeasonOpt) {
-      const sysSeason = getSystemSeasonKey();
+      const sysSeason = getSystemSeasonKey(nowD);
       autoSeasonOpt.textContent = `自动·${SEASON_PRESETS[sysSeason].label}`;
     }
   }
@@ -1404,23 +1538,68 @@ export function setupUI({
     }
   }
 
-  function syncLightButtons(activeKey = currentLightKey) {
-    if (lightSelect) {
-      if (activeKey !== 'apocalypse' && activeKey !== 'dawn') lightSelect.value = currentLightPref;
-      lightSelect.classList.toggle('激活', activeKey !== 'apocalypse' && activeKey !== 'dawn');
-    } else if (lightGroup) {
-      for (const b of lightGroup.children) {
-        if (b === modeFpsBtn || b === modeDawnBtn) continue;
-        b.classList.toggle('激活', b.dataset.light === activeKey);
-      }
+  const SEASON_SHORT = { spring: '春', summer: '夏', autumn: '秋', winter: '冬' };
+
+  function syncHourSliderUi() {
+    if (hourSlider) {
+      const snapped = Math.round(normalizeHour(currentSolarHour) * 4) / 4;
+      hourSlider.value = String(snapped >= 24 ? 23.75 : snapped);
     }
-    modeFpsBtn?.classList.toggle('激活', activeKey === 'apocalypse');
-    modeDawnBtn?.classList.toggle('激活', activeKey === 'dawn');
+    if (hourReadoutEl) {
+      hourReadoutEl.textContent = formatHourClock(currentSolarHour);
+    }
+  }
+
+  function syncAtmosphereChip() {
+    if (!atmosphereSummaryEl) return;
+    const modeNow = controls.getMode();
+    if (modeNow === 'fps') {
+      atmosphereSummaryEl.textContent = '午夜 · 防守';
+      return;
+    }
+    if (modeNow === 'raid') {
+      atmosphereSummaryEl.textContent = '凌晨 · 撤离';
+      return;
+    }
+    const ext = getExtremeDemo?.()?.getState?.();
+    if (ext?.active && ext.scenario) {
+      atmosphereSummaryEl.textContent = `演练 · ${ext.scenario.shortName}`;
+      return;
+    }
+    const sLabel = SEASON_SHORT[currentSeasonKey] || '春';
+    const tLabel = formatHourClock(currentSolarHour);
+    const wKey = resolveWeatherPref(
+      currentWeatherPref === 'live'
+        ? (sceneApi.getWeather?.() || currentWeatherKey || 'clear')
+        : currentWeatherKey
+    );
+    const wLabel = WEATHER_PRESETS[wKey]?.shortLabel || '晴';
+    atmosphereSummaryEl.textContent = `${sLabel} · ${tLabel} · ${wLabel}`;
+  }
+
+  function setAtmospherePopoverOpen(open) {
+    if (!atmospherePopoverEl) return;
+    const next = Boolean(open);
+    atmospherePopoverEl.hidden = !next;
+    atmosphereToggleBtn?.classList.toggle('激活', next);
+    atmosphereToggleBtn?.setAttribute('aria-expanded', next ? 'true' : 'false');
+  }
+
+  function syncLightButtons(activeKey = currentLightKey) {
+    if (lightSelect && activeKey !== 'apocalypse' && activeKey !== 'dawn') {
+      lightSelect.value = (typeof currentLightPref === 'string' && currentLightPref.startsWith('hour:'))
+        ? 'custom'
+        : currentLightPref;
+    }
+    syncHourSliderUi();
+    syncAtmosphereChip();
   }
 
   function syncModeButtons(mode) {
     modeOrbitBtn.classList.toggle('激活', mode === 'orbit');
     modeWalkBtn.classList.toggle('激活', mode === 'walk');
+    if (homeBtn) homeBtn.hidden = mode !== 'orbit';
+    compassPanel?.classList.toggle('仅罗盘', mode !== 'orbit');
     syncLightButtons(mode === 'fps' ? 'apocalypse' : mode === 'raid' ? 'dawn' : currentLightKey);
   }
 
@@ -1442,10 +1621,10 @@ export function setupUI({
         btn.innerHTML = `<strong>${ch.name}${isCurrent ? '（当前校区）' : ''}${cleared ? ' · 已通关' : ''}</strong><span>${ch.summary}</span><span>${recTxt}</span>`;
         btn.addEventListener('click', () => {
           if (!isCurrent && switchCampus && ch.recommendedCampus) {
-            dawnPrepModal.hidden = true;
+            setDawnPrepOpen(false);
             Promise.resolve(switchCampus(ch.recommendedCampus, { autoDawnPrep: true })).catch(() => {});
           } else {
-            dawnPrepModal.hidden = true;
+            setDawnPrepOpen(false);
             applyAppMode('raid');
           }
         });
@@ -1574,26 +1753,103 @@ export function setupUI({
     );
   }
 
+  function setDawnPrepOpen(open) {
+    if (!dawnPrepModal) return;
+    const next = Boolean(open);
+    if (next) {
+      closeAllPanels();
+      renderDawnPrepModal();
+    }
+    dawnPrepModal.hidden = !next;
+    if (!isCombat()) controls.setWalkPaused?.(next);
+  }
+
+  function canOpenCombatPauseMenu() {
+    const combat = getActiveCombat();
+    if (!isCombat() || !combat) return false;
+    if (combat.state.gameOver || combat.state.victory || combat.state.finished) return false;
+    if (combat.state.pendingChoices) return false;
+    if (controls.getMode() === 'raid' && raidBagModal && !raidBagModal.hidden) return false;
+    return true;
+  }
+
+  function setCombatPauseMenuOpen(open) {
+    const next = Boolean(open) && canOpenCombatPauseMenu();
+    combatPauseMenuOpen = next;
+    if (fpsPauseModal) fpsPauseModal.hidden = !next;
+    const combat = getActiveCombat();
+    if (combat?.setPaused) {
+      const modalHoldingPause = Boolean(
+        combat.state.pendingChoices
+        || combat.state.gameOver
+        || combat.state.victory
+        || combat.state.finished
+        || (controls.getMode() === 'raid' && raidBagModal && !raidBagModal.hidden)
+      );
+      if (!modalHoldingPause) combat.setPaused(next);
+    }
+    if (next && fpsPauseSubEl) {
+      fpsPauseSubEl.textContent = controls.getMode() === 'raid'
+        ? '鼠标已解锁 · 按 B 整备背包，或点击继续/退出'
+        : '鼠标已解锁 · 点击继续锁定准星，或返回校园漫步';
+    }
+  }
+
   function toggleRaidBagModal(forceState = null) {
     if (!raidBagModal || controls.getMode() !== 'raid' || !raid || raid.state.finished) return;
     const nextOpen = forceState !== null ? forceState : raidBagModal.hidden;
+    if (nextOpen && combatPauseMenuOpen) {
+      combatPauseMenuOpen = false;
+      if (fpsPauseModal) fpsPauseModal.hidden = true;
+    }
     raidBagModal.hidden = !nextOpen;
     raid.setPaused(nextOpen);
     if (nextOpen) renderRaidBackpack();
   }
 
-  function applyAppMode(nextMode) {
+  async function applyAppMode(nextMode, opts = {}) {
+    if (combatSwitchBusy) return;
     const prevMode = controls.getMode();
+    combatPauseMenuOpen = false;
+    if (fpsPauseModal) fpsPauseModal.hidden = true;
     if (nextMode === 'fps' || nextMode === 'raid') {
+      if (nextMode === 'fps' && !fps && ensureFps) {
+        combatSwitchBusy = true;
+        showToast('正在加载午夜防守引擎…', 2000);
+        try {
+          fps = await ensureFps();
+        } finally {
+          combatSwitchBusy = false;
+        }
+        if (!fps) {
+          showToast('午夜防守引擎加载失败，请重试', 2400);
+          return;
+        }
+      }
+      if (nextMode === 'raid' && !raid && ensureRaid) {
+        combatSwitchBusy = true;
+        showToast('正在加载凌晨搜打撤引擎…', 2000);
+        try {
+          raid = await ensureRaid();
+        } finally {
+          combatSwitchBusy = false;
+        }
+        if (!raid) {
+          showToast('凌晨搜打撤引擎加载失败，请重试', 2400);
+          return;
+        }
+      }
+      delivery?.stop?.({ silent: true });
+      rescue?.stop?.({ silent: true });
       getExtremeDemo?.()?.stop?.({ silent: true });
       document.body.classList.add('战斗模式');
       if (!isCombat(prevMode)) {
-        modeBeforeFps = prevMode === 'walk' ? 'walk' : 'orbit';
+        modeBeforeFps = opts.returnMode || (prevMode === 'orbit' ? 'orbit' : 'walk');
         navCollapsedBeforeFps = navDrawer.classList.contains('已收起');
       }
       syncStatusBarLabels(nextMode === 'raid');
       closeAllPanels();
-      if (dawnPrepModal) dawnPrepModal.hidden = true;
+      setDawnPrepOpen(false);
       selectMeta(null);
       clearHover();
       if (!navDrawer.classList.contains('已收起')) {
@@ -1635,8 +1891,8 @@ export function setupUI({
       if (raidBagModal) raidBagModal.hidden = true;
       if (fpsHintEl) {
         fpsHintEl.textContent = nextMode === 'raid'
-          ? '点击锁定准星 · 左键开火 · G/右键 震爆 · B 背包 · Q 酸奶 · ESC 解锁'
-          : '点击锁定准星 · 左键开火 · 1/2/3 切枪 · G/右键 震爆 · R 换弹 · ESC 解锁';
+          ? '点击锁定准星 · 左键开火 · G/右键 震爆 · B 背包 · Q 酸奶 · ESC 暂停/解锁'
+          : '点击锁定准星 · 左键开火 · 1/2/3 切枪 · G/右键 震爆 · R 换弹 · ESC 暂停/解锁';
       }
       if (fpsBossBarEl) fpsBossBarEl.hidden = true;
       if (fpsUpgradeModal) fpsUpgradeModal.hidden = true;
@@ -1648,9 +1904,11 @@ export function setupUI({
         fps?.setActive(false);
         raid?.setActive(false);
         campus.life?.setApocalypseMode(false);
-        currentLightKey = resolveLightPref(currentLightPref);
+        currentSolarHour = resolveLightHour(currentLightPref, getNow());
+        currentLightKey = getSolarPhaseMeta(currentSolarHour).key;
         updateAutoOptionLabels();
-        sceneApi.setTimeOfDay(currentLightKey);
+        if (sceneApi.setSolarTime) sceneApi.setSolarTime(currentSolarHour);
+        else sceneApi.setTimeOfDay(currentLightKey);
         if (compassPanel) compassPanel.hidden = false;
         if (fpsHud) fpsHud.hidden = true;
         renderedUpgradeSig = '';
@@ -1686,28 +1944,30 @@ export function setupUI({
 
   on(modeOrbitBtn, 'click', () => applyAppMode('orbit'));
   on(modeWalkBtn, 'click', () => applyAppMode('walk'));
-  on(modeFpsBtn, 'click', () => applyAppMode('fps'));
-  on(modeDawnBtn, 'click', () => {
-    if (controls.getMode() === 'raid') {
-      toggleRaidBagModal(false);
-      return;
-    }
+  on(atmosphereToggleBtn, 'click', () => {
+    if (isCombat()) return;
+    const willOpen = atmospherePopoverEl ? atmospherePopoverEl.hidden : false;
     closeAllPanels();
-    renderDawnPrepModal();
-    if (dawnPrepModal) dawnPrepModal.hidden = false;
+    if (willOpen) setAtmospherePopoverOpen(true);
   });
+  on(atmosphereCloseBtn, 'click', () => setAtmospherePopoverOpen(false));
   on(deployDawnBtn, 'click', () => {
-    if (dawnPrepModal) dawnPrepModal.hidden = true;
+    setDawnPrepOpen(false);
     applyAppMode('raid');
   });
   on(cancelDawnBtn, 'click', () => {
-    if (dawnPrepModal) dawnPrepModal.hidden = true;
+    setDawnPrepOpen(false);
   });
   on(openBagBtn, 'click', () => toggleRaidBagModal());
   on(closeRaidBagBtn, 'click', () => toggleRaidBagModal(false));
+  on(fpsPauseTriggerBtn, 'click', () => setCombatPauseMenuOpen(!combatPauseMenuOpen));
+  on(fpsResumeBtn, 'click', () => setCombatPauseMenuOpen(false));
+  on(fpsPauseExitBtn, 'click', () => {
+    setCombatPauseMenuOpen(false);
+    applyAppMode('walk');
+  });
   if (autoOpenDawnPrep) {
-    renderDawnPrepModal();
-    if (dawnPrepModal) dawnPrepModal.hidden = false;
+    setDawnPrepOpen(true);
   }
   syncModeButtons('orbit');
   syncTouchVisibility('orbit');
@@ -1803,35 +2063,52 @@ export function setupUI({
     if (fpsGameOverEl) fpsGameOverEl.hidden = true;
     if (fpsVictoryEl) fpsVictoryEl.hidden = true;
   });
-  on(fpsExitBtn, 'click', () => applyAppMode('orbit'));
+  on(fpsExitBtn, 'click', () => applyAppMode(modeBeforeFps === 'orbit' ? 'orbit' : 'walk'));
   on(fpsEndlessBtn, 'click', () => {
     fps?.enterEndlessMode();
     if (fpsVictoryEl) fpsVictoryEl.hidden = true;
   });
-  on(fpsVictoryExitBtn, 'click', () => applyAppMode('orbit'));
+  on(fpsVictoryExitBtn, 'click', () => applyAppMode(modeBeforeFps === 'orbit' ? 'orbit' : 'walk'));
 
-  // --- 光照时段下拉（自动 / 暖阳 / 晨光 / 霞光）+ 四季模式下拉（自动 / 春夏秋冬）+ 午夜 / 凌晨 按钮 ---
+  // --- 24 小时连续光照（自动实时 + 8 时段预设 + 连续时刻滑条）+ 四季 + 细化降雪天气 ---
+  function applySolarPref(nextPref, { silent = false } = {}) {
+    getExtremeDemo?.()?.stop?.({ silent: true });
+    currentLightPref = nextPref;
+    currentSolarHour = resolveLightHour(nextPref, getNow());
+    currentLightKey = getSolarPhaseMeta(currentSolarHour).key;
+    onLightPrefChange?.(nextPref, currentSolarHour);
+    onLightKeyChange?.(currentLightKey);
+    updateAutoOptionLabels();
+    if (isCombat()) {
+      applyAppMode(modeBeforeFps === 'walk' ? 'walk' : 'orbit');
+    } else {
+      if (sceneApi.setSolarTime) sceneApi.setSolarTime(currentSolarHour);
+      else sceneApi.setTimeOfDay(currentLightKey);
+      syncLightButtons(currentLightKey);
+    }
+    if (!silent && nextPref === 'auto') {
+      const phase = getSolarPhaseMeta(currentSolarHour);
+      showToast(`时段已跟随系统时间（当前 ${formatHourClock(currentSolarHour)} · ${phase.label}）`, 2200);
+    }
+  }
+
   updateAutoOptionLabels();
   if (lightSelect) {
-    lightSelect.value = currentLightPref;
+    lightSelect.value = (typeof currentLightPref === 'string' && currentLightPref.startsWith('hour:'))
+      ? 'custom'
+      : currentLightPref;
     on(lightSelect, 'change', () => {
       const val = lightSelect.value;
-      if (val !== 'auto' && (!LIGHTING_PRESETS[val] || val === 'apocalypse' || val === 'dawn')) return;
-      getExtremeDemo?.()?.stop?.({ silent: true });
-      currentLightPref = val;
-      currentLightKey = resolveLightPref(val);
-      onLightPrefChange?.(val);
-      onLightKeyChange?.(currentLightKey);
-      updateAutoOptionLabels();
-      if (isCombat()) {
-        applyAppMode(modeBeforeFps === 'walk' ? 'walk' : 'orbit');
-      } else {
-        sceneApi.setTimeOfDay(currentLightKey);
-        syncLightButtons(currentLightKey);
-      }
-      if (val === 'auto') {
-        showToast(`光照已设为跟随系统时间（当前：${LIGHTING_PRESETS[currentLightKey].label}）`, 2200);
-      }
+      if (val === 'custom') return;
+      if (val !== 'auto' && !Object.prototype.hasOwnProperty.call(SOLAR_PRESET_HOURS, val)) return;
+      applySolarPref(val);
+    });
+  }
+  if (hourSlider) {
+    syncHourSliderUi();
+    on(hourSlider, 'input', () => {
+      const h = normalizeHour(Number(hourSlider.value));
+      applySolarPref(`hour:${h.toFixed(2)}`, { silent: true });
     });
   }
   if (seasonSelect) {
@@ -1841,11 +2118,12 @@ export function setupUI({
       if (val !== 'auto' && !SEASON_PRESETS[val]) return;
       getExtremeDemo?.()?.stop?.({ silent: true });
       currentSeasonPref = val;
-      currentSeasonKey = resolveSeasonPref(val);
+      currentSeasonKey = resolveSeasonPref(val, getNow());
       onSeasonPrefChange?.(val);
       onSeasonKeyChange?.(currentSeasonKey);
       updateAutoOptionLabels();
       sceneApi.setSeason?.(currentSeasonKey);
+      syncAtmosphereChip();
       if (val === 'auto') {
         showToast(`季节已设为跟随系统时间（当前：${SEASON_PRESETS[currentSeasonKey].label}）`, 2200);
       } else {
@@ -1861,40 +2139,48 @@ export function setupUI({
         getExtremeDemo?.()?.stop?.({ silent: true });
         currentWeatherPref = 'live';
         onWeatherPrefChange?.('live');
+        syncAtmosphereChip();
         const liveLabel = weatherSelect.querySelector('option[value="live"]')?.textContent || '自动·实时';
         showToast(`天气已设为跟随扬州实时天气（${liveLabel.replace(/^自动·实时\s*/, '') || '正在同步'}）`, 2400);
         return;
       }
-      if (!WEATHER_PRESETS[val]) return;
+      const nextW = resolveWeatherPref(val);
+      if (!WEATHER_PRESETS[nextW]) return;
       getExtremeDemo?.()?.stop?.({ silent: true });
-      currentWeatherPref = val;
-      currentWeatherKey = val;
-      onWeatherPrefChange?.(val);
-      sceneApi.setWeather?.(val);
-      showToast(WEATHER_PRESETS[val].toast || `已切换至${WEATHER_PRESETS[val].label}`, 2200);
+      currentWeatherPref = nextW;
+      currentWeatherKey = nextW;
+      onWeatherPrefChange?.(nextW);
+      sceneApi.setWeather?.(nextW);
+      syncAtmosphereChip();
+      showToast(WEATHER_PRESETS[nextW].toast || `已切换至${WEATHER_PRESETS[nextW].label}`, 2200);
     });
   }
   syncLightButtons(currentLightKey);
 
   function syncSystemTime() {
+    const nowD = getNow();
     updateAutoOptionLabels();
     if (currentLightPref === 'auto') {
-      const nextL = getSystemLightKey();
-      if (nextL !== currentLightKey) {
-        currentLightKey = nextL;
+      const nextHour = getSolarHour(nowD);
+      const nextKey = getSolarPhaseMeta(nextHour).key;
+      if (Math.abs(nextHour - currentSolarHour) >= 0.015 || nextKey !== currentLightKey) {
+        currentSolarHour = nextHour;
+        currentLightKey = nextKey;
         if (!isCombat()) {
-          sceneApi.setTimeOfDay(nextL);
-          syncLightButtons(nextL);
+          if (sceneApi.setSolarTime) sceneApi.setSolarTime(nextHour);
+          else sceneApi.setTimeOfDay(nextKey);
+          syncLightButtons(nextKey);
         }
       }
     }
     if (currentSeasonPref === 'auto') {
-      const nextS = getSystemSeasonKey();
+      const nextS = getSystemSeasonKey(nowD);
       if (nextS !== currentSeasonKey) {
         currentSeasonKey = nextS;
         sceneApi.setSeason?.(nextS);
       }
     }
+    syncAtmosphereChip();
   }
 
   // --- 顶部工具栏与互斥浮层面板 ---
@@ -1906,8 +2192,12 @@ export function setupUI({
     moreMenuBtn?.setAttribute('aria-expanded', next ? 'true' : 'false');
   }
 
+  let activityHub = null;
+  let activeBriefing = null;
   function closeAllPanels() {
     setMoreMenuOpen(false);
+    setAtmospherePopoverOpen(false);
+    activityHub?.closeHub?.();
     if (journalPanel) journalPanel.hidden = true;
     journalBtn?.classList.remove('激活');
     if (mapPanel) mapPanel.hidden = true;
@@ -1917,18 +2207,27 @@ export function setupUI({
     if (extremePanel) extremePanel.hidden = true;
     extremeBtn?.classList.remove('激活');
     postcardComposeSeq += 1;
+    if (helpModalEl && !helpModalEl.hidden) {
+      helpModalEl.hidden = true;
+      if (!isCombat()) controls.setWalkPaused?.(false);
+    }
+    cancelModeBriefing();
     collegeGameModal?.close();
   }
 
-  // --- 极端气候与罕见灾害演练面板 + 实时遥测状态条 ---
+  // --- 极端气候与罕见灾害统一面板（观演 + 应急救援） + 实时遥测状态条 ---
   function renderExtremeDemoState(st = null) {
     const active = Boolean(st?.active && st?.scenario);
     const activeId = active ? st.scenarioId : null;
     extremeBtn?.classList.toggle('演练中', active);
     lightGroup?.classList.toggle('演练覆写中', active);
+    syncAtmosphereChip();
     if (extremeContentEl) {
-      extremeContentEl.querySelectorAll('.极端卡片').forEach((card) => {
-        card.classList.toggle('激活', card.dataset.demoId === activeId);
+      extremeContentEl.querySelectorAll('.灾害条目').forEach((row) => {
+        const onThis = row.dataset.demoId === activeId;
+        row.classList.toggle('激活', onThis);
+        const viewBtn = row.querySelector('[data-extreme-view]');
+        if (viewBtn) viewBtn.textContent = onThis ? '演练中' : '观演';
       });
     }
     extremeAutoBtn?.classList.toggle('激活', Boolean(st?.autoPlay));
@@ -1959,25 +2258,44 @@ export function setupUI({
 
   function buildExtremePanelList() {
     if (!extremeContentEl) return;
+    const card = loadCampusCard();
+    const activeId = getExtremeDemo?.()?.getState?.()?.active ? getExtremeDemo?.()?.getState?.()?.scenarioId : null;
     extremeContentEl.innerHTML = EXTREME_GROUPS.map((grp) => {
       const items = EXTREME_SCENARIOS.filter((s) => s.group === grp.id);
       return `
         <section class="极端分组">
-          <h4 class="极端分组标题"><span>${grp.label}</span><span>${items.length} 项</span></h4>
-          <div class="极端卡片网格">
-            ${items.map((sc) => `
-              <button class="极端卡片" type="button" data-demo-id="${sc.id}" title="${sc.campusImpact}">
-                <div class="极端卡头">
-                  <span class="极端卡名">${sc.shortName}</span>
-                  <span class="极端徽标 徽标-${sc.badgeTone}">${sc.badge}</span>
-                </div>
-                <span class="极端卡副">${sc.subtitle}</span>
-              </button>`).join('')}
+          <div class="玩法分节头"><span>${grp.label}</span><em>${items.length} 项</em></div>
+          <div class="玩法条目表">
+            ${items.map((sc) => {
+              const best = card.rescue.scenarioBest[sc.id];
+              const isOn = sc.id === activeId;
+              return `
+                <div class="玩法条目 灾害条目${isOn ? ' 激活' : ''}" data-demo-id="${sc.id}" title="${sc.campusImpact}">
+                  <div class="玩法条目主">
+                    <div class="玩法条目顶">
+                      <span class="灾害名组">
+                        <strong>${sc.shortName}</strong>
+                        <span class="极端徽标 徽标-${sc.badgeTone}">${sc.badge}</span>
+                      </span>
+                      ${best ? `<span class="玩法状态签 好">${best.rating}级 · ${best.score}</span>` : ''}
+                    </div>
+                    <div class="玩法条目副">${sc.subtitle}</div>
+                  </div>
+                  <div class="玩法双钮组">
+                    <button type="button" class="玩法行钮" data-extreme-view="${sc.id}">${isOn ? '演练中' : '观演'}</button>
+                    <button type="button" class="玩法行钮 主" data-extreme-rescue="${sc.id}">救援</button>
+                  </div>
+                </div>`;
+            }).join('')}
           </div>
         </section>`;
     }).join('');
   }
   buildExtremePanelList();
+  const unsubDisasterCard = onCampusCardChange(() => {
+    if (extremePanel && !extremePanel.hidden) buildExtremePanelList();
+  });
+  signal?.addEventListener('abort', () => unsubDisasterCard(), { once: true });
 
   // --- 极端演练加载遮罩：复用首屏小猫奔跑加载动画，遮罩可见期间准备灾害材质 ---
   const extremeLoaderEl = document.getElementById('加载遮罩');
@@ -2161,25 +2479,36 @@ export function setupUI({
     }
   }
 
+  function openDisasterPanel() {
+    closeAllPanels();
+    if (!extremePanel) return;
+    selectMeta(null);
+    buildExtremePanelList();
+    extremePanel.hidden = false;
+    extremeBtn?.classList.add('激活');
+    renderExtremeDemoState(getExtremeDemo?.()?.getState?.() || null);
+    scheduleExtremePrewarm();
+  }
+
   on(extremeBtn, 'click', () => {
     const willOpen = extremePanel ? extremePanel.hidden : false;
-    closeAllPanels();
-    if (willOpen && extremePanel) {
-      selectMeta(null);
-      extremePanel.hidden = false;
-      extremeBtn?.classList.add('激活');
-      renderExtremeDemoState(getExtremeDemo?.()?.getState?.() || null);
-      scheduleExtremePrewarm();
-    }
+    if (willOpen) openDisasterPanel();
+    else closeAllPanels();
   });
   on(extremeCloseBtn, 'click', () => {
     if (extremePanel) extremePanel.hidden = true;
     extremeBtn?.classList.remove('激活');
   });
   on(extremeContentEl, 'click', (e) => {
-    const card = e.target.closest('.极端卡片[data-demo-id]');
-    if (!card) return;
-    startExtremeDemoById(card.dataset.demoId, { flyCamera: true, audio: true });
+    const rescueBtn = e.target.closest('[data-extreme-rescue]');
+    if (rescueBtn) {
+      startRescueMode(rescueBtn.dataset.extremeRescue);
+      return;
+    }
+    const viewBtn = e.target.closest('[data-extreme-view]');
+    if (viewBtn) {
+      startExtremeDemoById(viewBtn.dataset.extremeView, { flyCamera: true, audio: true });
+    }
   });
   on(extremeAutoBtn, 'click', async () => {
     const cur = getExtremeDemo?.();
@@ -2228,6 +2557,19 @@ export function setupUI({
   };
   on(extremeExitBtn, 'click', exitExtremeDemo);
   on(extremeHudExitBtn, 'click', exitExtremeDemo);
+
+  function setHelpModalOpen(open) {
+    if (!helpModalEl) return;
+    const next = Boolean(open);
+    if (next) closeAllPanels();
+    helpModalEl.hidden = !next;
+    if (!isCombat()) controls.setWalkPaused?.(next);
+  }
+  on(helpOpenBtn, 'click', () => setHelpModalOpen(true));
+  on(helpCloseBtn, 'click', () => setHelpModalOpen(false));
+  on(helpModalEl, 'click', (e) => {
+    if (e.target === helpModalEl) setHelpModalOpen(false);
+  });
 
   on(moreMenuBtn, 'click', () => {
     const willOpen = moreMenuEl ? moreMenuEl.hidden : false;
@@ -2357,6 +2699,10 @@ export function setupUI({
           }
           collegeFx?.setBuffAura?.(true, worldSpec.colorHex, fxPos);
           renderCollegeBuffPill();
+          const ptAward = awardCampusPoints(firstClear ? 80 : 35, `学院挑战·${game.title}`);
+          const dailyCol = markDailyChallenge('college_1');
+          activityHub?.syncCollegeBeaconStates?.();
+          parts.push(`校园积分 +${ptAward.gained}${dailyCol.newlyCompleted ? `（今日挑战 +${dailyCol.reward}）` : ''}`);
           parts.push(`3D实景庆贺 + 增益「${worldSpec.label}」${buffDur}s`);
           syncInventory();
           updateCatFoodUI();
@@ -2394,6 +2740,278 @@ export function setupUI({
   }
   closeAllPanels();
   selectMeta(null);
+
+  function clearBriefingTimers() {
+    if (!activeBriefing) return;
+    if (activeBriefing.timerId) window.clearTimeout(activeBriefing.timerId);
+    if (activeBriefing.rafId) window.cancelAnimationFrame(activeBriefing.rafId);
+  }
+
+  function cancelModeBriefing() {
+    if (!activeBriefing && (!modeBriefingModal || modeBriefingModal.hidden)) return;
+    clearBriefingTimers();
+    activeBriefing = null;
+    if (modeBriefingModal) modeBriefingModal.hidden = true;
+    if (!isCombat()) controls.setWalkPaused?.(false);
+  }
+
+  function confirmModeBriefing() {
+    if (!activeBriefing) return;
+    const { onLaunch } = activeBriefing;
+    clearBriefingTimers();
+    activeBriefing = null;
+    if (modeBriefingModal) modeBriefingModal.hidden = true;
+    if (!isCombat()) controls.setWalkPaused?.(false);
+    if (!signal?.aborted) onLaunch?.();
+  }
+
+  function getModeBriefingSpec(kind, extra = {}) {
+    if (kind === 'delivery') {
+      return {
+        tone: 'delivery',
+        badge: '扬大急送 · 90 秒连单',
+        title: '跨校电瓶车极速派单',
+        ctaBase: '立即开表',
+        rows: [
+          { label: '核心目标', html: '骑电瓶车 90 秒跨校派送，驶入光柱送达并延时叠倍率。' },
+          {
+            label: '光柱颜色',
+            html: '<span class="简报光柱标"><i class="简报光柱点" style="--dot:#22c5b0"></i>青绿光柱</span> 普通订单 · <span class="简报光柱标"><i class="简报光柱点" style="--dot:#f97316"></i>橙红光柱</span> 加急高分单',
+          },
+          { label: '退出方式', html: '点击顶部 <b>收车结算</b> 或按 <kbd>J</kbd> 键随时结算退出。' },
+        ],
+      };
+    }
+    if (kind === 'rescue') {
+      const spec = EXTREME_SCENARIOS.find((s) => s.id === extra.scenarioId) || EXTREME_SCENARIOS[0];
+      const shortName = spec?.shortName || '极端灾害';
+      return {
+        tone: 'rescue',
+        badge: `灾害救援 · ${shortName}`,
+        title: `${shortName}应急救援行动`,
+        ctaBase: '立即出动',
+        rows: [
+          { label: '核心目标', html: '在持续灾害掉血中营救至少 3 名受困者（按 <kbd>F</kbd> 随时召车），再前往避难广场撤离。' },
+          {
+            label: '光柱颜色',
+            html: '<span class="简报光柱标"><i class="简报光柱点" style="--dot:#f97316"></i>橙黄光柱</span> 受困师生与校猫 · <span class="简报光柱标"><i class="简报光柱点" style="--dot:#22c55e"></i>绿色光柱</span> 应急避难广场',
+          },
+          { label: '退出方式', html: '点击顶部状态条 <b>退出</b> 按钮，随时中止救援返回漫步。' },
+        ],
+      };
+    }
+    return {
+      tone: 'fps',
+      badge: '午夜防守 · 第一人称',
+      title: '午夜校园尸潮防线',
+      ctaBase: '立即开战',
+      rows: [
+        { label: '核心目标', html: '左键开火、<kbd>1</kbd><kbd>2</kbd><kbd>3</kbd> 切枪、<kbd>G</kbd>/右键震爆弹，清理尸潮并拾取空投强化闯关。' },
+        {
+          label: '光柱颜色',
+          html: '<span class="简报光柱标"><i class="简报光柱点" style="--dot:#38bdf8"></i>蓝色光柱</span> 补给回血与三选一强化 · <span class="简报光柱标"><i class="简报光柱点" style="--dot:#22c55e"></i>绿色光柱</span> 撤离突围区',
+        },
+        { label: '退出方式', html: '按 <kbd>ESC</kbd> 暂停并解锁鼠标，点击 <b>退出返回漫步</b> 回到日常校园。' },
+      ],
+    };
+  }
+
+  function openModeBriefing(kind, onLaunch, extra = {}) {
+    if (!modeBriefingModal || !modeBriefingBox) {
+      onLaunch?.();
+      return;
+    }
+    closeAllPanels();
+    selectMeta(null);
+    const spec = getModeBriefingSpec(kind, extra);
+    modeBriefingBox.dataset.tone = spec.tone;
+    if (modeBriefingBadge) modeBriefingBadge.textContent = spec.badge;
+    if (modeBriefingTitle) modeBriefingTitle.textContent = spec.title;
+    if (modeBriefingList) {
+      modeBriefingList.innerHTML = spec.rows.map((r) => `
+        <div class="玩法简报行">
+          <span class="玩法简报标">${r.label}</span>
+          <span class="玩法简报文">${r.html}</span>
+        </div>`).join('');
+    }
+    if (modeBriefingBar) modeBriefingBar.style.transform = 'scaleX(1)';
+    const durationMs = BRIEFING_AUTO_MS;
+    const startedAt = performance.now();
+    activeBriefing = {
+      kind,
+      onLaunch,
+      startedAt,
+      durationMs,
+      ctaBase: spec.ctaBase,
+      timerId: 0,
+      rafId: 0,
+    };
+    if (modeBriefingStartBtn) {
+      modeBriefingStartBtn.textContent = `${spec.ctaBase}（${Math.ceil(durationMs / 1000)}s）`;
+    }
+    modeBriefingModal.hidden = false;
+    if (!isCombat()) controls.setWalkPaused?.(true);
+
+    // 简报首帧绘制后再后台预热 FPS 引擎，避免阻塞弹出动画；点击或倒计时结束即开战
+    if (kind === 'fps' && !fps && ensureFps) {
+      window.setTimeout(() => {
+        if (signal?.aborted || fps) return;
+        ensureFps().then((inst) => {
+          if (inst && !fps) fps = inst;
+        }).catch(() => {});
+      }, 150);
+    }
+
+    const tick = () => {
+      if (!activeBriefing) return;
+      const elapsed = performance.now() - activeBriefing.startedAt;
+      const remainMs = Math.max(0, activeBriefing.durationMs - elapsed);
+      const ratio = remainMs / activeBriefing.durationMs;
+      if (modeBriefingBar) modeBriefingBar.style.transform = `scaleX(${ratio.toFixed(4)})`;
+      if (modeBriefingStartBtn) {
+        const sec = Math.max(1, Math.ceil(remainMs / 1000));
+        modeBriefingStartBtn.textContent = `${activeBriefing.ctaBase}（${sec}s）`;
+      }
+      if (remainMs > 0) {
+        activeBriefing.rafId = window.requestAnimationFrame(tick);
+      }
+    };
+    activeBriefing.rafId = window.requestAnimationFrame(tick);
+    activeBriefing.timerId = window.setTimeout(() => {
+      confirmModeBriefing();
+    }, durationMs);
+  }
+
+  on(modeBriefingStartBtn, 'click', confirmModeBriefing);
+  on(modeBriefingCancelBtn, 'click', cancelModeBriefing);
+  on(modeBriefingCloseBtn, 'click', cancelModeBriefing);
+  on(modeBriefingModal, 'click', (e) => {
+    if (e.target === modeBriefingModal) cancelModeBriefing();
+  });
+  if (signal) {
+    signal.addEventListener('abort', () => cancelModeBriefing(), { once: true });
+  }
+
+  function startDeliveryMode(opts = {}) {
+    if (!delivery) return;
+    const launch = () => {
+      closeAllPanels();
+      selectMeta(null);
+      rescue?.stop?.({ silent: true });
+      if (isCombat()) applyAppMode('walk');
+      delivery.start();
+      syncModeButtons('walk');
+      syncTouchVisibility('walk');
+    };
+    const needBriefing = opts.briefing === true || (opts.briefing !== false && !SESSION_BRIEFED_MODES.has('delivery'));
+    SESSION_BRIEFED_MODES.add('delivery');
+    if (needBriefing) openModeBriefing('delivery', launch);
+    else launch();
+  }
+
+  function startRescueMode(scenarioId = 'typhoon', opts = {}) {
+    if (!rescue) return;
+    const launch = () => {
+      closeAllPanels();
+      selectMeta(null);
+      delivery?.stop?.({ silent: true });
+      if (isCombat()) applyAppMode('walk');
+      rescue.start(scenarioId);
+      syncModeButtons('walk');
+      syncTouchVisibility('walk');
+    };
+    const needBriefing = opts.briefing === true || (opts.briefing !== false && !SESSION_BRIEFED_MODES.has('rescue'));
+    SESSION_BRIEFED_MODES.add('rescue');
+    if (needBriefing) openModeBriefing('rescue', launch, { scenarioId });
+    else launch();
+  }
+
+  function startFpsMode(opts = {}) {
+    const launch = () => {
+      applyAppMode('fps', opts.returnMode ? { returnMode: opts.returnMode } : {});
+    };
+    const needBriefing = opts.briefing === true || (opts.briefing !== false && !SESSION_BRIEFED_MODES.has('fps'));
+    SESSION_BRIEFED_MODES.add('fps');
+    if (needBriefing) openModeBriefing('fps', launch);
+    else launch();
+  }
+
+  function quickRideNearestScooter() {
+    closeAllPanels();
+    selectMeta(null);
+    if (isCombat()) applyAppMode('walk');
+    if (controls.getMode() !== 'walk') {
+      controls.setMode('walk');
+      syncModeButtons('walk');
+      syncTouchVisibility('walk');
+    }
+    const mounted = ebikes?.mountNearest?.(controls.getPlayerPos(), controls.getYaw(), true);
+    if (mounted) {
+      controls.setExternalRide?.(true, { x: mounted.x, z: mounted.z, yaw: mounted.yaw });
+      showToast('已骑上小龟王！W/S 加速刹车 · Space 漂移 · G 竞速 · J 急送', 3200);
+    }
+  }
+
+  ebikes?.setOnRaceComplete?.(({ finishSec, isNew }) => {
+    const award = awardCampusPoints(isNew ? 90 : 55, '环校电瓶车竞速完赛');
+    showToast(`环校竞速 ${finishSec}s${isNew ? ' 新纪录' : ''} · 校园积分 +${award.gained}`, 4200);
+  });
+
+  activityHub = createActivityHub({
+    parentGroup: campus.campus,
+    campusId,
+    campusName,
+    campus,
+    controls,
+    ebikes,
+    passport,
+    getDelivery: () => delivery,
+    getRescue: () => rescue,
+    onStartDelivery: (opts) => startDeliveryMode(opts),
+    onStartRescue: (scenarioId, opts) => startRescueMode(scenarioId, opts),
+    onOpenDisasterPanel: openDisasterPanel,
+    onOpenCollegeGame: (game, meta) => openCollegeGame(game, meta),
+    onStartFps: (opts) => startFpsMode(opts),
+    onOpenDawnPrep: () => {
+      setDawnPrepOpen(true);
+    },
+    onStartRace: () => {
+      closeAllPanels();
+      if (isCombat()) applyAppMode('walk');
+      if (controls.getMode() !== 'walk') {
+        controls.setMode('walk');
+        syncModeButtons('walk');
+        syncTouchVisibility('walk');
+      }
+      const pPos = controls.getPlayerPos();
+      if (ebikes && !ebikes.isRiding() && pPos) {
+        const mounted = ebikes.mountNearest(pPos, controls.getYaw(), true);
+        if (mounted) controls.setExternalRide?.(true, { x: mounted.x, z: mounted.z, yaw: mounted.yaw });
+      }
+      ebikes?.toggleRace?.(controls.getPlayerPos(), controls.getYaw(), controls);
+    },
+    onQuickRide: quickRideNearestScooter,
+    onWalkToMeta: (meta) => {
+      if (!meta) return;
+      if (isCombat()) applyAppMode('walk');
+      controls.walkNear(meta);
+      syncModeButtons('walk');
+      syncTouchVisibility('walk');
+      selectMeta(meta, false, true);
+    },
+    onPerksChanged: (perks) => {
+      ebikes?.setUpgradePerks?.(perks);
+      syncEffectiveWalkSpeed();
+    },
+    onToast: showToast,
+    onBeforeOpenHub: () => {
+      closeAllPanels();
+      selectMeta(null);
+    },
+    signal,
+  });
+  signal?.addEventListener('abort', () => activityHub?.dispose?.(), { once: true });
+  syncEffectiveWalkSpeed();
 
   if (journalBtn && journalPanel) {
     on(journalBtn, 'click', () => {
@@ -2742,28 +3360,6 @@ export function setupUI({
     });
   }
 
-  const mountOrForceRide = (startRace = false) => {
-    if (!ebikes) return;
-    if (isCombat()) applyAppMode('orbit');
-    if (controls.getMode() !== 'walk') {
-      controls.setMode('walk');
-      syncModeButtons('walk');
-      syncTouchVisibility('walk');
-    }
-    const moreEl = document.getElementById('更多菜单');
-    if (moreEl && !moreEl.hidden) {
-      moreEl.hidden = true;
-      document.getElementById('更多菜单钮')?.setAttribute('aria-expanded', 'false');
-    }
-    const pPos = controls.getPlayerPos();
-    if (!ebikes.isRiding() && pPos) {
-      const mounted = ebikes.mountNearest(pPos, controls.getYaw(), true);
-      if (mounted) controls.setExternalRide?.(true, { x: mounted.x, z: mounted.z, yaw: mounted.yaw });
-    }
-    if (startRace) ebikes.toggleRace(controls.getPlayerPos(), controls.getYaw(), controls);
-  };
-  on(quickRideBtn, 'click', () => mountOrForceRide(false));
-  on(quickRaceBtn, 'click', () => mountOrForceRide(true));
   on(ebikeRadioBtn, 'click', () => ebikes?.cycleRadio?.());
   on(ebikeRaceBtn, 'click', () => ebikes?.toggleRace?.(controls.getPlayerPos(), controls.getYaw(), controls));
   on(ebikeDismountBtn, 'click', () => dismountActiveBike(false));
@@ -2828,6 +3424,7 @@ export function setupUI({
   on(exitCinemaBtn, 'click', () => setCinemaMode(false));
   on(window, 'keydown', (e) => {
     if (e.target && (e.target.tagName === 'INPUT' || e.target.tagName === 'TEXTAREA' || e.target.tagName === 'SELECT')) return;
+    if (activityHub?.isResultModalOpen?.() || (dawnPrepModal && !dawnPrepModal.hidden) || (helpModalEl && !helpModalEl.hidden) || (modeBriefingModal && !modeBriefingModal.hidden) || collegeGameModal?.isOpen()) return;
     if (e.code === 'KeyH' && !isCombat()) {
       setCinemaMode(!document.body.classList.contains('纯粹观景模式'));
     }
@@ -2863,6 +3460,7 @@ export function setupUI({
 
   on(dom, 'pointerdown', () => {
     if (moreMenuEl && !moreMenuEl.hidden) setMoreMenuOpen(false);
+    if (atmospherePopoverEl && !atmospherePopoverEl.hidden) setAtmospherePopoverOpen(false);
     if (controls.isAutoOrbit?.()) {
       controls.setAutoOrbit(false);
       cruiseBtn?.classList.remove('激活');
@@ -2921,6 +3519,7 @@ export function setupUI({
     }
     hoverTip.hidden = true;
     if (isCombat()) {
+      if (combatPauseMenuOpen) return;
       const combat = getActiveCombat();
       if (e.pointerType !== 'touch' && e.button === 0 && combat) {
         combat.state.triggerHeld = true;
@@ -2930,7 +3529,13 @@ export function setupUI({
       }
       return;
     }
-    if (e.button === 0) downPos = { x: e.clientX, y: e.clientY };
+    if (e.button === 0) {
+      if (controls.isDropInActive?.() || controls.wasDropInRecentlySkipped?.()) {
+        downPos = null;
+        return;
+      }
+      downPos = { x: e.clientX, y: e.clientY };
+    }
   });
   on(window, 'pointerup', () => {
     if (fps) fps.state.triggerHeld = false;
@@ -2941,10 +3546,18 @@ export function setupUI({
     if (raid) raid.state.triggerHeld = false;
   });
   on(document, 'pointerlockchange', () => {
+    const nowLocked = document.pointerLockElement === dom;
+    const unlockedFromLock = combatPointerLocked && !nowLocked;
+    combatPointerLocked = nowLocked;
     syncTouchVisibility(controls.getMode());
-    if (document.pointerLockElement !== dom) {
+    if (!nowLocked) {
       if (fps) fps.state.triggerHeld = false;
       if (raid) raid.state.triggerHeld = false;
+      if (unlockedFromLock && canOpenCombatPauseMenu() && !combatPauseMenuOpen) {
+        setCombatPauseMenuOpen(true);
+      }
+    } else if (combatPauseMenuOpen) {
+      setCombatPauseMenuOpen(false);
     }
   });
   on(window, 'keydown', (e) => {
@@ -2954,12 +3567,34 @@ export function setupUI({
         collegeGameModal.close();
         return;
       }
+      if (helpModalEl && !helpModalEl.hidden) {
+        setHelpModalOpen(false);
+        return;
+      }
+      if (modeBriefingModal && !modeBriefingModal.hidden) {
+        cancelModeBriefing();
+        return;
+      }
+      if (activityHub?.isResultModalOpen?.()) {
+        activityHub.closeResultModal();
+        return;
+      }
       if (controls.getMode() === 'raid' && raidBagModal && !raidBagModal.hidden) {
         toggleRaidBagModal(false);
         return;
       }
+      if (isCombat()) {
+        if (combatPauseMenuOpen) {
+          setCombatPauseMenuOpen(false);
+          return;
+        }
+        if (canOpenCombatPauseMenu()) {
+          setCombatPauseMenuOpen(true);
+          return;
+        }
+      }
       if (dawnPrepModal && !dawnPrepModal.hidden) {
-        dawnPrepModal.hidden = true;
+        setDawnPrepOpen(false);
         return;
       }
       if (document.body.classList.contains('纯粹观景模式')) {
@@ -2970,6 +3605,10 @@ export function setupUI({
         setMoreMenuOpen(false);
         return;
       }
+      if (atmospherePopoverEl && !atmospherePopoverEl.hidden) {
+        setAtmospherePopoverOpen(false);
+        return;
+      }
       if (!isCombat()) {
         closeAllPanels();
         selectMeta(null);
@@ -2977,7 +3616,21 @@ export function setupUI({
         return;
       }
     }
-    if (collegeGameModal?.isOpen() || (dawnPrepModal && !dawnPrepModal.hidden)) return;
+    if (modeBriefingModal && !modeBriefingModal.hidden) {
+      if (e.code === 'Enter' || e.code === 'Space') {
+        e.preventDefault();
+        confirmModeBriefing();
+      }
+      return;
+    }
+    if (collegeGameModal?.isOpen() || (helpModalEl && !helpModalEl.hidden) || activityHub?.isResultModalOpen?.() || (dawnPrepModal && !dawnPrepModal.hidden)) return;
+    if (combatPauseMenuOpen) {
+      if (controls.getMode() === 'raid' && (e.code === 'KeyB' || e.code === 'Tab')) {
+        e.preventDefault();
+        toggleRaidBagModal();
+      }
+      return;
+    }
     if (ebikes?.isRiding() && !isCombat()) {
       if (e.code === 'Space') {
         e.preventDefault();
@@ -3008,6 +3661,16 @@ export function setupUI({
       drinkYogurt();
       return;
     }
+    if (e.code === 'KeyP' && !isCombat()) {
+      if (activityHub?.isHubOpen?.()) activityHub.closeHub();
+      else activityHub?.openHub?.('today');
+      return;
+    }
+    if (e.code === 'KeyJ' && !isCombat()) {
+      if (delivery?.isActive?.()) delivery.stop({ silent: false });
+      else startDeliveryMode();
+      return;
+    }
     if (e.code === 'KeyE' && !isCombat()) {
       triggerNearbyInteract();
       return;
@@ -3015,17 +3678,35 @@ export function setupUI({
     if (e.code === 'KeyF' && !isCombat()) {
       if (controls.getMode() === 'walk' && ebikes) {
         const pPos = controls.getPlayerPos();
-        const nearBike = ebikes.getNearestEBike(pPos, 4.6);
-        const nearPetClose = activeNearTarget && (activeNearTarget.kind === 'cat' || activeNearTarget.kind === 'animal') && (activeNearTarget.dist ?? 99) < 2.8;
-        if (nearBike && !nearPetClose) {
-          const mounted = ebikes.mountNearest(pPos, controls.getYaw(), false);
+        if (rescue?.isActive?.()) {
+          const mounted = ebikes.mountNearest(pPos, controls.getYaw(), true);
           if (mounted) {
             controls.setExternalRide?.(true, { x: mounted.x, z: mounted.z, yaw: mounted.yaw });
             return;
           }
         }
+        const nearBike = ebikes.getNearestEBike(pPos, 9.4);
+        const nearPetClose = activeNearTarget && (activeNearTarget.kind === 'cat' || activeNearTarget.kind === 'animal') && (activeNearTarget.dist ?? 99) < 2.8;
+        if (nearBike && !nearPetClose) {
+          const mounted = ebikes.mountBikeById?.(nearBike.bike.id)
+            || ebikes.mountNearest(pPos, controls.getYaw(), false);
+          if (mounted) {
+            controls.setExternalRide?.(true, { x: mounted.x, z: mounted.z, yaw: mounted.yaw });
+            return;
+          }
+        }
+        const nearPet = activeNearTarget && (activeNearTarget.kind === 'cat' || activeNearTarget.kind === 'animal');
+        if (!nearPet) {
+          const farBike = ebikes.getNearestEBike(pPos, 18);
+          if (farBike) {
+            showToast(`前方 ${Math.round(farBike.dist)}m 处停有${farBike.bike.model.label}，走近后按 F 即可骑行`, 2400);
+            return;
+          }
+        }
       }
-      triggerNearbyPet();
+      if (!triggerNearbyPet() && controls.getMode() === 'walk') {
+        showToast('附近暂无电瓶车，可在「玩法 → 骑车」随时一键上车', 2400);
+      }
       return;
     }
     const combat = getActiveCombat();
@@ -3359,7 +4040,7 @@ export function setupUI({
       }
     }
     if (ebikes && !ebikes.isRiding()) {
-      const nearBike = ebikes.getNearestEBike(pPos, 4.6);
+      const nearBike = ebikes.getNearestEBike(pPos, 9.4);
       if (nearBike && nearBike.dist < bestD) {
         bestD = nearBike.dist;
         best = {
@@ -3511,6 +4192,7 @@ export function setupUI({
       showToast(res.message, 3200);
       if (res.ok) {
         unlockJournalTarget(tgt.meta);
+        awardCampusPoints(12, '投喂校园小猫');
         if (res.catId) triggerQuestEvent({ type: 'feed_cat', catId: res.catId });
         persistLifeAffinity();
         renderJournal();
@@ -3586,7 +4268,11 @@ export function setupUI({
 
   on(nearInteractBtn, 'click', triggerNearbyInteract);
   on(questGuideBtn, 'click', () => {
-    if (activeQuestAnchor) focusMetaInOrbit(activeQuestAnchor);
+    if (!activeQuestAnchor) return;
+    const toastMsg = controls.getMode() === 'walk'
+      ? `已漫步传送至 ${activeQuestAnchor.name} 附近`
+      : '';
+    navigateToMeta(activeQuestAnchor, { walkToast: toastMsg });
   });
 
   function relativeDirectionText(dx, dz, yaw) {
@@ -4002,7 +4688,35 @@ export function setupUI({
     recordFpsResult,
     showToast,
     syncSystemTime,
+    syncAtmosphereChip,
     startExtremeDemoById,
+    applyAppMode,
+    openDawnPrepModal: () => {
+      setDawnPrepOpen(true);
+    },
+    startDelivery: startDeliveryMode,
+    startRescue: startRescueMode,
+    startFps: startFpsMode,
+    openHub: (tab = 'today') => activityHub?.openHub?.(tab),
+    renderDeliveryHud: (st) => activityHub?.renderDeliveryHud?.(st),
+    renderRescueHud: (st) => activityHub?.renderRescueHud?.(st),
+    updateActivityBeacons: (elapsed, cam) => activityHub?.updateBeacons?.(elapsed, cam),
+    syncModeUi: (mode) => {
+      syncModeButtons(mode);
+      syncTouchVisibility(mode);
+    },
+    onPlazaLanded: () => {
+      syncModeButtons('walk');
+      syncTouchVisibility('walk');
+      try {
+        if (!window.localStorage.getItem(PLAZA_HINT_SEEN_KEY)) {
+          window.localStorage.setItem(PLAZA_HINT_SEEN_KEY, '1');
+          showToast('WASD 漫步 · 左键拖拽转视角 · 按 F 骑电瓶车 · 按 P 打开玩法总览', 4500);
+        }
+      } catch {
+        showToast('WASD 漫步 · 左键拖拽转视角 · 按 F 骑电瓶车 · 按 P 打开玩法总览', 4500);
+      }
+    },
     preloadDeferred: () => {
       ensureCollegeGameModal();
     },

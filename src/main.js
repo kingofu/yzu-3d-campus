@@ -1,27 +1,60 @@
-// 多校区统一入口：读取 ?campus=<id> 与 campuses/index.json，支持无刷新切换校区与完整资源释放。
-import * as THREE from 'three';
-import { createScene, disposeObject3D } from './scene.js';
-import { createCampus } from './campus.js';
-import { createControls } from './controls.js';
-import { setupUI } from './ui.js';
-import { createCampusSoundscape } from './soundscape.js';
+// 多校区统一入口：首页纯矢量图志零 Three.js 秒开；点击校区或直链时再按需加载 3D 引擎与日间/战斗模块。
 import { getCampusView, loadCampusData, loadCampusIndex } from './data.js';
-import { preloadAnimalModels } from './animal-models.js';
-import { SEASON_PRESETS, WEATHER_PRESETS, resolveLightPref, resolveSeasonPref, resolveWeatherPref } from './config.js';
+import {
+  SEASON_PRESETS,
+  WEATHER_PRESETS,
+  isValidLightPref,
+  resolveLightHour,
+  resolveLightPref,
+  resolveSeasonPref,
+  resolveWeatherPref,
+} from './config.js';
 import { getNightSchedule } from './night-schedule.js';
 import { readLiveWeatherCache, refreshLiveWeather, describeLiveWeather, LIVE_WEATHER_TTL_MS } from './live-weather.js';
 import { yieldFrame } from './frame-yield.js';
-import { MEME_IDS } from './meme-npcs.js';
-import { CAMPUS_ATLAS_META, renderCampusPlanSvg } from './picker-atlas.js';
+import { CAMPUS_ATLAS_META } from './picker-atlas.js';
+import { getCollegeGamesForCampus } from './college_games_data.js';
+import { getCampusPerks, getCampusRankInfo, loadCampusCard } from './campus-progress.js';
 
-// 玩法模块延后加载：入口求值时不阻塞（加载遮罩更早出现），在拉取校区数据与搭建校园期间并行下载解析，
-// 真正创建对象前再 await；对 setupUI 及后续接线零侵入。
-const deferredGameplayModules = Promise.all([
-  import('./fps.js'),
-  import('./raid.js'),
-  import('./ebikes.js'),
-  import('./college_fx.js'),
-]);
+// 核心 3D 引擎与日间玩法按需加载：首页零下载/零解析 Three.js 与 40+ 场景模块，实现毫秒级开屏；
+// 战斗模式（fps.js / raid.js）更推迟到玩家真正点开「午夜」或「凌晨」时再按需加载。
+let engine3DPromise = null;
+function load3DEngine() {
+  if (!engine3DPromise) {
+    engine3DPromise = Promise.all([
+      import('three'),
+      import('./scene.js'),
+      import('./campus.js'),
+      import('./controls.js'),
+      import('./ui.js'),
+      import('./soundscape.js'),
+      import('./animal-models.js'),
+    ]).then(([THREE, sceneMod, campusMod, controlsMod, uiMod, soundMod, animalMod]) => ({
+      THREE,
+      createScene: sceneMod.createScene,
+      disposeObject3D: sceneMod.disposeObject3D,
+      createCampus: campusMod.createCampus,
+      createControls: controlsMod.createControls,
+      setupUI: uiMod.setupUI,
+      createCampusSoundscape: soundMod.createCampusSoundscape,
+      preloadAnimalModels: animalMod.preloadAnimalModels,
+    }));
+  }
+  return engine3DPromise;
+}
+
+let daytimeModulesPromise = null;
+function loadDaytimeGameplayModules() {
+  if (!daytimeModulesPromise) {
+    daytimeModulesPromise = Promise.all([
+      import('./ebikes.js'),
+      import('./college_fx.js'),
+      import('./campus-delivery.js'),
+      import('./disaster-rescue.js'),
+    ]);
+  }
+  return daytimeModulesPromise;
+}
 
 const QUALITY_STORAGE = 'yzu_quality_v1';
 const LAST_CAMPUS_STORAGE = 'yzu_last_campus_v1';
@@ -39,12 +72,12 @@ const SEASON_PREF_STORAGE = 'yzu_season_pref_v1';
 const WEATHER_PREF_STORAGE = 'yzu_weather_pref_v1';
 const LIVE_WEATHER_PREF_STORAGE = 'yzu_weather_live_v1';
 const LOADING_TIPS = [
-  '漫步靠近校园小猫按 E 可撸猫喂粮',
-  '靠近路边小龟王按 F 即可骑行兜风',
-  '底部下拉框可自由切换光照、四季与晴雨薄雾天气',
-  '按 H 可隐藏界面，享受纯净全屏观景',
-  '底部「午夜」与「凌晨」支持防守与搜打撤玩法',
-  '点击右上「明信片」可为校园风景盖章留念',
+  '人视漫步：WASD 移动，按住左键拖拽环视校园',
+  '漫步靠近校园小猫按 E 喂粮，靠近路边小龟王按 F 骑行',
+  '点击底部「天时」可调节 24 小时时刻、四季与晴雨雪雾',
+  '按 H 或在右上「设置 ▾」中可切换纯粹全屏观景',
+  '按 P 或点右上「玩法」可直达急送、救援、学院挑战与午夜/凌晨模式',
+  '点击右上「拍照」可生成当前校区风光明信片并盖章留念',
 ];
 
 // 首次进入（未手动点过「切换画质」）时按 GPU / 硬件规格推断默认画质：
@@ -86,7 +119,7 @@ async function start() {
   let loaderHideTimer = null;
   let loaderShownAt = performance.now();
   let loaderTipIdx = Math.floor(Math.random() * LOADING_TIPS.length);
-  const MIN_LOADER_MS = 850;
+  const MIN_LOADER_MS = 220;
 
   function stopLoaderTipTimer() {
     if (loaderTipTimer) {
@@ -144,14 +177,14 @@ async function start() {
   if (pickerMode && loaderEl) loaderEl.hidden = true;
   if (pickerMode) document.body.classList.add('首页模式');
   let pickerVisible = false;
+  let pickerRendered = false;
   let pickerLoading = false;
   let pickerLoadingId = null;
-  let pickerWarm = null;
   let activeCampusId = null;
   let activeCollegeFx = null;
   const pickerCards = new Map();
   const campusDataCache = new Map();
-  // 首页「图志」预览：须在 renderPickerCards 调用前初始化，避免 TDZ
+  // 首页全幅实景预览状态：须在 renderPickerCards 调用前初始化，避免 TDZ
   let previewCampusId = null;
   const pickerPlanCache = new Map();
   // 开发/验收可用 ?hour=23.5 固定本地时刻（驱动自动光照、季节与深夜熄灯时钟）；正常访问为真实系统时间
@@ -163,17 +196,24 @@ async function start() {
     const m = Math.round((forcedHour - h) * 60);
     return new Date(2026, 11, 23, h, m, 0);
   }
-  const isValidLightPref = (v) => v === 'auto' || v === 'morning' || v === 'afternoon' || v === 'dusk';
+  function dateForSolarHour(hourFloat) {
+    const hNorm = ((Number(hourFloat) % 24) + 24) % 24;
+    const h = Math.floor(hNorm);
+    const m = Math.min(59, Math.round((hNorm - h) * 60));
+    const base = nowForSchedule();
+    return new Date(base.getFullYear(), base.getMonth(), base.getDate(), h, m, 0);
+  }
   const isValidSeasonPref = (v) => v === 'auto' || Boolean(v && SEASON_PRESETS[v]);
   const urlLight = initParams.get('light');
   let savedLightPref = isValidLightPref(urlLight) ? urlLight : 'auto';
   const urlSeason = initParams.get('season');
   let savedSeasonPref = isValidSeasonPref(urlSeason) ? urlSeason : 'auto';
-  const isValidWeatherPref = (v) => Boolean(v && WEATHER_PRESETS[v]);
+  const isValidWeatherPref = (v) => v === 'snow' || Boolean(v && WEATHER_PRESETS[v]);
   const urlWeather = initParams.get('weather');
   const urlDemo = initParams.get('demo');
+  const urlView = initParams.get('view');
   const urlWeatherManual = Boolean(urlWeather && isValidWeatherPref(urlWeather));
-  let savedWeatherPref = isValidWeatherPref(urlWeather) ? urlWeather : 'clear';
+  let savedWeatherPref = isValidWeatherPref(urlWeather) ? resolveWeatherPref(urlWeather) : 'clear';
   // 实时天气默认开启：URL 显式 ?weather=xxx 强制手动（验收/复现用）；?live=0/1 或 localStorage 可关闭/开启
   const urlLive = initParams.get('live');
   const urlLiveFlag = (urlLive === '0' || urlLive === 'off' || urlLive === 'false') ? false
@@ -181,7 +221,7 @@ async function start() {
   let savedLiveWeather = !urlWeatherManual && (urlLiveFlag === null ? true : urlLiveFlag);
   try {
     savedQuality = window.localStorage.getItem(QUALITY_STORAGE) || detectDefaultQuality();
-    if (!isValidLightPref(urlLight)) {
+    if (!isValidLightPref(urlLight) && forcedHour === null) {
       const storedLight = window.localStorage.getItem(LIGHT_PREF_STORAGE);
       if (isValidLightPref(storedLight)) savedLightPref = storedLight;
     }
@@ -191,7 +231,7 @@ async function start() {
     }
     if (!isValidWeatherPref(urlWeather)) {
       const storedWeather = window.localStorage.getItem(WEATHER_PREF_STORAGE);
-      if (isValidWeatherPref(storedWeather)) savedWeatherPref = storedWeather;
+      if (isValidWeatherPref(storedWeather)) savedWeatherPref = resolveWeatherPref(storedWeather);
     }
     if (!urlWeatherManual && urlLiveFlag === null) {
       const storedLive = window.localStorage.getItem(LIVE_WEATHER_PREF_STORAGE);
@@ -203,16 +243,28 @@ async function start() {
   }
 
   const indexData = await loadCampusIndex();
-  // 目录卡片早于 3D 场景初始化渲染（首页立即可见），六校区数据并行预取
+  // 首页纯矢量图志秒开：绝不在首页初始化 WebGL、不解析 Three.js，点选校区后再按需建场景
+  let engine3D = null;
+  let sceneApi = null;
+  let soundscape = null;
+  function ensureScene(eng) {
+    if (!sceneApi) {
+      sceneApi = eng.createScene(container, undefined, undefined, resolveLightPref(savedLightPref, nowForSchedule()));
+      sceneApi.setQuality(savedQuality);
+    }
+    if (!soundscape) {
+      soundscape = eng.createCampusSoundscape();
+      soundscape.setEnabled(true);
+    }
+    return sceneApi;
+  }
   if (pickerMode) renderPickerCards();
-  const sceneApi = createScene(container, undefined, undefined, resolveLightPref(savedLightPref, nowForSchedule()));
-  const soundscape = createCampusSoundscape();
-  soundscape.setEnabled(true);
-  sceneApi.setQuality(savedQuality);
 
   let activeControls = null;
   let activeCampus = null;
   let activeEBikes = null;
+  let activeDelivery = null;
+  let activeRescue = null;
   let activeExtremeDemo = null;
   let activeFps = null;
   let activeRaid = null;
@@ -238,14 +290,16 @@ async function start() {
 
   function updateLiveWeatherOptionLabel() {
     const opt = document.querySelector('#天气选择 option[value="live"]');
-    if (!opt) return;
-    if (liveWeatherEnabled && liveWeatherState?.mapped) {
-      opt.textContent = `自动·实时（${describeLiveWeather(liveWeatherState)}${liveWeatherState.stale ? '·缓存' : ''}）`;
-      opt.title = `${liveWeatherState.place || '扬州'}实时天气（Open-Meteo）· WMO ${liveWeatherState.mapped.code ?? '—'}${liveWeatherState.mapped.note ? ' · ' + liveWeatherState.mapped.note : ''}`;
-    } else {
-      opt.textContent = '自动·实时';
-      opt.title = '跟随扬州实时天气（Open-Meteo）';
+    if (opt) {
+      if (liveWeatherEnabled && liveWeatherState?.mapped) {
+        opt.textContent = `自动·实时（${describeLiveWeather(liveWeatherState)}${liveWeatherState.stale ? '·缓存' : ''}）`;
+        opt.title = `${liveWeatherState.place || '扬州'}实时天气（Open-Meteo）· WMO ${liveWeatherState.mapped.code ?? '—'}${liveWeatherState.mapped.note ? ' · ' + liveWeatherState.mapped.note : ''}`;
+      } else {
+        opt.textContent = '自动·实时';
+        opt.title = '跟随扬州实时天气（Open-Meteo）';
+      }
     }
+    activeUi?.syncAtmosphereChip?.();
   }
 
   async function refreshLiveWeatherNow(showToast = true) {
@@ -255,14 +309,15 @@ async function start() {
     try {
       const res = await refreshLiveWeather({ timeoutMs: 6000 });
       if (res?.entry?.mapped) {
-        const prevKey = sceneApi.getWeather?.();
+        const prevKey = sceneApi?.getWeather?.();
         const hadState = Boolean(liveWeatherState);
         liveWeatherState = res.entry;
         updateLiveWeatherOptionLabel();
-        if (liveWeatherEnabled) {
+        if (liveWeatherEnabled && sceneApi) {
           const nextKey = resolveWeatherPref(res.entry.mapped.weatherKey);
           if (nextKey !== prevKey) {
             sceneApi.setWeather?.(nextKey);
+            activeUi?.syncAtmosphereChip?.();
             if (showToast && hadState) {
               activeUi?.showToast?.(`扬州实时天气：${describeLiveWeather(res.entry)}（已同步 3D 天气）`, 3200);
             }
@@ -334,11 +389,15 @@ async function start() {
     showCampusLoader(previewName);
 
     let loaded;
+    const daytimeModsTask = loadDaytimeGameplayModules();
     try {
-      [loaded] = await Promise.all([
+      const [eng, dataRes] = await Promise.all([
+        load3DEngine(),
         fetchCampusData(requestedId),
-        preloadAnimalModels(),
       ]);
+      engine3D = eng;
+      loaded = dataRes;
+      await eng.preloadAnimalModels();
     } catch (err) {
       hideCampusLoader(loadSeq);
       if (toast && loadSeq === pendingLoadSeq) {
@@ -348,6 +407,8 @@ async function start() {
       throw err;
     }
     if (loadSeq !== pendingLoadSeq) return;
+    const scene = ensureScene(engine3D);
+    const { createCampus, createControls, setupUI, disposeObject3D } = engine3D;
     const { entry, data } = loaded;
     const view = getCampusView(data);
     await yieldFrame();
@@ -355,7 +416,7 @@ async function start() {
 
     activeController?.abort();
     activeCleanup?.();
-    sceneApi.clearLightingListeners();
+    scene.clearLightingListeners();
 
     const nextController = new AbortController();
     activeController = nextController;
@@ -378,8 +439,10 @@ async function start() {
     sceneApi.camera.position.set(view.position.x, view.position.y, view.position.z);
     sceneApi.camera.lookAt(view.target.x, view.target.y, view.target.z);
 
-    const resolvedLight = resolveLightPref(currentLightPref, nowForSchedule());
-    const resolvedSeason = resolveSeasonPref(currentSeasonPref, nowForSchedule());
+    const nowDate = nowForSchedule();
+    const resolvedSolarHour = resolveLightHour(currentLightPref, nowDate);
+    const resolvedLight = resolveLightPref(currentLightPref, nowDate);
+    const resolvedSeason = resolveSeasonPref(currentSeasonPref, nowDate);
     const resolvedWeather = resolveWeatherNow();
     const campus = await createCampus(sceneApi.scene, data, view.bounds, (stage) => {
       if (loadSeq === pendingLoadSeq) updateLoaderStatus(`${entry.name} · ${stage}`);
@@ -393,8 +456,8 @@ async function start() {
       disposeObject3D(campus.campus);
       return;
     }
-    // 深夜熄灯只在「自动·光照」时钟下生效；写入初始状态，随后的 setAtmosphere → applyLightingPreset 即按阶段生效
-    campus.setNightLighting?.(currentLightPref === 'auto', getNightSchedule(nowForSchedule()));
+    // 深夜熄灯随当前 24 小时时刻生效（22/23/00/02 递减路灯与宿舍亮窗；18:00/20:30 为全亮）
+    campus.setNightLighting?.(true, getNightSchedule(dateForSolarHour(resolvedSolarHour)));
     soundscape.setCampusData?.(data);
     soundscape.setSeason?.(resolvedSeason);
     soundscape.setWeather?.(resolvedWeather);
@@ -415,11 +478,11 @@ async function start() {
     sceneApi.onLightingChange((preset, presetKey) => {
       campus.applyLightingPreset(preset, presetKey);
       soundscape.setPreset(presetKey);
-      const isDark = presetKey === 'dusk' || presetKey === 'dawn' || presetKey === 'apocalypse';
+      const isDark = Boolean(preset?.darkTheme) || presetKey === 'dusk' || presetKey === 'night' || presetKey === 'midnight' || presetKey === 'predawn' || presetKey === 'dawn' || presetKey === 'apocalypse';
       document.body.classList.toggle('暗夜主题', isDark);
     });
     sceneApi.setAtmosphere({
-      presetKey: resolvedLight,
+      solarHour: resolvedSolarHour,
       seasonKey: resolvedSeason,
       weatherKey: resolvedWeather,
     });
@@ -432,8 +495,8 @@ async function start() {
       getTrees: campus.getTreePositions,
       isLineClear: campus.life.isViewLineClear,
     });
-    controls.playIntroGlide?.();
-    const [{ createFPSMode }, { createDawnRaidMode }, { createCampusEBikes }, { createCollegeWorldFx }] = await deferredGameplayModules;
+    const [{ createCampusEBikes }, { createCollegeWorldFx }, { createCampusDelivery }, { createDisasterRescue }] = await daytimeModsTask;
+    if (loadSeq !== pendingLoadSeq) return;
     const collegeFx = createCollegeWorldFx(sceneApi.scene);
     const ebikes = await createCampusEBikes({
       parentGroup: campus.campus,
@@ -443,10 +506,16 @@ async function start() {
       pickables: campus.pickables,
       onToast: (msg, ms) => activeUi?.showToast?.(msg, ms),
     });
+    if (loadSeq !== pendingLoadSeq) {
+      ebikes?.dispose?.();
+      collegeFx?.dispose?.();
+      return;
+    }
     ebikes.setQuality?.(sceneApi.getQuality());
     ebikes.setSeason?.(resolvedSeason);
     ebikes.setWeather?.(resolvedWeather);
     ebikes.setLightingPreset?.(resolvedLight);
+    ebikes.setUpgradePerks?.(getCampusPerks());
     sceneApi.onQualityChange?.((tier) => ebikes.setQuality?.(tier));
     sceneApi.onLightingChange((_, presetKey) => ebikes.setLightingPreset?.(presetKey));
     controls.onModeChange?.((nextMode) => {
@@ -457,21 +526,63 @@ async function start() {
         controls.setExternalRide?.(false, null);
       }
     });
-    const fps = createFPSMode({
-      scene: sceneApi.scene,
-      camera: sceneApi.camera,
-      campus,
-      controls,
-      data,
-      onRunEnd: (rec) => activeUi?.recordFpsResult?.(rec),
-    });
-    const raid = createDawnRaidMode({
-      scene: sceneApi.scene,
-      camera: sceneApi.camera,
-      campus,
-      controls,
-      data,
-    });
+
+    // 午夜 FPS 与 凌晨搜打撤 按需懒加载：日间进校零构建、零隐藏武器着色器编译
+    let fpsInstance = null;
+    let fpsLoading = null;
+    function ensureFps() {
+      if (fpsInstance) return Promise.resolve(fpsInstance);
+      if (!fpsLoading) {
+        fpsLoading = import('./fps.js')
+          .then(({ createFPSMode }) => {
+            if (loadSeq !== pendingLoadSeq) return null;
+            fpsInstance = createFPSMode({
+              scene: sceneApi.scene,
+              camera: sceneApi.camera,
+              campus,
+              controls,
+              data,
+              onRunEnd: (rec) => activeUi?.recordFpsResult?.(rec),
+            });
+            activeFps = fpsInstance;
+            return fpsInstance;
+          })
+          .catch((err) => {
+            fpsLoading = null;
+            console.warn('[fps] 午夜防守引擎加载失败', err);
+            return null;
+          });
+      }
+      return fpsLoading;
+    }
+
+    let raidInstance = null;
+    let raidLoading = null;
+    function ensureRaid() {
+      if (raidInstance) return Promise.resolve(raidInstance);
+      if (!raidLoading) {
+        raidLoading = import('./raid.js')
+          .then(({ createDawnRaidMode }) => {
+            if (loadSeq !== pendingLoadSeq) return null;
+            raidInstance = createDawnRaidMode({
+              scene: sceneApi.scene,
+              camera: sceneApi.camera,
+              campus,
+              controls,
+              data,
+            });
+            activeRaid = raidInstance;
+            return raidInstance;
+          })
+          .catch((err) => {
+            raidLoading = null;
+            console.warn('[raid] 凌晨搜打撤引擎加载失败', err);
+            return null;
+          });
+      }
+      return raidLoading;
+    }
+
     let extremeDemoInstance = null;
     let extremeDemoLoading = null;
     function ensureExtremeDemo(onStateChange) {
@@ -505,26 +616,55 @@ async function start() {
       return extremeDemoLoading;
     }
 
+    const delivery = createCampusDelivery({
+      parentGroup: campus.campus,
+      data,
+      campus,
+      controls,
+      ebikes,
+      onStateChange: (st) => activeUi?.renderDeliveryHud?.(st),
+      onToast: (msg, ms) => activeUi?.showToast?.(msg, ms),
+    });
+    const rescue = createDisasterRescue({
+      parentGroup: campus.campus,
+      data,
+      bounds: view.bounds,
+      campus,
+      controls,
+      ebikes,
+      startExtremeScenario: (id, scOpts) => activeUi?.startExtremeDemoById?.(id, scOpts),
+      stopExtremeScenario: (stOpts) => extremeDemoInstance?.stop?.(stOpts),
+      onStateChange: (st) => activeUi?.renderRescueHud?.(st),
+      onToast: (msg, ms) => activeUi?.showToast?.(msg, ms),
+    });
+
     const ui = setupUI({
       sceneApi,
       campus,
       controls,
       ebikes,
       collegeFx,
+      delivery,
+      rescue,
       ensureExtremeDemo,
       getExtremeDemo: () => extremeDemoInstance,
-      fps,
-      raid,
+      ensureFps,
+      ensureRaid,
+      fps: null,
+      raid: null,
       data,
       indexData,
       campusEntry: entry,
       switchCampus: mountCampus,
+      onReturnHome: reopenCampusPicker,
       soundscape,
       autoOpenDawnPrep: Boolean(opts.autoDawnPrep),
+      getNow: nowForSchedule,
       initialLightPref: currentLightPref,
-      onLightPrefChange: (nextPref) => {
+      onLightPrefChange: (nextPref, nextSolarHour = null) => {
         currentLightPref = nextPref;
-        activeCampus?.setNightLighting?.(nextPref === 'auto', getNightSchedule(nowForSchedule()));
+        const h = Number.isFinite(Number(nextSolarHour)) ? Number(nextSolarHour) : resolveLightHour(nextPref, nowForSchedule());
+        activeCampus?.setNightLighting?.(true, getNightSchedule(dateForSolarHour(h)));
         try {
           window.localStorage.setItem(LIGHT_PREF_STORAGE, nextPref);
         } catch {
@@ -617,22 +757,18 @@ async function start() {
       }
     }
     hideCampusLoader(loadSeq);
-    if (loadSeq === pendingLoadSeq) scheduleHiddenCameraPrewarm(loadSeq);
     // 遮罩撤除后再空闲预热学院小游戏弹窗模块（college_games.js 已移出首屏静态依赖）
-    window.setTimeout(() => ui.preloadDeferred?.(), 1200);
-    if (urlDemo && loadSeq === pendingLoadSeq) {
-      window.setTimeout(() => {
-        if (loadSeq === pendingLoadSeq) ui.startExtremeDemoById?.(urlDemo, { flyCamera: true });
-      }, 220);
-    }
+    window.setTimeout(() => ui.preloadDeferred?.(), 1400);
 
     activeCampus = campus;
     activeEBikes = ebikes;
+    activeDelivery = delivery;
+    activeRescue = rescue;
     activeCollegeFx = collegeFx;
     activeExtremeDemo = extremeDemoInstance;
     activeControls = controls;
-    activeFps = fps;
-    activeRaid = raid;
+    activeFps = fpsInstance;
+    activeRaid = raidInstance;
     activeUi = ui;
     activeCampusId = entry.id;
     try {
@@ -641,24 +777,69 @@ async function start() {
       // 忽略无痕模式写入限制
     }
 
+    // 进场运镜与直达模式调度：默认低空俯冲落到该校区黄金广场（告别空旷鸟瞰）；?view=orbit / ?demo= 保持鸟瞰
+    const launchMode = opts.launchMode || null;
+    if (urlDemo && loadSeq === pendingLoadSeq) {
+      controls.playIntroGlide?.();
+      window.setTimeout(() => {
+        if (loadSeq === pendingLoadSeq) ui.startExtremeDemoById?.(urlDemo, { flyCamera: true });
+      }, 220);
+    } else if (launchMode === 'fps') {
+      controls.setMode('walk');
+      ui.syncModeUi?.('walk');
+      window.setTimeout(() => {
+        if (loadSeq === pendingLoadSeq) ui.startFps?.({ returnMode: 'walk', briefing: true });
+      }, 160);
+    } else if (launchMode === 'raid') {
+      controls.playScenicDropIn?.();
+      window.setTimeout(() => {
+        if (loadSeq === pendingLoadSeq) ui.openDawnPrepModal?.();
+      }, 260);
+    } else if (launchMode === 'delivery') {
+      controls.setMode('walk');
+      ui.syncModeUi?.('walk');
+      window.setTimeout(() => {
+        if (loadSeq === pendingLoadSeq) ui.startDelivery?.({ briefing: true });
+      }, 180);
+    } else if (launchMode === 'rescue') {
+      controls.setMode('walk');
+      ui.syncModeUi?.('walk');
+      window.setTimeout(() => {
+        if (loadSeq === pendingLoadSeq) ui.startRescue?.('typhoon', { briefing: true });
+      }, 180);
+    } else if (urlView === 'orbit') {
+      controls.playIntroGlide?.();
+    } else {
+      controls.playScenicDropIn?.(() => {
+        if (loadSeq === pendingLoadSeq) ui.onPlazaLanded?.();
+      });
+    }
+
     activeCleanup = () => {
       // 释放旧校区前先锚定已编译程序（含游玩过程中首次编译的武器/道具/特效材质），切校区后无需重编译
-      sceneApi.retainShaderPrograms?.();
+      sceneApi?.retainShaderPrograms?.();
+      campus?.dispose?.();
+      delivery?.dispose?.();
+      rescue?.dispose?.();
       ebikes?.dispose?.();
       collegeFx?.dispose?.();
       extremeDemoInstance?.dispose?.();
       extremeDemoInstance = null;
-      fps?.setActive(false);
-      fps?.dispose?.();
-      raid?.setActive(false);
-      raid?.dispose?.();
+      fpsInstance?.setActive(false);
+      fpsInstance?.dispose?.();
+      fpsInstance = null;
+      raidInstance?.setActive(false);
+      raidInstance?.dispose?.();
+      raidInstance = null;
       controls?.dispose?.();
-      if (campus?.campus) {
+      if (campus?.campus && sceneApi) {
         sceneApi.scene.remove(campus.campus);
         disposeObject3D(campus.campus);
       }
       activeCampus = null;
       activeEBikes = null;
+      activeDelivery = null;
+      activeRescue = null;
       activeCollegeFx = null;
       activeExtremeDemo = null;
       activeControls = null;
@@ -715,28 +896,131 @@ async function start() {
     return (indexData.campuses || []).find((c) => c.id === id) || null;
   }
 
-  // 左下焦点区指标：数据未就绪时给出读取提示，就绪后回填建筑/委托/萌猫计数
-  function paintPickerPreviewCanvas(id) {
+  // 首页全幅 3D 预渲染背景六图层直切（每校区独立 img 图层，彻底消除快速来回悬停时的双槽竞态与漏切）
+  function ensurePickerHeroSrc(img) {
+    if (!img) return;
+    const cid = img.dataset.heroId;
+    if (cid && !img.getAttribute('src')) {
+      img.src = `./assets/hero/${cid}.webp`;
+    }
+  }
+  function crossfadePickerHero(id) {
+    const stage = document.getElementById('校选舞台');
+    if (!stage) return;
+    const imgs = stage.querySelectorAll('.校选背景图[data-hero-id]');
+    imgs.forEach((img) => {
+      const isTarget = img.dataset.heroId === id;
+      if (isTarget) ensurePickerHeroSrc(img);
+      img.classList.toggle('显现', isTarget);
+    });
+  }
+
+  // 左下焦点区指标（按需轻量拉取当前聚焦校区的 campus.json 统计，不阻塞首屏）
+  function paintPickerMetrics(id) {
     const metricEl = document.getElementById('校选焦点指标');
     if (!metricEl) return;
+    const gamesCount = getCollegeGamesForCampus(id).length;
     if (!pickerPlanCache.has(id)) {
-      metricEl.textContent = '正在读取校区数据…';
+      metricEl.textContent = `学院挑战 ${gamesCount} 门`;
+      fetchCampusData(id).then((res) => {
+        const d = res.data || {};
+        pickerPlanCache.set(id, d);
+        if (previewCampusId === id) paintPickerMetrics(id);
+      }).catch(() => {});
       return;
     }
     const d = pickerPlanCache.get(id) || {};
     const buildings = (d.建筑 || []).length;
-    const quests = (d.委托配置 || []).length;
     const cats = (d.萌猫配置 || []).length;
-    metricEl.textContent = `建筑 ${buildings} · 委托 ${quests} · 萌猫 ${cats}`;
+    const quests = (d.委托配置 || []).length;
+    metricEl.textContent = `${buildings} 栋建筑 · ${gamesCount} 门学院挑战 · ${cats} 只萌猫 · ${quests} 项委托`;
   }
 
-  // 左下焦点区主钮文案：预热完成的校区提示「即刻漫游」
-  function syncPickerEnterLabel(id, warmId) {
+  const QUICK_MODE_LABELS = {
+    delivery: '扬大急送',
+    rescue: '灾害救援',
+    fps: '午夜防守',
+    raid: '凌晨搜打撤',
+  };
+  let hoverDwellTimer = null;
+  let lastGridPointer = null;
+  let lastGridDelta = { dx: 0, dy: 0 };
+  let lastCardDownPointerType = 'mouse';
+
+  function clearHoverDwell() {
+    if (hoverDwellTimer) {
+      window.clearTimeout(hoverDwellTimer);
+      hoverDwellTimer = null;
+    }
+  }
+
+  function setPickerButtonsLoading(loading, id = null, launchMode = null) {
+    const enterBtn = document.getElementById('校选进入主钮');
+    const actionRow = pickerEl?.querySelector('.校选操作行');
+    const quickHintEl = document.getElementById('校选速玩提示');
+    const quickBtns = pickerEl ? [...pickerEl.querySelectorAll('[data-quick-mode]')] : [];
+    const entry = id ? pickerCampusEntry(id) : null;
+    actionRow?.classList.toggle('载入中', Boolean(loading));
+    if (loading && quickHintEl) {
+      quickHintEl.classList.remove('显现');
+      quickHintEl.textContent = '';
+    }
+    if (enterBtn) {
+      enterBtn.disabled = Boolean(loading);
+      enterBtn.classList.toggle('载入中', Boolean(loading && !launchMode));
+      if (loading && entry) {
+        const modeTag = launchMode && QUICK_MODE_LABELS[launchMode] ? ` · ${QUICK_MODE_LABELS[launchMode]}` : '';
+        enterBtn.textContent = `正在进入${entry.name}${modeTag}…`;
+      } else {
+        syncPickerEnterLabel(previewCampusId || id);
+      }
+    }
+    for (const btn of quickBtns) {
+      btn.disabled = Boolean(loading);
+      btn.classList.toggle('载入中', Boolean(loading && launchMode && btn.dataset.quickMode === launchMode));
+    }
+  }
+
+  // 左下焦点区主钮文案
+  function syncPickerEnterLabel(id) {
     const btnEl = document.getElementById('校选进入主钮');
     const entry = pickerCampusEntry(id);
     if (!btnEl || !entry) return;
-    const instant = id === warmId && pickerEl.classList.contains('实景就绪');
-    btnEl.textContent = `进入${entry.name}${instant ? '（即刻漫游）' : ''} →`;
+    if (pickerLoading) return;
+    btnEl.textContent = `进入${entry.name} →`;
+  }
+
+  function updateGridPointer(ev) {
+    if (!ev || ev.pointerType === 'touch') return;
+    if (!Number.isFinite(ev.clientX) || !Number.isFinite(ev.clientY)) return;
+    if (lastGridPointer) {
+      const dx = ev.clientX - lastGridPointer.x;
+      const dy = ev.clientY - lastGridPointer.y;
+      if (Math.hypot(dx, dy) >= 2) {
+        lastGridDelta = { dx, dy };
+        lastGridPointer = { x: ev.clientX, y: ev.clientY };
+      }
+    } else {
+      lastGridPointer = { x: ev.clientX, y: ev.clientY };
+    }
+  }
+
+  function scheduleCardPreview(id, ev = null) {
+    const pointerType = ev?.pointerType || 'mouse';
+    if (pickerLoading || !id || id === previewCampusId || pointerType === 'touch') return;
+    updateGridPointer(ev);
+    clearHoverDwell();
+    // 光标向左上/上方离开底部校区条奔向主操作按钮（宽屏斜率约 0.10–0.25）时增加 230ms 停留防抖，
+    // 防止斜移掠过邻卡误切校区；左右水平浏览或下移进入卡片立即切换。
+    const exitingUpward = lastGridDelta.dy < -1.5 && Math.abs(lastGridDelta.dy) >= Math.abs(lastGridDelta.dx) * 0.08;
+    if (exitingUpward) {
+      hoverDwellTimer = window.setTimeout(() => {
+        hoverDwellTimer = null;
+        if (!pickerLoading && pickerVisible) syncPickerPreview(id);
+      }, 230);
+    } else {
+      syncPickerPreview(id);
+    }
   }
 
   function syncPickerPreview(id) {
@@ -747,19 +1031,17 @@ async function start() {
     pickerGridEl.querySelectorAll('.校选卡').forEach((el) => {
       el.classList.toggle('当前聚焦', el.dataset.campus === id);
     });
-    const numEl = document.getElementById('校选焦点序号');
-    const codeEl = document.getElementById('校选焦点图号');
     const subEl = document.getElementById('校选焦点副题');
     const nameEl = document.getElementById('校选焦点名');
     const noteEl = document.getElementById('校选焦点注记');
-    if (numEl) numEl.textContent = meta.num || '';
-    if (codeEl) codeEl.textContent = meta.code || '';
     if (subEl) subEl.textContent = entry.subtitle || '';
     if (nameEl) nameEl.textContent = entry.name || '';
     if (noteEl) noteEl.textContent = meta.note || entry.themeTag || '';
-    paintPickerPreviewCanvas(id);
-    const ready = (indexData.campuses || []).filter((c) => c.status === 'ready');
-    syncPickerEnterLabel(id, readLastCampusId() || indexData.defaultCampus || (ready[0] && ready[0].id));
+    const quickHintEl = document.getElementById('校选速玩提示');
+    if (quickHintEl) quickHintEl.classList.remove('显现');
+    crossfadePickerHero(id);
+    paintPickerMetrics(id);
+    syncPickerEnterLabel(id);
   }
 
   function renderPickerCards() {
@@ -767,118 +1049,174 @@ async function start() {
     const list = (indexData.campuses || []).filter((c) => c.status === 'ready');
     const lastId = readLastCampusId();
     const warmId = lastId || indexData.defaultCampus || (list[0] && list[0].id);
-    pickerGridEl.innerHTML = list.map((c) => {
-      const meta = CAMPUS_ATLAS_META[c.id] || {};
-      return `
-        <button class="校选卡" type="button" data-campus="${c.id}">
-          <div class="校选卡顶行">
-            <span class="校选序号">${meta.num || ''}</span>
-            <h2 class="校选名">${c.name}</h2>
-            ${c.id === lastId ? '<span class="校选上次标" title="上次到访">上次</span>' : ''}
-          </div>
-          <div class="校选总平框" data-plan="${c.id}"><span class="校选总平占位">·</span></div>
-          <div class="校选底行">
-            <div class="校选副题">${c.themeTag || c.subtitle || ''}</div>
-            <div class="校选标签行" data-tags="${c.id}">
-              <span class="校选小签">委托 5</span>
+    const cardState = loadCampusCard();
+    const rank = getCampusRankInfo(cardState.lifetimePoints);
+    const cardBadgeEl = document.getElementById('校选校园卡标');
+    if (cardBadgeEl) cardBadgeEl.textContent = `校园卡 Lv.${rank.level} ${rank.title} · ${cardState.points} 积分`;
+    if (!pickerRendered) {
+      pickerRendered = true;
+      pickerGridEl.innerHTML = list.map((c) => {
+        const meta = CAMPUS_ATLAS_META[c.id] || {};
+        return `
+          <button class="校选卡" type="button" data-campus="${c.id}">
+            <div class="校选卡顶行">
+              <span class="校选序号">${meta.num || ''}</span>
+              <h2 class="校选名">${c.name}</h2>
+              ${c.id === lastId ? '<span class="校选上次标" title="上次到访">上次</span>' : ''}
             </div>
-          </div>
-          <div class="校选卡状态"></div>
-          <div class="校选卡进度"></div>
-        </button>`;
-    }).join('');
-    pickerCards.clear();
-    pickerGridEl.querySelectorAll('.校选卡').forEach((el) => {
-      pickerCards.set(el.dataset.campus, el);
-      el.addEventListener('mouseenter', () => syncPickerPreview(el.dataset.campus));
-      el.addEventListener('focusin', () => syncPickerPreview(el.dataset.campus));
-    });
-    pickerGridEl.addEventListener('click', (e) => {
-      const card = e.target.closest('.校选卡');
-      if (card) pickCampus(card.dataset.campus);
-    });
-    // 左下焦点区主钮：进入当前聚焦校区（无聚焦时回落到预热校区）
-    const enterBtn = document.getElementById('校选进入主钮');
-    if (enterBtn) {
-      enterBtn.addEventListener('click', () => pickCampus(previewCampusId || warmId));
-    }
-    syncPickerPreview(warmId);
-    // 后台并行预取六校区数据：补总平缩略图与指标，同时供点击/预热直接命中缓存
-    for (const c of list) {
-      fetchCampusData(c.id).then((res) => {
-        const d = res.data || {};
-        pickerPlanCache.set(c.id, d);
-        const planEl = pickerGridEl.querySelector(`[data-plan="${c.id}"]`);
-        if (planEl) planEl.innerHTML = renderCampusPlanSvg(d, { width: 180, height: 64, compact: true });
-        const tagEl = pickerGridEl.querySelector(`[data-tags="${c.id}"]`);
-        if (tagEl) {
-          const buildings = (d.建筑 || []).length;
-          const cats = (d.萌猫配置 || []).length;
-          tagEl.innerHTML = `<span class="校选小签">建筑 ${buildings}</span><span class="校选小签">萌猫 ${cats}</span>`;
+            <div class="校选副题">${c.themeTag || c.subtitle || ''}</div>
+            <div class="校选触控提示" aria-hidden="true">再点进入 →</div>
+            <div class="校选卡状态"></div>
+            <div class="校选卡进度"></div>
+          </button>`;
+      }).join('');
+      pickerCards.clear();
+      pickerGridEl.querySelectorAll('.校选卡').forEach((el) => {
+        pickerCards.set(el.dataset.campus, el);
+        el.addEventListener('pointerenter', (e) => {
+          scheduleCardPreview(el.dataset.campus, e);
+        });
+        el.addEventListener('focusin', () => {
+          if (!pickerLoading) syncPickerPreview(el.dataset.campus);
+        });
+      });
+      pickerGridEl.addEventListener('pointermove', (e) => {
+        updateGridPointer(e);
+      }, { passive: true });
+      pickerGridEl.addEventListener('pointerleave', () => {
+        clearHoverDwell();
+        lastGridPointer = null;
+        lastGridDelta = { dx: 0, dy: 0 };
+      });
+      pickerGridEl.addEventListener('pointerdown', (e) => {
+        lastCardDownPointerType = e.pointerType || 'mouse';
+      }, { passive: true });
+      pickerGridEl.addEventListener('click', (e) => {
+        const card = e.target.closest('.校选卡');
+        if (!card || pickerLoading) return;
+        const isTouchTap = lastCardDownPointerType === 'touch'
+          || Boolean(window.matchMedia?.('(hover: none) and (pointer: coarse)')?.matches);
+        if (isTouchTap && card.dataset.campus !== previewCampusId) {
+          clearHoverDwell();
+          syncPickerPreview(card.dataset.campus);
+          return;
         }
-        if (c.id === previewCampusId) paintPickerPreviewCanvas(c.id);
-      }).catch(() => {});
+        pickCampus(card.dataset.campus);
+      });
+      // 左下焦点区主钮与四大速玩直达钮（含一句话悬停说明）
+      const enterBtn = document.getElementById('校选进入主钮');
+      const quickHintEl = document.getElementById('校选速玩提示');
+      if (enterBtn) {
+        enterBtn.addEventListener('click', () => pickCampus(previewCampusId || warmId));
+      }
+      pickerEl.querySelectorAll('[data-quick-mode]').forEach((btn) => {
+        const showQuickDesc = () => {
+          if (!quickHintEl || pickerLoading) return;
+          quickHintEl.textContent = btn.dataset.quickDesc || btn.title || '';
+          quickHintEl.classList.add('显现');
+        };
+        const hideQuickDesc = () => {
+          if (!quickHintEl) return;
+          quickHintEl.classList.remove('显现');
+        };
+        btn.addEventListener('pointerenter', showQuickDesc);
+        btn.addEventListener('focus', showQuickDesc);
+        btn.addEventListener('pointerleave', hideQuickDesc);
+        btn.addEventListener('blur', hideQuickDesc);
+        btn.addEventListener('click', () => {
+          pickCampus(previewCampusId || warmId, { launchMode: btn.dataset.quickMode });
+        });
+      });
+      // 键盘左右切校区、回车直入、已载入场景时按 Esc 返回当前校区
+      const campusIds = list.map((c) => c.id);
+      window.addEventListener('keydown', (e) => {
+        if (!pickerVisible || pickerLoading || !campusIds.length) return;
+        if (e.key === 'Escape' && activeCampusId && activeCampus) {
+          e.preventDefault();
+          enterCampusFromPicker(activeCampusId);
+          return;
+        }
+        if (e.key === 'ArrowRight' || e.key === 'ArrowLeft') {
+          e.preventDefault();
+          const curIdx = Math.max(0, campusIds.indexOf(previewCampusId || warmId));
+          const nextIdx = (curIdx + (e.key === 'ArrowRight' ? 1 : -1) + campusIds.length) % campusIds.length;
+          syncPickerPreview(campusIds[nextIdx]);
+        } else if (e.key === 'Enter' && document.activeElement === document.body) {
+          pickCampus(previewCampusId || warmId);
+        }
+      });
+      // 空闲时低优先级预热其余 5 张 WebP 实景图层，确保左右连续悬停零闪烁
+      window.setTimeout(() => {
+        const stage = document.getElementById('校选舞台');
+        if (!stage) return;
+        stage.querySelectorAll('.校选背景图[data-hero-id]').forEach((img) => ensurePickerHeroSrc(img));
+      }, 350);
     }
+    syncPickerPreview(activeCampusId || warmId);
   }
 
-  // 后台静默预热上次/默认校区：共享模型与材质提前就绪，点击它几乎无感知
-  function startPickerWarmup() {
-    const list = (indexData.campuses || []).filter((c) => c.status === 'ready');
-    const warmId = readLastCampusId() || indexData.defaultCampus || (list[0] && list[0].id);
-    const warmEntry = list.find((c) => c.id === warmId) || null;
-    if (warmId) {
-      pickerWarm = {
-        id: warmId,
-        promise: mountCampus(warmId, { silent: true }).then(() => {
-          // 预热完成且首页仍在前台：开启全屏实时 3D 缓慢环拍，底部校区条之上直接看到实景
-          if (pickerVisible && pickerEl) {
-            if (activeControls?.orbit) {
-              activeControls.orbit.autoRotate = true;
-              activeControls.orbit.autoRotateSpeed = 0.36;
-            }
-            pickerEl.classList.add('实景就绪');
-            const liveEl = document.getElementById('校选实景标');
-            if (liveEl && warmEntry) liveEl.textContent = `实时三维航拍 · ${warmEntry.name}`;
-            if (previewCampusId === warmId) syncPickerEnterLabel(warmId, warmId);
-            sceneApi.renderFrame?.();
-          }
-        }).catch((err) => {
-          console.warn('[picker] 预热校区失败', err);
-        }),
-      };
-    }
+  function resetPickerCardStates() {
+    clearHoverDwell();
+    setPickerButtonsLoading(false);
+    const quickHintEl = document.getElementById('校选速玩提示');
+    quickHintEl?.classList.remove('显现');
+    pickerGridEl?.querySelectorAll('.校选卡').forEach((el) => {
+      el.classList.remove('淡化', '选中', '载入中');
+      const stateEl = el.querySelector('.校选卡状态');
+      const barEl = el.querySelector('.校选卡进度');
+      if (stateEl) stateEl.textContent = '';
+      if (barEl) barEl.style.width = '0%';
+    });
   }
 
-  async function pickCampus(id) {
+  function reopenCampusPicker() {
+    if (!pickerEl || !pickerGridEl || pickerLoading || switchingCampus) return;
+    document.documentElement.classList.remove('直链模式');
+    if (activeControls?.orbit) activeControls.orbit.autoRotate = false;
+    resetPickerCardStates();
+    previewCampusId = null;
+    renderPickerCards();
+    pickerVisible = true;
+    document.body.classList.add('首页模式');
+    pickerEl.hidden = false;
+    requestAnimationFrame(() => pickerEl.classList.remove('已隐藏'));
+  }
+
+  async function pickCampus(id, opts = {}) {
     if (pickerLoading || !pickerVisible) return;
     const card = pickerCards.get(id);
     if (!card) return;
+    // 已加载同一校区：保留常驻 3D 场景直接瞬时切回，避免重复重建与卡顿
+    if (id === activeCampusId && activeCampus && activeUi) {
+      resetPickerCardStates();
+      enterCampusFromPicker(id);
+      const lm = opts.launchMode || null;
+      if (lm === 'fps') activeUi.startFps?.({ returnMode: 'walk', briefing: true });
+      else if (lm === 'raid') activeUi.openDawnPrepModal?.();
+      else if (lm === 'delivery') activeUi.startDelivery?.({ briefing: true });
+      else if (lm === 'rescue') activeUi.startRescue?.('typhoon', { briefing: true });
+      return;
+    }
+    clearHoverDwell();
     pickerLoading = true;
     pickerLoadingId = id;
+    setPickerButtonsLoading(true, id, opts.launchMode || null);
     pickerGridEl.querySelectorAll('.校选卡').forEach((el) => el.classList.toggle('淡化', el !== card));
     card.classList.add('选中', '载入中');
     updatePickerCardStatus(id, '载入数据…');
     let ok = false;
     try {
-      if (pickerWarm && pickerWarm.id === id) {
-        await pickerWarm.promise;
-        if (activeCampusId === id) ok = true;
-      }
-      if (!ok) {
-        await mountCampus(id);
-        ok = true;
-      }
+      await mountCampus(id, opts);
+      ok = true;
     } catch (err) {
       console.warn('[picker] 进入校区失败', err);
     }
     if (!ok) {
       pickerLoading = false;
       pickerLoadingId = null;
-      pickerGridEl.querySelectorAll('.校选卡').forEach((el) => el.classList.remove('淡化', '选中', '载入中'));
+      resetPickerCardStates();
       const stateEl = card.querySelector('.校选卡状态');
-      const barEl = card.querySelector('.校选卡进度');
       if (stateEl) stateEl.textContent = '加载失败，请重试';
-      if (barEl) barEl.style.width = '0%';
       return;
     }
     enterCampusFromPicker(id);
@@ -888,7 +1226,6 @@ async function start() {
     pickerLoading = false;
     pickerLoadingId = null;
     pickerVisible = false;
-    // 退出首页：关闭缓慢环拍并恢复局内 HUD
     if (activeControls?.orbit) activeControls.orbit.autoRotate = false;
     document.body.classList.remove('首页模式');
     const entry = (indexData.campuses || []).find((c) => c.id === id);
@@ -904,22 +1241,24 @@ async function start() {
       loaderEl.hidden = true;
     }
     pickerEl.classList.add('已隐藏');
-    window.setTimeout(() => { pickerEl.hidden = true; }, 340);
+    window.setTimeout(() => {
+      if (!pickerVisible) {
+        pickerEl.hidden = true;
+        resetPickerCardStates();
+      }
+    }, 340);
     updateLiveWeatherOptionLabel();
-    sceneApi.renderFrame?.();
+    sceneApi?.renderFrame?.();
   }
 
   const initialCampus = new URLSearchParams(window.location.search).get('campus');
-  if (pickerMode) {
-    startPickerWarmup();
-  } else {
+  if (!pickerMode) {
     await mountCampus(initialCampus);
   }
   updateLiveWeatherOptionLabel();
-  // 实时天气：不占首屏关键路径，首屏就绪后再异步拉取扬州实时（失败自动回退缓存/手动天气）；首页模式下立即发起
-  if (liveWeatherEnabled) {
-    if (pickerMode) refreshLiveWeatherNow(false);
-    else window.setTimeout(() => { refreshLiveWeatherNow(true); }, 800);
+  // 实时天气：不占首屏关键路径，首屏就绪后再异步拉取扬州实时
+  if (liveWeatherEnabled && !pickerMode) {
+    window.setTimeout(() => { refreshLiveWeatherNow(true); }, 800);
   }
 
   // 每分钟检测一次系统时间：处于「自动」时跨越时段或月份边界即平滑更新
@@ -937,26 +1276,30 @@ async function start() {
     }
   }, 60000);
 
-  const clock = new THREE.Clock();
+  let lastFrameMs = performance.now();
+  let elapsedSec = 0;
   let hudAccumulator = 0;
 
-  function animate() {
+  function animate(nowMs = performance.now()) {
     requestAnimationFrame(animate);
-    // 切换校区加载期间暂停场景更新与绘制：加载遮罩为纯 DOM/CSS 动画不受影响，
-    // 同时避免旧校区被销毁后仍被更新、以及半成品新校区每让出一帧就提前编译一批材质（灯光数量未定型会导致程序 key 漂移并重复编译）
-    if (switchingCampus || pickerVisible) {
-      clock.getDelta();
+    const dtRaw = (nowMs - lastFrameMs) * 0.001;
+    lastFrameMs = nowMs;
+    if (!sceneApi || switchingCampus || pickerVisible) {
       return;
     }
-    const dt = Math.max(0, Math.min(clock.getDelta(), 0.1));
-    const elapsed = clock.elapsedTime;
+    const dt = Math.max(0, Math.min(Number.isFinite(dtRaw) ? dtRaw : 0.016, 0.1));
+    elapsedSec += dt;
+    const elapsed = elapsedSec;
     if (activeControls && activeCampus) {
       activeControls.update(dt);
       activeEBikes?.update?.(dt, elapsed, activeControls, sceneApi.camera);
+      activeDelivery?.update?.(dt, elapsed);
+      activeRescue?.update?.(dt, elapsed);
       const isFp = activeControls.getMode() !== 'orbit';
       sceneApi.updateShadowFocus(activeControls.getPlayerPos(), isFp, activeControls.orbit?.target);
       sceneApi.updateAtmosphere?.(elapsed, isFp);
       activeCampus.update(elapsed, sceneApi.camera, dt, activeControls.getPlayerPos(), isFp);
+      activeUi?.updateActivityBeacons?.(elapsed, sceneApi.camera);
       activeExtremeDemo?.update?.(dt, elapsed, isFp ? activeControls.getPlayerPos() : activeControls.orbit?.target, sceneApi.camera.position);
       activeCollegeFx?.update?.(dt, elapsed, isFp ? activeControls.getPlayerPos() : null);
       activeFps?.update(dt, elapsed, activeControls.isMoving());

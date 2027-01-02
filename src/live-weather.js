@@ -1,8 +1,8 @@
 // 扬州实时天气接入（Open-Meteo，免费无 Key、支持浏览器跨域；数据许可 CC BY 4.0，需署名/注明来源）。
 // - 默认开启、可关闭；关闭或 URL 显式指定 ?weather=clear|overcast|rain|fog 时仅走本地手动天气；
 // - 10 分钟本地缓存（localStorage），6 秒超时；网络失败自动回退旧缓存或手动天气，不阻断 3D 场景；
-// - WMO 天气码映射到现有 3D 天气状态：clear（晴）/ overcast（阴/多云）/ fog（雾）/ rain（雨/毛毛雨/雷雨）/ snow（降雪）；
-//   降雪进入 snow 天气（复用冬季积雪 uniform + 降雪粒子，固定强度）。
+// - WMO 天气码映射到现有 3D 天气状态：clear（晴）/ overcast（阴/多云）/ fog（雾）/ rain（雨/毛毛雨/雷雨）/ snow_light（小雪）/ snow_moderate（中雪）/ snow_heavy（大雪）；
+//   按真实降雪量级分别映射小雪/中雪/大雪粒子与积雪深度，晴朗或阴天冬季不强制降雪。
 export const LIVE_WEATHER_STORAGE_KEY = 'yzu_live_weather_v1';
 export const LIVE_WEATHER_TTL_MS = 10 * 60 * 1000;
 export const YANGZHOU_COORDS = { lat: 32.393, lon: 119.413, name: '扬州' };
@@ -38,7 +38,13 @@ export function mapWmoWeather({ weatherCode, cloudCover = 0, visibility = 10000,
     else if (code === 3) key = 'overcast';
     else if (code === 45 || code === 48) key = 'fog';
     else if ((code >= 51 && code <= 67) || (code >= 80 && code <= 82) || (code >= 95 && code <= 99)) key = 'rain';
-    else if ((code >= 71 && code <= 77) || (code >= 85 && code <= 86)) { key = 'snow'; snow = true; }
+    else if (code === 71 || code === 77) { key = 'snow_light'; snow = true; }
+    else if (code === 73 || code === 85) { key = 'snow_moderate'; snow = true; }
+    else if (code === 75 || code === 86) { key = 'snow_heavy'; snow = true; }
+    else if (code === 72 || code === 74) {
+      key = precip >= 2.5 ? 'snow_heavy' : precip >= 0.8 ? 'snow_moderate' : 'snow_light';
+      snow = true;
+    }
     else {
       key = precip > 0.1 ? 'rain' : (vis < 2000 ? 'fog' : (cloud >= 75 ? 'overcast' : 'clear'));
       snow = false;

@@ -195,19 +195,50 @@ export function createControls(camera, renderer, initialView, bounds, signal = n
     walkSpeedMult = Math.max(0.5, Number(mult) || 1.0);
   }
 
+  let dropInJustSkippedAt = 0;
+
   function cancelFly() {
+    const hadDropIn = Boolean(flyState?.finishWalk);
     flyState = null;
+    if (hadDropIn && mode === 'orbit') orbit.enabled = true;
   }
 
-  orbit.addEventListener('start', cancelFly);
+  function completeDropInNow(isManualSkip = false) {
+    const land = flyState?.finishWalk;
+    if (!land) return false;
+    flyState = null;
+    if (isManualSkip) dropInJustSkippedAt = performance.now();
+    const prevMode = mode;
+    mode = 'walk';
+    orbit.enabled = false;
+    camera.position.set(land.x, getEyeY(land.x, land.z), land.z);
+    lookAtPoint(land.lookAt[0], land.lookAt[1], land.lookAt[2]);
+    for (const cb of modeListeners) cb(mode, prevMode);
+    land.onLanded?.();
+    return true;
+  }
+
+  orbit.addEventListener('start', () => {
+    if (flyState?.finishWalk) return;
+    cancelFly();
+  });
 
   const internalAbort = signal ? null : new AbortController();
   const listenOpts = { signal: signal || internalAbort.signal };
+
+  const DROPIN_SKIP_KEYS = new Set([
+    'KeyW', 'KeyA', 'KeyS', 'KeyD',
+    'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight',
+    'Space', 'KeyE', 'KeyF',
+  ]);
 
   // 键盘事件（漫步模式 WASD/方向键，鸟瞰模式亦支持 WASD 轻平移）
   window.addEventListener('keydown', (e) => {
     if (walkPaused) return;
     if (e.target && (e.target.tagName === 'INPUT' || e.target.tagName === 'TEXTAREA' || e.target.tagName === 'SELECT')) return;
+    if (flyState?.finishWalk && DROPIN_SKIP_KEYS.has(e.code)) {
+      if (performance.now() - flyState.startTime > 180) completeDropInNow(true);
+    }
     walkState.keys.add(e.code);
   }, listenOpts);
   window.addEventListener('keyup', (e) => {
@@ -225,6 +256,11 @@ export function createControls(camera, renderer, initialView, bounds, signal = n
 
   // 漫步 / FPS / 凌晨 模式鼠标拖拽环视 + PointerLock 自由瞄准（兼容多指触控）
   dom.addEventListener('pointerdown', (e) => {
+    if (flyState?.finishWalk) {
+      if (e.pointerType === 'mouse' && e.button !== 0) return;
+      if (performance.now() - flyState.startTime > 180) completeDropInNow(true);
+      return;
+    }
     if (!isFirstPersonMode() || walkPaused) return;
     if (e.pointerType === 'mouse' && e.button !== 0) return;
     cancelFly();
@@ -290,6 +326,10 @@ export function createControls(camera, renderer, initialView, bounds, signal = n
 
   function flyTo(positionArr, targetArr, durationMs = 950, focusLocked = false) {
     if (mode !== 'orbit') setMode('orbit');
+    else if (flyState?.finishWalk) {
+      cancelFly();
+      orbit.enabled = true;
+    }
     setFocusLocked(focusLocked);
     if (durationMs <= 0) {
       flyState = null;
@@ -464,7 +504,14 @@ export function createControls(camera, renderer, initialView, bounds, signal = n
   }
 
   function setMode(nextMode) {
-    if (nextMode === mode) return mode;
+    if (nextMode === mode) {
+      if (nextMode === 'orbit' && flyState?.finishWalk) {
+        cancelFly();
+        orbit.enabled = true;
+        orbit.update();
+      }
+      return mode;
+    }
     cancelFly();
     const prevMode = mode;
     mode = nextMode;
@@ -622,6 +669,45 @@ export function createControls(camera, renderer, initialView, bounds, signal = n
     };
   }
 
+  // 进校默认黄金广场俯冲落地：从低空 26m 柔和滑降到人视广场机位，触碰键鼠立刻让权
+  function playScenicDropIn(onLanded = null) {
+    const scenic = initialView.scenicWalk;
+    if (!scenic || !Array.isArray(scenic.spawn) || !Array.isArray(scenic.lookAt)) {
+      playIntroGlide();
+      return false;
+    }
+    const [sx, sz] = findSafeGroundSpot(scenic.spawn[0], scenic.spawn[1], false);
+    const eyeY = getEyeY(sx, sz);
+    const lx = scenic.lookAt[0];
+    const ly = scenic.lookAt[1];
+    const lz = scenic.lookAt[2];
+    const fdx = lx - sx;
+    const fdz = lz - sz;
+    const fLen = Math.hypot(fdx, fdz) || 1;
+    const fx = fdx / fLen;
+    const fz = fdz / fLen;
+    // 估算：从落地机位后上方约 24m、高出约 24m 处低空俯冲进场
+    const startPos = new THREE.Vector3(sx - fx * 24, eyeY + 24, sz - fz * 24);
+    const startTarget = new THREE.Vector3(sx + fx * 18, Math.max(4, ly * 0.7), sz + fz * 18);
+    const endPos = new THREE.Vector3(sx, eyeY, sz);
+    const endTarget = new THREE.Vector3(lx, ly, lz);
+    mode = 'orbit';
+    orbit.enabled = false;
+    camera.position.copy(startPos);
+    orbit.target.copy(startTarget);
+    camera.lookAt(startTarget);
+    flyState = {
+      startTime: performance.now(),
+      duration: 1120,
+      fromPos: startPos,
+      toPos: endPos,
+      fromTarget: startTarget,
+      toTarget: endTarget,
+      finishWalk: { x: sx, z: sz, lookAt: [lx, ly, lz], onLanded },
+    };
+    return true;
+  }
+
   function setAutoOrbit(flag) {
     const next = Boolean(flag);
     if (next && mode !== 'orbit') setMode('orbit');
@@ -648,8 +734,15 @@ export function createControls(camera, renderer, initialView, bounds, signal = n
       const ease = 1 - Math.pow(1 - t, 3);
       camera.position.lerpVectors(flyState.fromPos, flyState.toPos, ease);
       orbit.target.lerpVectors(flyState.fromTarget, flyState.toTarget, ease);
-      if (t >= 1) flyState = null;
-      orbit.update();
+      if (t >= 1) {
+        if (flyState.finishWalk) {
+          completeDropInNow(false);
+          return;
+        }
+        flyState = null;
+      }
+      if (flyState?.finishWalk) camera.lookAt(orbit.target);
+      else orbit.update();
       return;
     }
 
@@ -782,6 +875,9 @@ export function createControls(camera, renderer, initialView, bounds, signal = n
     zoomBy,
     resetView,
     playIntroGlide,
+    playScenicDropIn,
+    isDropInActive: () => Boolean(flyState?.finishWalk),
+    wasDropInRecentlySkipped: () => (performance.now() - dropInJustSkippedAt) < 260,
     setAutoOrbit,
     isAutoOrbit,
     getCompassHeadingDeg,

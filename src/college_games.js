@@ -1301,8 +1301,8 @@ export function createCollegeGameModal({
       }
       finishedInSession = true;
       const rewardInfo = onComplete?.(game, finalOutcome, currentMeta) || {};
-      const newBestSuffix = rewardInfo.isNewBest ? '（刷新最高分！）' : '';
-      renderResult('🎉 挑战达成！', grade, rating.score, `${outcome.note || ''}${newBestSuffix}`, rewardInfo.rewardText || '');
+      const newBestSuffix = rewardInfo.isNewBest ? '（刷新最高分）' : '';
+      renderResult('挑战达成', grade, rating.score, `${outcome.note || ''}${newBestSuffix}`, rewardInfo.rewardText || '');
     };
 
     const ctx = {

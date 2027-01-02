@@ -1,6 +1,6 @@
 // 校园装配模块：组合建筑、环境与精巧不遮挡的中文地标悬浮铭牌。
 import * as THREE from 'three';
-import { CATEGORY_META } from './config.js';
+import { CATEGORY_META, isPeacefulLitPreset, isPeacefulNightPreset } from './config.js';
 import { bindCollapsibleAttachments, buildBuildings, loadCampusHeroBuilders } from './buildings.js';
 import { pruneB9RooftopEnvClashes } from './arch-lego-place.js';
 import { preloadCampusBlenderPack } from './blender-models.js';
@@ -201,23 +201,25 @@ export async function createCampus(scene, data, bounds, onProgress = null, optio
   function applyLightingPreset(preset, presetKey = 'afternoon') {
     lastLightPreset = preset;
     lastLightPresetKey = presetKey;
-    const active = Boolean(nightLightState.auto && nightLightState.schedule && presetKey === 'dusk');
+    const isPeaceLit = isPeacefulLitPreset(presetKey, preset);
+    const isPeaceNight = isPeacefulNightPreset(presetKey, preset);
+    const active = Boolean(nightLightState.auto && nightLightState.schedule && isPeaceLit);
     const factor = active
       ? nightLightState.schedule
       : { ratio: 1, dormRatio: 1, facadeRatio: 1, windowRatio: 1, pointRatio: 1 };
     const lampBoost = preset?.lampGlow != null ? Math.max(0, preset.lampGlow) : 0;
-    const isLitMode = presetKey === 'dusk' || presetKey === 'apocalypse' || presetKey === 'dawn' || lampBoost > 0.35;
+    const isLitMode = isPeaceLit || presetKey === 'apocalypse' || presetKey === 'dawn' || lampBoost > 0.35;
     for (const mat of facadeMaterials) {
       const litFactor = mat.userData?.isDormLit ? factor.dormRatio : factor.facadeRatio;
-      mat.emissiveIntensity = preset.windowEmissive * (presetKey === 'dusk' ? litFactor : 1) * powerFlickerMul;
+      mat.emissiveIntensity = preset.windowEmissive * (isPeaceLit ? litFactor : 1) * powerFlickerMul;
     }
-    const baseNightEm = presetKey === 'dusk' ? 3.0 : (presetKey === 'apocalypse' || presetKey === 'dawn') ? 2.4 : (lampBoost > 0.35 ? 2.6 * lampBoost : 0.02);
+    const baseNightEm = isPeaceNight ? 3.2 : presetKey === 'dusk' ? 3.0 : (presetKey === 'apocalypse' || presetKey === 'dawn') ? 2.4 : (lampBoost > 0.15 ? 2.6 * lampBoost : 0.02);
     const nightEmissive = baseNightEm * (active ? factor.windowRatio : 1) * powerFlickerMul;
-    const baseHalo = presetKey === 'dusk' ? 0.26 : (presetKey === 'apocalypse' || presetKey === 'dawn') ? 0.30 : (lampBoost > 0.35 ? 0.28 * Math.min(1.4, lampBoost) : 0);
+    const baseHalo = isPeaceNight ? 0.30 : presetKey === 'dusk' ? 0.26 : (presetKey === 'apocalypse' || presetKey === 'dawn') ? 0.30 : (lampBoost > 0.15 ? 0.28 * Math.min(1.4, lampBoost) : 0);
     const haloOpacity = baseHalo * (active ? factor.windowRatio : 1) * powerFlickerMul;
-    const basePoint = presetKey === 'dusk' ? 1.45 : (presetKey === 'apocalypse' || presetKey === 'dawn') ? 1.25 : (lampBoost > 0.35 ? 1.25 * Math.min(1.3, lampBoost) : 0);
+    const basePoint = isPeaceNight ? 1.65 : presetKey === 'dusk' ? 1.45 : (presetKey === 'apocalypse' || presetKey === 'dawn') ? 1.25 : (lampBoost > 0.15 ? 1.25 * Math.min(1.3, lampBoost) : 0);
     const pointIntensity = basePoint * (active ? factor.pointRatio : 1) * powerFlickerMul;
-    GLOBAL_SIGN_NIGHT_UNIFORM.value = (isLitMode ? (presetKey === 'dusk' ? 0.56 : 0.62) : 0.0) * powerFlickerMul;
+    GLOBAL_SIGN_NIGHT_UNIFORM.value = (isLitMode ? (isPeaceNight ? 0.68 : presetKey === 'dusk' ? 0.56 : 0.62) : 0.0) * powerFlickerMul;
     for (const mat of nightLightMats || []) mat.emissiveIntensity = nightEmissive;
     for (const mat of nightLightHalos || []) mat.opacity = haloOpacity;
     for (const pl of nightPointLights || []) pl.intensity = pointIntensity;
@@ -233,7 +235,7 @@ export async function createCampus(scene, data, bounds, onProgress = null, optio
     life.setTimeOfDay?.(presetKey);
   }
 
-  // 深夜自动熄灯：仅在「自动·光照」且当前为暮色/夜间时启用；手动暮色/凌晨/末日保持全亮
+  // 深夜自动熄灯：在自动/24小时夜间时钟下按时段递减亮灯比例；战斗模式保持全亮
   function setNightLighting(auto = false, schedule = null) {
     const nextAuto = Boolean(auto);
     const nextKey = nextAuto && schedule ? schedule.key : 'off';
@@ -243,7 +245,7 @@ export async function createCampus(scene, data, bounds, onProgress = null, optio
   }
 
   function getNightLightingDebug() {
-    const active = Boolean(nightLightState.auto && nightLightState.schedule && lastLightPresetKey === 'dusk');
+    const active = Boolean(nightLightState.auto && nightLightState.schedule && isPeacefulLitPreset(lastLightPresetKey, lastLightPreset));
     const envStats = env.getNightStats?.() || null;
     return {
       auto: nightLightState.auto,
@@ -422,6 +424,9 @@ export async function createCampus(scene, data, bounds, onProgress = null, optio
     getNightLightingDebug,
     mergeStats: { buildings: mergeStats, environment: envMergeStats },
     assets,
+    dispose: () => {
+      life.stopAmbientStream?.();
+    },
     update,
   };
 }

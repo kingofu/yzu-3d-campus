@@ -8,6 +8,7 @@ import { ringBounds, ringCenter } from './data.js';
 import { computeOrientedBox, findWallEdgeFacing } from './hero-helpers.js';
 import { getSoftGlowTexture } from './textures.js';
 import { isDormBuilding, isTeachingEntranceEligible } from './dormitories.js';
+import { isPeacefulNightPreset, isSnowWeather } from './config.js';
 
 // 估算：洗墙光贴片外推距离需越过立面最外凸构件（柱廊/雨棚/阶台）并留 ≥0.3m 余量，
 // 避免贴片与凸出立面的拱框/玻璃/雨棚共面或穿插产生 Z-fighting 闪烁。
@@ -106,10 +107,12 @@ function createUplightConeTexture() {
   c.height = 192;
   const ctx = c.getContext('2d');
   ctx.clearRect(0, 0, 128, 192);
-  const grad = ctx.createLinearGradient(0, 192, 0, 12);
-  grad.addColorStop(0.0, 'rgba(255, 206, 122, 0.92)');
-  grad.addColorStop(0.28, 'rgba(255, 194, 104, 0.45)');
-  grad.addColorStop(0.68, 'rgba(255, 184, 96, 0.14)');
+  // 底部 14% 柔和羽化归零，杜绝贴片底缘在台阶/地面处形成齐平硬截断线
+  const grad = ctx.createLinearGradient(0, 192, 0, 10);
+  grad.addColorStop(0.0, 'rgba(255, 206, 122, 0.0)');
+  grad.addColorStop(0.14, 'rgba(255, 206, 122, 0.46)');
+  grad.addColorStop(0.42, 'rgba(255, 194, 104, 0.22)');
+  grad.addColorStop(0.76, 'rgba(255, 184, 96, 0.06)');
   grad.addColorStop(1.0, 'rgba(255, 184, 96, 0.0)');
   ctx.fillStyle = grad;
   ctx.fillRect(0, 0, 128, 192);
@@ -453,19 +456,26 @@ export function createCampusAtmosphere(parentGroup, data, bounds, envUniforms) {
 
   const dummy = new THREE.Object3D();
   let windBoostMul = 1.0;
+  let nightSchedule = null;
 
   function refreshFlagAndHorizon() {
-    const isNight = lightingKey === 'dawn' || lightingKey === 'apocalypse';
+    const isPeaceNight = isPeacefulNightPreset(lightingKey);
+    const isNight = lightingKey === 'dawn' || lightingKey === 'apocalypse' || isPeaceNight;
     const isDusk = lightingKey === 'dusk';
-    uplightGroup.visible = isDusk || isNight;
-    uplightMat.opacity = isDusk ? 0.62 : 0.42;
-    baseGlowMat.opacity = isDusk ? 0.36 : 0.25;
+    const dimMul = (nightSchedule && (isDusk || isPeaceNight))
+      ? Math.max(0, Math.min(1, Number(nightSchedule.windowRatio) ?? 1))
+      : 1;
+    const targetUplight = (isPeaceNight ? 0.25 : isDusk ? 0.20 : 0.18) * dimMul;
+    const targetBaseGlow = (isPeaceNight ? 0.24 : isDusk ? 0.20 : 0.16) * dimMul;
+    uplightGroup.visible = (isDusk || isNight) && targetUplight > 0.025;
+    uplightMat.opacity = targetUplight;
+    baseGlowMat.opacity = targetBaseGlow;
 
-    const baseAmp = (weatherKey === 'rain' || seasonKey === 'winter') ? 0.38 : 0.24;
+    const baseAmp = (weatherKey === 'rain' || isSnowWeather(weatherKey) || seasonKey === 'winter') ? 0.36 : 0.24;
     flagUniformAmp.value = Math.min(1.15, baseAmp * windBoostMul);
 
     if (shouxiHorizon) {
-      horizonMats.distWaterMat.color.set(isNight ? '#314c60' : isDusk ? '#8ba2bd' : '#7fa8be');
+      horizonMats.distWaterMat.color.set(isNight ? '#21364a' : isDusk ? '#8ba2bd' : '#7fa8be');
     }
   }
 
@@ -518,6 +528,10 @@ export function createCampusAtmosphere(parentGroup, data, bounds, envUniforms) {
     },
     setLightingPreset(pk) {
       lightingKey = pk || 'afternoon';
+      refreshFlagAndHorizon();
+    },
+    setNightSchedule(sched = null) {
+      nightSchedule = sched || null;
       refreshFlagAndHorizon();
     },
     setQuality(tier) {

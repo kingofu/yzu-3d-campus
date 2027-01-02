@@ -12,6 +12,7 @@ import {
   playPetSound,
 } from './pet_companionship.js';
 import { yieldFrame } from './frame-yield.js';
+import { SCENIC_WALK_VIEWS } from './config.js';
 import { loadPeopleTemplates, createPeoplePedModel, setPeoplePedMode, pickPeopleTemplateIndex, applyPeopleSeason } from './campus-people.js';
 import { loadMemeTemplates, createMemePedModel, pickMemeTemplateId } from './meme-npcs.js';
 
@@ -1676,8 +1677,22 @@ export async function createCampusLife(parentGroup, data, pickables, bounds = nu
           [lx - 1.35, lz + 1.35, 2.0], [lx + 1.35, lz + 1.35, 2.0]
         );
       } else {
-        // 江阳路南湖心亭：六角石台 r≈4.1m（湖心岛上）
-        solidCircles.push([lx, lz, 4.0]);
+        // 江阳路南湖心亭：开放式六角凉亭，仅对 6 根朱红柱与 4 面石坐凳（北/东/西）及岛缘太湖石设碰撞，南向双桥与登亭石阶完全畅通可步入亭内
+        const colR = 2.62;
+        for (let ci = 0; ci < 6; ci += 1) {
+          const a = (ci * Math.PI) / 3;
+          solidCircles.push([lx + Math.sin(a) * colR, lz + Math.cos(a) * colR, 0.19]);
+        }
+        for (const bi of [1, 2, 3, 4]) {
+          const a0 = (bi * Math.PI) / 3;
+          const a1 = ((bi + 1) * Math.PI) / 3;
+          const mx = (Math.sin(a0) + Math.sin(a1)) * 0.5 * colR * 0.96;
+          const mz = (Math.cos(a0) + Math.cos(a1)) * 0.5 * colR * 0.96;
+          solidCircles.push([lx + mx, lz + mz, 0.48]);
+        }
+        for (const [rx, rz, rr] of [[-5.6, 0.4, 1.05], [5.5, 0.3, 1.0], [-3.8, -4.3, 1.1], [3.9, -3.8, 1.0], [0.0, -5.2, 0.95]]) {
+          solidCircles.push([lx + rx, lz + rz, rr]);
+        }
       }
     } else if (l.类型 === 'pergola') {
       // 瘦西湖紫藤长廊：沿局部 Z 轴延展（长度 28m、宽约 3.6m），按旋转角排 4 圆
@@ -1824,7 +1839,17 @@ export async function createCampusLife(parentGroup, data, pickables, bounds = nu
     sinA: Math.sin(z.旋转弧度 || 0),
   }));
   function sampleBridge(x, z, extraLen = 0.6, widthShrink = 0.45) {
+    let best = null;
     for (const br of bridges || []) {
+      if (br.kind === 'circle') {
+        const dist = Math.hypot(x - br.cx, z - br.cz);
+        const effR = Math.max(0.2, (br.radius || 0) - widthShrink * 0.35);
+        if (dist <= effR) {
+          const y = br.getDeckY(dist, x, z);
+          if (!best || y > best.y) best = { bridge: br, u: dist / Math.max(0.01, br.radius), y };
+        }
+        continue;
+      }
       const vx = x - br.x0;
       const vz = z - br.z0;
       const proj = vx * br.dx + vz * br.dz;
@@ -1832,10 +1857,11 @@ export async function createCampusLife(parentGroup, data, pickables, bounds = nu
       const lateral = Math.abs(vx * br.rx + vz * br.rz);
       if (lateral <= br.halfWidth - widthShrink) {
         const u = Math.max(0, Math.min(1, proj / br.len));
-        return { bridge: br, u, y: br.getDeckY(u) };
+        const y = br.getDeckY(u);
+        if (!best || y > best.y) best = { bridge: br, u, y };
       }
     }
-    return null;
+    return best;
   }
 
   function getGroundY(x, z) {
@@ -2377,10 +2403,46 @@ export async function createCampusLife(parentGroup, data, pickables, bounds = nu
 
   await yieldFrame();
 
+  // 黄金广场视野基向量：进校落地后正前方 8–22m 内布置迎宾萌猫与散步学生，保证第一眼有烟火气
+  const plazaView = SCENIC_WALK_VIEWS[data.元信息?.校区id || ''] || null;
+  let plazaBasis = null;
+  if (plazaView?.spawn && plazaView?.lookAt) {
+    const fdx = plazaView.lookAt[0] - plazaView.spawn[0];
+    const fdz = plazaView.lookAt[2] - plazaView.spawn[1];
+    const fLen = Math.hypot(fdx, fdz) || 1;
+    const fx = fdx / fLen;
+    const fz = fdz / fLen;
+    // 右方向 = forward × up = (-fz, fx)
+    plazaBasis = { sx: plazaView.spawn[0], sz: plazaView.spawn[1], fx, fz, rx: -fz, rz: fx };
+  }
+  function pickPlazaStageSpot(aheadDist, rightDist, pad = 1.0) {
+    if (!plazaBasis) return null;
+    const tx = plazaBasis.sx + plazaBasis.fx * aheadDist + plazaBasis.rx * rightDist;
+    const tz = plazaBasis.sz + plazaBasis.fz * aheadDist + plazaBasis.rz * rightDist;
+    return findSafeSpot(tx, tz, pad, false);
+  }
+  function isInPlazaFrontCone(x, z, maxDist = 42) {
+    if (!plazaBasis) return false;
+    const dx = x - plazaBasis.sx;
+    const dz = z - plazaBasis.sz;
+    const ahead = dx * plazaBasis.fx + dz * plazaBasis.fz;
+    const right = dx * plazaBasis.rx + dz * plazaBasis.rz;
+    return ahead >= 2.5 && ahead <= maxDist && Math.abs(right) <= ahead * 0.85 + 3.0;
+  }
+  function plazaFrontYaw(x, z) {
+    return Math.atan2(plazaBasis.sx - x, plazaBasis.sz - z);
+  }
+
   // --- 1. 生成本校区萌猫配置 ---
   const catSpecs = data.萌猫配置 || [];
-  for (const spec of catSpecs) {
+  for (let catIdx = 0; catIdx < catSpecs.length; catIdx += 1) {
+    const spec = catSpecs[catIdx];
     let [hx, hz] = spec.home || defaultSpawn;
+    // 首只萌猫优先安排在黄金广场前左方约 8.5m 处迎客（估算视野落点）
+    if (catIdx === 0 && plazaBasis) {
+      const staged = pickPlazaStageSpot(8.5, -3.2, 0.9);
+      if (staged) [hx, hz] = staged;
+    }
     if (!isWalkable(hx, hz, 0.9)) {
       let found = false;
       outer: for (const rad of [3.5, 7, 12, 18, 26, 36]) {
@@ -2402,7 +2464,10 @@ export async function createCampusLife(parentGroup, data, pickables, bounds = nu
     const groundY = getGroundY(hx, hz);
     const model = buildCatModel(spec);
     model.root.position.set(hx, groundY, hz);
-    model.root.rotation.y = rand() * Math.PI * 2;
+    const facePlazaCat = Boolean(plazaBasis && (catIdx === 0 || isInPlazaFrontCone(hx, hz, 34)));
+    model.root.rotation.y = facePlazaCat
+      ? plazaFrontYaw(hx, hz)
+      : rand() * Math.PI * 2;
     lifeGroup.add(model.root);
 
     const meta = {
@@ -2441,7 +2506,7 @@ export async function createCampusLife(parentGroup, data, pickables, bounds = nu
       homeX: hx,
       homeZ: hz,
       state: 'idle',
-      stateTimer: 1.0 + rand() * 3.0,
+      stateTimer: facePlazaCat ? 8.5 : (1.0 + rand() * 3.0),
       targetX: hx,
       targetZ: hz,
       speed: 0.95 + rand() * 0.45, // 估算：小猫散步速度约 1.0–1.4 米/秒
@@ -2460,7 +2525,7 @@ export async function createCampusLife(parentGroup, data, pickables, bounds = nu
       blinkDuration: 0,
       earTwitchTimer: 2.0 + rand() * 4.5,
       earTwitchSide: 0,
-      idleStyle: rand() < 0.45 ? 'sit' : rand() < 0.82 ? 'loaf' : 'stand',
+      idleStyle: facePlazaCat ? 'sit' : (rand() < 0.45 ? 'sit' : rand() < 0.82 ? 'loaf' : 'stand'),
       idleElapsed: 0,
     });
   }
@@ -2531,21 +2596,17 @@ export async function createCampusLife(parentGroup, data, pickables, bounds = nu
 
   await yieldFrame();
 
-  // Quaternius 低模人物模板与共用动画库（加载失败自动回退为全部程序化路人，不阻断校园加载）
-  let peopleTemplates = null;
-  try {
-    peopleTemplates = await loadPeopleTemplates();
-  } catch (err) {
-    console.warn('[life] Quaternius 低模人物加载失败，已回退程序化路人', err);
-  }
-
-  // 梗人物固定 NPC 模型模板（静态 GLB，无骨骼；加载失败自动回退低模/程序化人物）
-  let memeTemplates = null;
-  try {
-    memeTemplates = await loadMemeTemplates();
-  } catch (err) {
-    console.warn('[life] 梗人物模型加载失败，已回退低模人物', err);
-  }
+  // 并行加载 Quaternius 低模人物与梗人物模型模板（任一失败自动回退，不串行阻塞加载）
+  const [peopleTemplates, memeTemplates] = await Promise.all([
+    loadPeopleTemplates().catch((err) => {
+      console.warn('[life] Quaternius 低模人物加载失败，已回退程序化路人', err);
+      return null;
+    }),
+    loadMemeTemplates().catch((err) => {
+      console.warn('[life] 梗人物模型加载失败，已回退低模人物', err);
+      return null;
+    }),
+  ]);
 
   // --- 2. 生成校内随机走动路人（含战斗模式额外增援丧尸池） ---
   const pedRoles = (data.路人对话 && data.路人对话.length > 0) ? data.路人对话 : DEFAULT_PEDESTRIAN_ROLES;
@@ -2576,10 +2637,19 @@ export async function createCampusLife(parentGroup, data, pickables, bounds = nu
     const spot = campusSpots.length > 0
       ? campusSpots[Math.floor(spotFrac * campusSpots.length)]
       : defaultSpawn;
-    const px = spot[0] + (rand() - 0.5) * 2.5;
-    const pz = spot[1] + (rand() - 0.5) * 2.5;
-    const startX = isWalkable(px, pz, 1.2) ? px : spot[0];
-    const startZ = isWalkable(px, pz, 1.2) ? pz : spot[1];
+    const plazaPedOffsets = [
+      [12.5, 4.6],
+      [15.8, -1.6],
+      [19.5, 1.8],
+    ];
+    const stagedPed = (!isCombatOnly && i < plazaPedOffsets.length && plazaBasis)
+      ? pickPlazaStageSpot(plazaPedOffsets[i][0], plazaPedOffsets[i][1], 1.1)
+      : null;
+    const px = stagedPed ? stagedPed[0] : (spot[0] + (rand() - 0.5) * 2.5);
+    const pz = stagedPed ? stagedPed[1] : (spot[1] + (rand() - 0.5) * 2.5);
+    const startX = stagedPed ? stagedPed[0] : (isWalkable(px, pz, 1.2) ? px : spot[0]);
+    const startZ = stagedPed ? stagedPed[1] : (isWalkable(px, pz, 1.2) ? pz : spot[1]);
+    const facePlazaPed = Boolean(!isCombatOnly && plazaBasis && (stagedPed || isInPlazaFrontCone(startX, startZ)));
 
     const scaleH = 0.96 + rand() * 0.08; // 估算：身高约 1.68–1.78 米
     const pedSeed = Math.floor(rand() * 4294967295) >>> 0;
@@ -2606,7 +2676,7 @@ export async function createCampusLife(parentGroup, data, pickables, bounds = nu
       if (o.isMesh && o.castShadow) model.shadowMeshes.push(o);
     });
     model.root.position.set(startX, getGroundY(startX, startZ), startZ);
-    model.root.rotation.y = rand() * Math.PI * 2;
+    model.root.rotation.y = facePlazaPed ? plazaFrontYaw(startX, startZ) : (rand() * Math.PI * 2);
     if (isCombatOnly) {
       model.root.visible = false;
       model.zombieBodyHit.visible = false;
@@ -2652,8 +2722,8 @@ export async function createCampusLife(parentGroup, data, pickables, bounds = nu
       dormant: isCombatOnly,
       raidRespawnTimer: 0,
       questRing: null,
-      state: rand() > 0.35 ? 'walk' : 'idle',
-      stateTimer: 1.5 + rand() * 4.0,
+      state: facePlazaPed ? 'idle' : (rand() > 0.35 ? 'walk' : 'idle'),
+      stateTimer: facePlazaPed ? 8.5 : (1.5 + rand() * 4.0),
       targetX: startX,
       targetZ: startZ,
       speed: 1.35 + rand() * 0.45, // 估算：行人步行速度约 1.35–1.80 米/秒
@@ -2731,7 +2801,9 @@ export async function createCampusLife(parentGroup, data, pickables, bounds = nu
       model = buildPedestrianModel(qNpc.roleSpec, 1.0);
     }
     model.root.position.set(qx, getGroundY(qx, qz), qz);
-    model.root.rotation.y = rand() * Math.PI * 2;
+    model.root.rotation.y = (plazaBasis && isInPlazaFrontCone(qx, qz))
+      ? plazaFrontYaw(qx, qz)
+      : rand() * Math.PI * 2;
     // 脚下金色委托光环，便于识别
     const qRingGeo = new THREE.RingGeometry(0.45, 0.60, 20);
     qRingGeo.rotateX(-Math.PI / 2);
@@ -2872,7 +2944,16 @@ export async function createCampusLife(parentGroup, data, pickables, bounds = nu
 
   await yieldFrame();
 
-  // --- 4. 额外常驻梗人物路人（覆盖全部已加载梗角色；仅普通漫游模式可见，午夜/凌晨自动退场，不增加敌人数量） ---
+  // --- 4. 额外常驻梗人物路人（首帧撤罩后分批流式挂载，显著缩短进校加载等待时间；仅普通漫游可见） ---
+  let ambientStreamCancelled = false;
+  let ambientStreamTimer = null;
+  function stopAmbientStream() {
+    ambientStreamCancelled = true;
+    if (ambientStreamTimer !== null) {
+      window.clearTimeout(ambientStreamTimer);
+      ambientStreamTimer = null;
+    }
+  }
   if (memeTemplates) {
     const ambientCount = Math.max(
       AMBIENT_MEME_MIN,
@@ -2886,98 +2967,109 @@ export async function createCampusLife(parentGroup, data, pickables, bounds = nu
       const sz = ped.isFixed && Number.isFinite(ped.homeZ) ? ped.homeZ : pos.z;
       if (Number.isFinite(sx) && Number.isFinite(sz)) ambientSeeds.push([sx, sz]);
     }
-    // 以既有路人与固定 NPC 为种子做最远点采样：新梗人物均匀填满校园空隙，提升整体密度
     const ambientSpots = pickDispersedCampusSpots(ambientCount, ambientSeeds, null, 0);
-    for (let i = 0; i < ambientSpots.length; i += 1) {
-      if (i > 0 && i % 24 === 0) await yieldFrame();
-      const [spotX, spotZ] = ambientSpots[i];
-      const jx = spotX + (rand() - 0.5) * 3.0;
-      const jz = spotZ + (rand() - 0.5) * 3.0;
-      const ax = isWalkable(jx, jz, 1.2) ? jx : spotX;
-      const az = isWalkable(jx, jz, 1.2) ? jz : spotZ;
-      // 轮换全部已加载梗模板（前 N 个即可覆盖全部角色类型，未来新增模板无需改各校区配置）
-      const memeId = pickMemeTemplateId(memeTemplates, i);
-      const memeTpl = memeId ? memeTemplates[memeId] : null;
-      if (!memeTpl) continue;
-      const roleSpec = pedRoles[(PED_COUNT + i) % pedRoles.length];
-      const memeScale = 0.90 + rand() * 0.16; // 估算：梗人物个体身高微差（0.90–1.06）
-      const model = createMemePedModel(memeTpl, { scaleH: memeScale, phase: rand() });
-      model.shadowMeshes = [];
-      model.root.traverse((o) => {
-        if (o.isMesh && o.castShadow) model.shadowMeshes.push(o);
-      });
-      model.root.position.set(ax, getGroundY(ax, az), az);
-      model.root.rotation.y = rand() * Math.PI * 2;
-      model.zombieBodyHit.visible = false;
-      model.zombieHeadHit.visible = false;
-      lifeGroup.add(model.root);
+    let streamIdx = 0;
+    const STREAM_BATCH = 6;
+    const pumpAmbientBatch = () => {
+      ambientStreamTimer = null;
+      if (ambientStreamCancelled || streamIdx >= ambientSpots.length) return;
+      const end = Math.min(ambientSpots.length, streamIdx + STREAM_BATCH);
+      for (; streamIdx < end; streamIdx += 1) {
+        const i = streamIdx;
+        const [spotX, spotZ] = ambientSpots[i];
+        const jx = spotX + (rand() - 0.5) * 3.0;
+        const jz = spotZ + (rand() - 0.5) * 3.0;
+        const ax = isWalkable(jx, jz, 1.2) ? jx : spotX;
+        const az = isWalkable(jx, jz, 1.2) ? jz : spotZ;
+        const memeId = pickMemeTemplateId(memeTemplates, i);
+        const memeTpl = memeId ? memeTemplates[memeId] : null;
+        if (!memeTpl) continue;
+        const roleSpec = pedRoles[(PED_COUNT + i) % pedRoles.length];
+        const memeScale = 0.90 + rand() * 0.16; // 估算：梗人物个体身高微差（0.90–1.06）
+        const model = createMemePedModel(memeTpl, { scaleH: memeScale, phase: rand() });
+        model.shadowMeshes = [];
+        model.root.traverse((o) => {
+          if (o.isMesh && o.castShadow) model.shadowMeshes.push(o);
+        });
+        const facePlazaAmb = Boolean(plazaBasis && isInPlazaFrontCone(ax, az));
+        model.root.position.set(ax, getGroundY(ax, az), az);
+        model.root.rotation.y = facePlazaAmb ? plazaFrontYaw(ax, az) : (rand() * Math.PI * 2);
+        model.zombieBodyHit.visible = false;
+        model.zombieHeadHit.visible = false;
+        if (apocalypseMode) model.root.visible = false;
+        lifeGroup.add(model.root);
 
-      const pedId = `meme_amb_${i + 1}`;
-      const meta = {
-        kind: 'pedestrian',
-        id: pedId,
-        name: `${roleSpec.role}`,
-        category: '校园路人',
-        roleSpec,
-        cooldownUntil: 0,
-        source: '校园生态互动（估算比例）',
-        photo: '',
-        description: roleSpec.greeting,
-        center: { x: ax, y: 1.1, z: az },
-        topY: 2.8,
-        span: 18,
-      };
-      model.hitMesh.userData.pickMeta = meta;
-      pickables.push(model.hitMesh);
+        const pedId = `meme_amb_${i + 1}`;
+        const meta = {
+          kind: 'pedestrian',
+          id: pedId,
+          name: `${roleSpec.role}`,
+          category: '校园路人',
+          roleSpec,
+          cooldownUntil: 0,
+          source: '校园生态互动（估算比例）',
+          photo: '',
+          description: roleSpec.greeting,
+          center: { x: ax, y: 1.1, z: az },
+          topY: 2.8,
+          span: 18,
+        };
+        model.hitMesh.userData.pickMeta = meta;
+        pickables.push(model.hitMesh);
 
-      pedestrians.set(pedId, {
-        id: pedId,
-        index: 200 + i,
-        roleSpec,
-        model,
-        meta,
-        isCombatOnly: false,
-        poolExtra: false,
-        isFixed: false,
-        ambientOnly: true,
-        isGlb: Boolean(model.isGlbPed),
-        isMeme: true,
-        dormant: false,
-        raidRespawnTimer: 0,
-        questRing: null,
-        homeX: ax,
-        homeZ: az,
-        state: rand() > 0.3 ? 'walk' : 'idle',
-        stateTimer: 1.5 + rand() * 4.0,
-        targetX: ax,
-        targetZ: az,
-        speed: 1.15 + rand() * 0.4, // 估算：梗人物步行速度约 1.15–1.55 米/秒
-        zombieSpeed: 3.25 + rand() * 1.15,
-        variant: 'normal',
-        variantLabel: '校园路人',
-        skinColor: '#6b8a57',
-        knockMult: 1.0,
-        attackDamage: 15,
-        attackInterval: 1.05,
-        slowTimer: 0,
-        exploded: false,
-        waveTimer: 0,
-        cooldownUntil: 0,
-        hp: 115,
-        maxHp: 115,
-        alive: true,
-        deadTimer: 0,
-        hitFlash: 0,
-        attackCooldown: 0,
-      });
-      const createdAmbient = pedestrians.get(pedId);
-      createdAmbient.ambientRank = ambientPeds.length;
-      createdAmbient.qualityHidden = false;
-      ambientPeds.push(createdAmbient);
-      if (model.glbMixer) glbPeds.push(createdAmbient);
-      else memePeds.push(createdAmbient);
-    }
-    applyQualityVisibility();
+        pedestrians.set(pedId, {
+          id: pedId,
+          index: 200 + i,
+          roleSpec,
+          model,
+          meta,
+          isCombatOnly: false,
+          poolExtra: false,
+          isFixed: false,
+          ambientOnly: true,
+          isGlb: Boolean(model.isGlbPed),
+          isMeme: true,
+          dormant: false,
+          raidRespawnTimer: 0,
+          questRing: null,
+          homeX: ax,
+          homeZ: az,
+          state: facePlazaAmb ? 'idle' : (rand() > 0.3 ? 'walk' : 'idle'),
+          stateTimer: facePlazaAmb ? 8.5 : (1.5 + rand() * 4.0),
+          targetX: ax,
+          targetZ: az,
+          speed: 1.15 + rand() * 0.4, // 估算：梗人物步行速度约 1.15–1.55 米/秒
+          zombieSpeed: 3.25 + rand() * 1.15,
+          variant: 'normal',
+          variantLabel: '校园路人',
+          skinColor: '#6b8a57',
+          knockMult: 1.0,
+          attackDamage: 15,
+          attackInterval: 1.05,
+          slowTimer: 0,
+          exploded: false,
+          waveTimer: 0,
+          cooldownUntil: 0,
+          hp: 115,
+          maxHp: 115,
+          alive: true,
+          deadTimer: 0,
+          hitFlash: 0,
+          attackCooldown: 0,
+        });
+        const createdAmbient = pedestrians.get(pedId);
+        createdAmbient.ambientRank = ambientPeds.length;
+        createdAmbient.qualityHidden = false;
+        ambientPeds.push(createdAmbient);
+        if (model.glbMixer) glbPeds.push(createdAmbient);
+        else memePeds.push(createdAmbient);
+      }
+      applyQualityVisibility();
+      if (!ambientStreamCancelled && streamIdx < ambientSpots.length) {
+        ambientStreamTimer = window.setTimeout(pumpAmbientBatch, 55);
+      }
+    };
+    ambientStreamTimer = window.setTimeout(pumpAmbientBatch, 260);
   }
 
   function spawnBoss(nearPos, waveNum = 4) {
@@ -3899,11 +3991,13 @@ export async function createCampusLife(parentGroup, data, pickables, bounds = nu
 
     if (addFoodFn) addFoodFn(amount);
     spawnBubble(ped.model.root.position.x, 2.35, ped.model.root.position.z, `猫粮 +${amount} 份`, 'rgba(202, 122, 44, 0.94)', 2.5);
-    const timeQuip = timeOfDayKey === 'morning'
+    const timeQuip = (timeOfDayKey === 'morning' || timeOfDayKey === 'sunrise')
       ? '（清晨早八路上精神满满~）'
       : timeOfDayKey === 'dusk'
         ? '（傍晚霞光里的校园真适合散步呀~）'
-        : '';
+        : (timeOfDayKey === 'night' || timeOfDayKey === 'midnight' || timeOfDayKey === 'predawn')
+          ? '（夜色下的校园路灯安静又温柔~）'
+          : '';
     return {
       ok: true,
       delta: amount,
@@ -5493,6 +5587,7 @@ export async function createCampusLife(parentGroup, data, pickables, bounds = nu
     acceptQuest,
     recordQuestProgress,
     getQuests,
+    stopAmbientStream,
     update,
   };
 }

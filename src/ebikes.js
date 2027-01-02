@@ -4,7 +4,7 @@
 // - 校园交通规则：未戴头盔骑出校门会被校门交警拦下，罚款 20 元并带返回校内（累计罚款记录存 localStorage）
 // - 可撞飞物理雪糕筒、保卫处 1–3 星巡查追停、环湖/环校光柱检查点计时竞速
 import * as THREE from 'three';
-import { SCENIC_WALK_VIEWS } from './config.js';
+import { SCENIC_WALK_VIEWS, isPeacefulLitPreset } from './config.js';
 import { getSharedSfxAudioContext } from './audio.js';
 import { buildScooterModel, pickScooterLook } from './scooters.js';
 import { loadPeopleTemplates, createPeopleRiderModel, attachRiderToScooter, applyPeopleSeason } from './campus-people.js';
@@ -253,6 +253,13 @@ export async function createCampusEBikes({ parentGroup, data, bounds, life, pick
   let outsideCampusNow = false;
   let collegeSpeedMult = 1.0;
   let fineShieldCount = 0;
+  let upgradeSpeedMult = 1.0;
+  let upgradeDriftBoost = 0;
+  let upgradeWantedDecayMult = 1.0;
+  let driftCharge = 0;
+  let driftBoostTimer = 0;
+  let wasDrifting = false;
+  let onRaceCompleteCb = null;
 
   // 保卫处星级巡查状态
   let wantedHeat = 0;
@@ -459,9 +466,9 @@ export async function createCampusEBikes({ parentGroup, data, bounds, life, pick
 
   // --- 生成停放与 NPC 骑行电瓶车 ---
   const parkedSpots = [];
-  const tryAddParked = (tx, tz, look, yaw = 0) => {
-    // 避让建筑外挑门廊与台阶（约 3.5–4.0m），防止路侧停放电瓶车压入台阶踏面
-    const [sx, sz] = isWalkable(tx, tz, 4.2, false) ? [tx, tz] : findSafeSpot(tx, tz, 4.0, false);
+  const tryAddParked = (tx, tz, look, yaw = 0, pad = 4.2) => {
+    // 避让建筑外挑门廊与台阶（默认 4.2m；开阔广场保底车可传 1.2m 避免被推离画框）
+    const [sx, sz] = isWalkable(tx, tz, pad, false) ? [tx, tz] : findSafeSpot(tx, tz, Math.max(1.2, pad - 0.2), false);
     if (parkedSpots.some((p) => Math.hypot(p.x - sx, p.z - sz) < 3.6)) return null;
     const gy = getGroundY(sx, sz);
     const model = buildScooterModel(look, false);
@@ -508,11 +515,36 @@ export async function createCampusEBikes({ parentGroup, data, bounds, life, pick
     return entry;
   };
 
-  // 1) 在默认黄金漫步出生点附近保底停放 2 辆显眼电瓶车，在南门/正门附近再停 2 辆
-  const scenicSpawn = SCENIC_WALK_VIEWS[campusId]?.spawn;
+  // 1) 在默认黄金漫步出生点正前方左右侧保底停放 2 辆显眼电瓶车，落地第一眼可见即骑
+  const scenicView = SCENIC_WALK_VIEWS[campusId];
+  const scenicSpawn = scenicView?.spawn;
   if (scenicSpawn) {
-    tryAddParked(scenicSpawn[0] + 4.8, scenicSpawn[1] - 4.2, { style: 'turtle', paletteId: 'mint', label: '薄荷绿小龟王' }, 0.45);
-    tryAddParked(scenicSpawn[0] - 4.6, scenicSpawn[1] - 5.8, { style: 'classic', paletteId: 'cream', label: '奶白踏板车' }, -0.35);
+    let fx = 0;
+    let fz = -1;
+    if (scenicView?.lookAt) {
+      const dx = scenicView.lookAt[0] - scenicSpawn[0];
+      const dz = scenicView.lookAt[2] - scenicSpawn[1];
+      const len = Math.hypot(dx, dz) || 1;
+      fx = dx / len;
+      fz = dz / len;
+    }
+    const rx = -fz;
+    const rz = fx;
+    const baseYaw = Math.atan2(-fx, -fz);
+    tryAddParked(
+      scenicSpawn[0] + fx * 8.8 + rx * 4.4,
+      scenicSpawn[1] + fz * 8.8 + rz * 4.4,
+      { style: 'turtle', paletteId: 'mint', label: '薄荷绿小龟王' },
+      baseYaw - 0.45,
+      1.2
+    );
+    tryAddParked(
+      scenicSpawn[0] + fx * 8.6 - rx * 2.5,
+      scenicSpawn[1] + fz * 8.6 - rz * 2.5,
+      { style: 'classic', paletteId: 'cream', label: '奶白踏板车' },
+      baseYaw + 0.35,
+      1.2
+    );
   }
   const mainGate = (data.校门 || [])[0];
   if (mainGate?.位置) {
@@ -766,7 +798,7 @@ export async function createCampusEBikes({ parentGroup, data, bounds, life, pick
   }
 
   // --- 上下车 ---
-  function getNearestEBike(pos, maxDist = 4.6) {
+  function getNearestEBike(pos, maxDist = 9.4) {
     if (!pos || combatHidden) return null;
     let best = null;
     let bestD = maxDist;
@@ -822,10 +854,19 @@ export async function createCampusEBikes({ parentGroup, data, bounds, life, pick
     return true;
   }
 
+  function mountBikeById(bikeId) {
+    if (combatHidden || !bikeId) return null;
+    if (activeRidingBike) return activeRidingBike;
+    const bike = bikes.find((b) => b.id === bikeId);
+    if (!bike) return null;
+    mountBike(bike);
+    return bike;
+  }
+
   function mountNearest(playerPos, fallbackYaw = 0, forceSpawnIfNone = false) {
     if (combatHidden) return null;
     if (activeRidingBike) return activeRidingBike;
-    const hit = getNearestEBike(playerPos, forceSpawnIfNone ? 24 : 4.6);
+    const hit = getNearestEBike(playerPos, forceSpawnIfNone ? 24 : 9.4);
     if (hit) {
       mountBike(hit.bike);
       return hit.bike;
@@ -972,7 +1013,7 @@ export async function createCampusEBikes({ parentGroup, data, bounds, life, pick
   }
 
   function setLightingPreset(presetKey) {
-    isNightPreset = presetKey === 'dusk' || presetKey === 'dawn' || presetKey === 'apocalypse';
+    isNightPreset = isPeacefulLitPreset(presetKey) || presetKey === 'dawn' || presetKey === 'apocalypse';
     if (isNightPreset) headlightOn = true;
   }
 
@@ -1125,9 +1166,12 @@ export async function createCampusEBikes({ parentGroup, data, bounds, life, pick
       const boost = keys.has('ShiftLeft') || keys.has('ShiftRight') || Boolean(tm.sprint);
       const drift = keys.has('Space');
 
-      const maxFwd = (boost ? 20.5 : 13.5) * collegeSpeedMult; // 估算：常态约 48 km/h，Shift 冲刺约 74 km/h
+      if (driftBoostTimer > 0) driftBoostTimer = Math.max(0, driftBoostTimer - stepDt);
+      const driftTurboMult = driftBoostTimer > 0 ? (1 + upgradeDriftBoost) : 1.0;
+      const totalSpeedMult = collegeSpeedMult * upgradeSpeedMult * driftTurboMult;
+      const maxFwd = (boost ? 20.5 : 13.5) * totalSpeedMult; // 估算：常态约 48 km/h，Shift 冲刺约 74 km/h
       const maxRev = -4.5;
-      const accel = (boost ? 20.0 : 13.5) * collegeSpeedMult;
+      const accel = (boost ? 20.0 : 13.5) * totalSpeedMult;
 
       if (raceActive && raceCountdown > 0) {
         ridingSpeed = 0;
@@ -1143,9 +1187,18 @@ export async function createCampusEBikes({ parentGroup, data, bounds, life, pick
       }
 
       if (drift && Math.abs(ridingSpeed) > 3.5) {
-        ridingSpeed *= Math.pow(0.55, stepDt);
+        ridingSpeed *= Math.pow(upgradeDriftBoost > 0 ? 0.68 : 0.55, stepDt);
         driftFactor += (1 - driftFactor) * Math.min(1, stepDt * 10);
+        driftCharge = Math.min(1.5, driftCharge + stepDt);
+        wasDrifting = true;
       } else {
+        if (wasDrifting && driftCharge >= 0.35 && upgradeDriftBoost > 0 && ridingSpeed > 3.5) {
+          driftBoostTimer = 1.45;
+          ridingSpeed = Math.min(maxFwd * 1.12, ridingSpeed + 4.8 * (1 + upgradeDriftBoost));
+          playTone(420, 760, 0.16, 0.06, 'sawtooth');
+        }
+        wasDrifting = false;
+        driftCharge = 0;
         driftFactor *= Math.pow(0.06, stepDt);
       }
 
@@ -1394,7 +1447,7 @@ export async function createCampusEBikes({ parentGroup, data, bounds, life, pick
 
       if (closestPatrol > 32) {
         evading = true;
-        evadeTimer += stepDt;
+        evadeTimer += stepDt * upgradeWantedDecayMult;
         const needed = wantedStars === 1 ? 10 : wantedStars === 2 ? 14 : 18;
         if (evadeTimer >= needed) {
           clearWanted('成功甩开保卫处巡查！校园恢复平静');
@@ -1458,6 +1511,7 @@ export async function createCampusEBikes({ parentGroup, data, bounds, life, pick
                 : `完赛！用时 ${finishSec}s（个人最佳 ${prevBest}s）`,
               4200
             );
+            onRaceCompleteCb?.({ finishSec, isNew, campusId });
             raceActive = false;
             raceBeamGroup.visible = false;
             guideArrowGroup.visible = false;
@@ -1515,7 +1569,24 @@ export async function createCampusEBikes({ parentGroup, data, bounds, life, pick
   }
 
   function grantFineShield(count = 1) {
-    fineShieldCount = Math.min(3, fineShieldCount + Math.max(1, Number(count) || 1));
+    fineShieldCount = Math.min(5, fineShieldCount + Math.max(1, Number(count) || 1));
+  }
+
+  function setUpgradePerks(perks = {}) {
+    upgradeSpeedMult = Math.max(1.0, Math.min(1.4, Number(perks.scooterSpeedMult) || 1.0));
+    upgradeDriftBoost = Math.max(0, Math.min(0.6, Number(perks.scooterDriftBoost) || 0));
+    upgradeWantedDecayMult = Math.max(1.0, Math.min(2.2, Number(perks.wantedDecayMult) || 1.0));
+    const minShield = Math.max(0, Math.round(Number(perks.helmetShields) || 0));
+    if (fineShieldCount < minShield) fineShieldCount = minShield;
+  }
+
+  function getActiveBikePos() {
+    if (!activeRidingBike) return null;
+    return { x: activeRidingBike.x, y: activeRidingBike.y, z: activeRidingBike.z, yaw: activeRidingBike.yaw };
+  }
+
+  function setOnRaceComplete(cb) {
+    onRaceCompleteCb = typeof cb === 'function' ? cb : null;
   }
 
   function dispose() {
@@ -1528,7 +1599,9 @@ export async function createCampusEBikes({ parentGroup, data, bounds, life, pick
     bikes,
     isRiding: () => Boolean(activeRidingBike),
     getState,
+    getActiveBikePos,
     getNearestEBike,
+    mountBikeById,
     mountNearest,
     dismount,
     honkHorn,
@@ -1537,6 +1610,8 @@ export async function createCampusEBikes({ parentGroup, data, bounds, life, pick
     toggleRace,
     setSpeedBoostMult,
     grantFineShield,
+    setUpgradePerks,
+    setOnRaceComplete,
     setLightingPreset,
     setQuality: applyQuality,
     setSeason,

@@ -20,6 +20,23 @@
       }
     },
     {
+      "id": "wenhuilu",
+      "name": "文汇路校区",
+      "officialCampusIds": [
+        "dc9a68e3a3b3458991b18dda5fd2b71f"
+      ],
+      "status": "ready",
+      "dataUrl": "./campuses/wenhuilu/campus.json",
+      "map25dUrl": "./campuses/wenhuilu/assets/官方2.5D仿真三维底图_文汇路校区.jpg",
+      "subtitle": "农牧兴学 · 乳业源头",
+      "themeTag": "动物医院 × 古树琴音",
+      "yogurt": {
+        "name": "扬大研发限定酸奶",
+        "speedMult": 1.38,
+        "duration": 11
+      }
+    },
+    {
       "id": "hehuachi",
       "name": "荷花池校区",
       "officialCampusIds": [
@@ -68,23 +85,6 @@
         "name": "扬大黄桃酸奶",
         "speedMult": 1.35,
         "duration": 10
-      }
-    },
-    {
-      "id": "wenhuilu",
-      "name": "文汇路校区",
-      "officialCampusIds": [
-        "dc9a68e3a3b3458991b18dda5fd2b71f"
-      ],
-      "status": "ready",
-      "dataUrl": "./campuses/wenhuilu/campus.json",
-      "map25dUrl": "./campuses/wenhuilu/assets/官方2.5D仿真三维底图_文汇路校区.jpg",
-      "subtitle": "农牧兴学 · 乳业源头",
-      "themeTag": "动物医院 × 古树琴音",
-      "yogurt": {
-        "name": "扬大研发限定酸奶",
-        "speedMult": 1.38,
-        "duration": 11
       }
     },
     {

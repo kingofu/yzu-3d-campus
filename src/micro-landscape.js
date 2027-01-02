@@ -10,6 +10,7 @@ import { applyRoofSnow } from './hero-helpers.js';
 import { getCachedBlenderModelSync } from './blender-models.js';
 import { b9SubGeo, buildTriCollisionIndex, getB9Material, flushB9, hasB9Subs, queueB9Sub, triIndexBoxClash } from './arch-lego.js';
 import { getWisteriaCardMaterial, getWisteriaFoliageGeos } from './foliage-cards.js';
+import { isPeacefulLitPreset } from './config.js';
 
 function cleanLandmarkLabel(rawName) {
   const s = String(rawName || '').trim();
@@ -822,8 +823,9 @@ export function addCampusMicroLandscape(parentGroup, data, junctions, isStreetPr
   let nightAuto = false;
   let presetNow = 'afternoon';
   function applyBulletinEmissive() {
-    const base = (presetNow === 'dusk' || presetNow === 'dawn' || presetNow === 'apocalypse') ? 0.62 : 0.06;
-    const factor = presetNow === 'dusk' && nightAuto ? (0.35 + 0.65 * nightRatio) : 1;
+    const isPeaceLit = isPeacefulLitPreset(presetNow);
+    const base = (isPeaceLit || presetNow === 'dawn' || presetNow === 'apocalypse') ? 0.62 : 0.06;
+    const factor = isPeaceLit && nightAuto ? (0.35 + 0.65 * nightRatio) : 1;
     bulletinMat.emissiveIntensity = base * factor;
   }
 

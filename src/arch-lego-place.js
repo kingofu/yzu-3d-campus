@@ -1178,7 +1178,7 @@ export async function runB9BuildingPostPass({ bldRecords, roofHvacSpots, campusI
     const needFlat = (rec.roofType === 'flat_parapet' || rec.roofType === 'flat_slate')
       && rec.fillRatio >= 0.40 && rec.height >= 4.5
       && !TANK_AUX_RE.test(nm)
-      && !(campusId === 'shouxi' && nm.includes('093学生公寓'));
+      && !(campusId === 'shouxi' && (nm.includes('093学生公寓') || nm.includes('056商经楼')));
     const hasTank = hasB9Subs('roof_water_tank', ['tank', 'solar_frame', 'solar_panel']);
     const hasSky = hasB9Subs('roof_skylight_prism', ['curb', 'glass', 'metal']);
     const isLib = rec.building.分类 === '图书馆与地标' || nm.includes('图书馆') || rec.building.风格 === 'library';
